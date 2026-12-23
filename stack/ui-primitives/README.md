@@ -1,12 +1,14 @@
 # ui-primitives
 
+<!-- Parts of this file: Copyright 2026 Open Rattle contributors, Apache-2.0. -->
+
 Accessible primitive components for the Rattle UI library, tracked in [#35](https://github.com/rattle-foundation/rattle/issues/35). It builds on [`ui`](../ui/README.md).
 
 Each component is a plain state value with a `key` method for the keyboard and a view that builds an element tree with the roles, states and relations a screen reader needs. There is no styling: every part carries `data-part` (what it is), and some also carry `data-state` (`open`, `closed`, `on`, `off`, `active` ...), for any stylesheet to hook. The views are element trees, so every renderer shows them.
 
 Moving focus belongs to the renderer. What a `key` method returns depends on the component:
 
-- Menu, tabs, accordion, popover, select and tooltip return a `Reply`. It says where focus goes (`Target::Trigger` or `Target::Item(n)`), if anywhere, and what was chosen, if anything.
+- Menu, tabs, accordion, popover, select, combobox and tooltip return a `Reply`. It says where focus goes (`Target::Trigger` or `Target::Item(n)`), if anywhere, and what was chosen, if anything.
 - The dialog returns where focus goes as a path in the element tree (`ui::diff::Path`), if anywhere.
 - The switch and the slider return a `bool`: whether the value changed.
 - Toasts return the id of the toast that the key closed, if any.
@@ -22,10 +24,13 @@ Moving focus belongs to the renderer. What a `key` method returns depends on the
 | [`src/switch.rs`](src/switch.rs) | An on/off switch: Space or Enter flips it |
 | [`src/tooltip.rs`](src/tooltip.rs) | A tip shown on focus or hover that describes its trigger; Escape hides it |
 | [`src/select.rs`](src/select.rs) | A combobox over a listbox: opens on the choice, Up/Down, typeahead, Enter chooses, Escape cancels |
+| [`src/combobox.rs`](src/combobox.rs) | A text box that filters a list: matches any part of a label, arrows go round the matches, Enter chooses, Escape or leaving puts the choice back |
 | [`src/toast.rs`](src/toast.rs) | Toasts in a polite region, errors in an assertive one, closing on time, by button or by Escape |
 | [`src/roving.rs`](src/roving.rs) | The shared arrow, Home/End and typeahead model, skipping disabled items |
 | [`src/key.rs`](src/key.rs) | `Key`, read from the platform's key names |
 | `src/tests.rs` and [`src/tests/`](src/tests/) | Keyboard and accessibility-tree tests, one file per component |
+
+Pass a combobox the text of its box after each edit (`type_text`), and call `leave` when focus goes out. A key it does not take is the text box's own: leave its default alone.
 
 ## Example
 

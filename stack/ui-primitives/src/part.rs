@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Building the parts of a view, with the first build error kept.
 
 use ui::element::{BuildError, Element, Node};
@@ -41,4 +44,14 @@ pub(crate) fn bool_text(value: bool) -> &'static str {
 
 pub(crate) fn open_text(open: bool) -> &'static str {
     if open { "open" } else { "closed" }
+}
+
+/// The controlled list's ID, derived from its component's ID.
+pub(crate) fn list_id(id: &str) -> String {
+    format!("{id}-list")
+}
+
+/// The stable option ID at its original index.
+pub(crate) fn option_id(id: &str, at: usize) -> String {
+    format!("{id}-option-{at}")
 }

@@ -11062,6 +11062,16 @@ CONTROLS = [
     ('ui-terminal', 'ui-terminal/src/fields.rs', 'clusters(line).take(column).map(str::len).sum::<usize>()', 'line.char_indices().nth(column).map_or(line.len(), |(at, _)| at)', 'fields::up_and_down_never_part_a_character_from_its_marks'),
     ('ui-terminal', 'ui-terminal/src/paint.rs', 'cell.marks.is_empty() && (', 'true && (', 'paint::a_character_with_marks_never_moves_what_follows_it'),
     ('ui-live', 'ui-live/src/live.js', 'getAttribute.call(field.form, "id")', 'field.form.getAttribute("id")', 'the_script_of_the_page_passes_its_own_tests'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'if self.typed { self.text', 'if true { self.text', ('combobox::arrows_open_on_the_choice_and_go_round_the_matches', 'combobox::the_option_the_keys_are_on_is_the_one_said_to_be_selected')),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'self.labels[at].to_lowercase().contains(&wanted)', 'self.labels[at].to_lowercase().starts_with(&wanted)', ('combobox::typing_filters_by_any_part_and_enter_chooses_the_active_match', 'combobox::the_tree_has_a_named_box_the_matches_and_what_is_active')),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'self.open && !self.matches().is_empty()', 'self.open', 'combobox::no_match_is_said_and_closes_the_list'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'if text.trim().is_empty() { None } else', 'if false { None } else', 'combobox::arrows_open_on_the_choice_and_go_round_the_matches'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'Orientation::Vertical, true)', 'Orientation::Vertical, false)', 'combobox::arrows_open_on_the_choice_and_go_round_the_matches'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', '        if self.text.trim().is_empty() {\n            self.chosen = None;\n        }\n', '', 'combobox::escape_and_leaving_put_the_choice_back'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'Key::Escape if self.open || self.typed =>', 'Key::Escape =>', 'combobox::escape_and_leaving_put_the_choice_back'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'active.map(option_id)', 'self.chosen.map(option_id)', 'combobox::the_tree_has_a_named_box_the_matches_and_what_is_active'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'if self.open && matches.is_empty() { nothing_found }', 'if matches.is_empty() && !self.typed { nothing_found }', 'combobox::no_match_is_said_and_closes_the_list'),
+    ('ui-primitives', 'ui-primitives/src/combobox.rs', 'active.or(self.chosen) == Some(at)', 'self.chosen == Some(at)', ('combobox::the_option_the_keys_are_on_is_the_one_said_to_be_selected', 'combobox::the_tree_has_a_named_box_the_matches_and_what_is_active')),
 ]
 
 
