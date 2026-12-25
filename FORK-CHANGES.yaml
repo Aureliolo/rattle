@@ -2301,3 +2301,4 @@ files:
   - {"path": "rattle/compiler/resolve/src/macros/helpers.rt", "change": "edited", "why": "The resolver says the attribute macro's sentence for a name that is a path (#6)"}
   - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Tests for the attribute macro's sentence on a name that is a path (#6)"}
   - {"path": "rattle/compiler/syntax/expand/src/erase/attribute.rt", "change": "edited", "why": "In a `.rt` file an `X::skip` that is not a formatter's is kept, so the resolver refuses the name instead of the eraser dropping it without a word (#6)"}
+  - {"path": "rattle/library/alloc/proofs/Alloc/Global.antt", "change": "edited", "why": "A block that `Global` shrinks to no bytes is given back (from Open Rattle)"}
