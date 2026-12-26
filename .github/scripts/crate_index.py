@@ -24,7 +24,7 @@ prints them all with the rule that gives each) and hostile input is refused with
   crate_index.py lint INDEX
       Check a whole index folder on its own: every package file, the names, and the names against each other.
   crate_index.py build MANIFEST --url URL --sha256 HEX --size BYTES --license SPDX [--description TEXT]
-                                   [--repository URL]
+                                   [--repository URL] [--imported]
       Print the index line (with its final newline) of the version that the archive's manifest describes.
   crate_index.py archive NAME RECORD (--file ZIP | --download --index MAIN) [--number N --head SHA] [--json]
       V4 to V6 for one `version` record of the package NAME (RECORD is a file with its one line). With --file the
@@ -162,7 +162,7 @@ STATUS_EXIT = {"ok": 0, "refuse": 1, "hold": 2}
 EXIT_UNREADABLE, EXIT_BUG = 3, 4
 
 OWNERS_KEYS = ["t", "github"]
-VERSION_KEYS = ["t", "vers", "url", "sha256", "size", "crates", "requires", "rattle", "description", "license", "repository"]
+VERSION_KEYS = ["t", "vers", "url", "sha256", "size", "crates", "requires", "rattle", "description", "license", "repository", "imported"]
 VERSION_REQUIRED = ["t", "vers", "url", "sha256", "size", "crates", "requires", "license"]
 YANK_KEYS = ["t", "vers", "reason"]
 UNYANK_KEYS = ["t", "vers"]
@@ -562,6 +562,8 @@ def check_record(value, name, where):
         _license(value["license"], where)
         if "repository" in value:
             _url(value["repository"], "repository", where)
+        if "imported" in value and value["imported"] is not True:
+            raise refuse("field-type", "%s: `imported` has to be true, or left out" % where)
     elif kind == "yank":
         _keys(value, YANK_KEYS, YANK_KEYS, where)
         _vers(value["vers"], "vers", where)
@@ -1094,7 +1096,7 @@ def read_manifest(text):
     return value
 
 
-def build_version(manifest, *, url, sha256, size, license, description=None, repository=None):
+def build_version(manifest, *, url, sha256, size, license, description=None, repository=None, imported=False):
     """The index line (bytes, with its newline) of one version. `manifest` is what the archive's Rattle.json says,
     as crates.bzl reads it (its keys are name, version, crates and rattle, plus `requires`, which the RFC for
     packages adds in its step 3). The rest is what the author gives. The line is checked by the validator's own
@@ -1125,6 +1127,8 @@ def build_version(manifest, *, url, sha256, size, license, description=None, rep
     record["license"] = license
     if repository is not None:
         record["repository"] = repository
+    if imported:
+        record["imported"] = True
     check_record(record, name, "the record of %s" % q(name))
     return line_bytes(record)
 
@@ -1541,7 +1545,7 @@ def check_manifest(manifest, name, vers, record):
         raise _no("manifest-identity", "the manifest is for %s %s, and the package is %s %s" % (
             q(manifest.get("name")), q(manifest.get("version")), q(name), q(vers)))
     built = build_version(manifest, url=record["url"], sha256=record["sha256"], size=record["size"], license=record["license"],
-                          description=record.get("description"), repository=record.get("repository"))
+                          description=record.get("description"), repository=record.get("repository"), imported=record.get("imported", False))
     if built != line_bytes(record):
         different = _differences(loads(built[:-1].decode("utf-8")), record)
         raise _no("manifest-mismatch", "the record is not the one made from the manifest: %s differ" % ", ".join(q(it) for it in different))
@@ -2031,6 +2035,7 @@ def main(argv=None):
     p.add_argument("--license", required=True)
     p.add_argument("--description")
     p.add_argument("--repository")
+    p.add_argument("--imported", action="store_true")
     args = parser.parse_args(argv)
     if args.explain or args.explain_archive:
         print(explain() if args.explain else explain_archive())
@@ -2051,7 +2056,7 @@ def main(argv=None):
             except UnicodeDecodeError:
                 raise refuse("utf8", "the manifest is not UTF-8") from None
             line = build_version(read_manifest(text), url=args.url, sha256=args.sha256, size=args.size, license=args.license,
-                                 description=args.description, repository=args.repository)
+                                 description=args.description, repository=args.repository, imported=args.imported)
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
             return 0
