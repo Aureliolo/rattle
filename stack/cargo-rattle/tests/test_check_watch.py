@@ -349,6 +349,27 @@ class WarningTests(Case):
 
 
 class WatchTests(Case):
+    def test_watch_rechecks_a_restored_error(self):
+        self.folder = self.two_crates()
+        main = write(self.folder / "src/main.rt", "fn main() { BAD }\n")
+        saved = write(self.tmp / "saved", main.read_text())
+
+        def saving(cmd, cwd):
+            step, name = cmd[1], cmd[cmd.index("--crate-name") + 1]
+            if (step, name) == ("interface", "app_a") and saved.exists():
+                write(main, "fn main() {}\n")
+            result = self.fake(cmd, cwd)
+            if (step, name) == ("bodies", "app") and saved.exists():
+                saved.replace(main)
+            return result
+
+        with mock.patch.object(cargo_rattle, "run_compiler", saving), \
+                mock.patch.object(cargo_rattle, "check_once", wraps=cargo_rattle.check_once) as checks:
+            w, shown, _ = self.watch([], warnings="allow")
+        self.assertEqual(checks.call_count, 2)
+        self.assertIn("check  1 error", shown)
+        self.assertFalse(w.result.ok)
+
     def test_the_first_screen_says_check_and_never_says_proved(self):
         w, shown, code = self.watch([])
         self.assertEqual(code, 0)

@@ -45,6 +45,17 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "40 hex"):
             check.validate(bad)
 
+    def test_a_commit_with_a_sha256_name(self):
+        for length, valid in ((39, False), (40, True), (41, False), (63, False), (64, True), (65, False)):
+            project = dict(GOOD["projects"][0], commit="a" * length)
+            with self.subTest(length=length):
+                if valid:
+                    self.assertEqual(check.validate({"projects": [project]}), [project])
+                    self.assertEqual("--object-format=sha256" in check.git_init(project["commit"]), length == 64)
+                else:
+                    with self.assertRaisesRegex(ValueError, "40 hex"):
+                        check.validate({"projects": [project]})
+
     def test_a_label_with_a_space_is_refused(self):
         bad = json.loads(json.dumps(GOOD))
         bad["projects"][0]["targets"] = [["//:bob --config=evil"]]
@@ -242,16 +253,18 @@ elif "@@COUNT@@" in script:
 class TwoBuilds(unittest.TestCase):
     """Runs main() against a fake docker that only records its arguments: what do the two builds share?"""
 
-    def run_main(self, keep=False, layout="third_party", targets=None):
+    def run_main(self, keep=False, layout="third_party", targets=None, projects=None):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             (t / "fake.py").write_text(FAKE, encoding="utf-8")
             members = [("rattle-x86_64-linux", "dir", None), ("rattle-x86_64-linux/rattle", "file", b"x")]
             pkg = t / "p.tar.gz"
             pkg.write_bytes(archive("w:gz", members))
-            project = dict(GOOD["projects"][0], layout=layout)
-            project["targets"] = targets or project["targets"]
-            (t / "list.json").write_text(json.dumps({"projects": [project]}), encoding="utf-8")
+            if projects is None:
+                project = dict(GOOD["projects"][0], layout=layout)
+                project["targets"] = targets or project["targets"]
+                projects = [project]
+            (t / "list.json").write_text(json.dumps({"projects": projects}), encoding="utf-8")
             log = t / "log.jsonl"
             os.environ["FAKE_LOG"] = str(log)
             py = sys.executable.replace("\\", "/")
@@ -261,6 +274,22 @@ class TwoBuilds(unittest.TestCase):
                                      "--docker", f'"{py}" "{(t / "fake.py").as_posix()}"'] + (["--keep"] if keep else []))
             self.results = [json.loads(l) for l in (t / "o.jsonl").read_text(encoding="utf-8").splitlines()]
             return status, [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines()], err.getvalue()
+
+    def test_both_builds_fetch_the_partner_pin(self):
+        # One target per Git object format, in the same run. RattleSQL uses SHA-256.
+        with open(check.HERE / "projects.json", encoding="utf-8") as f:
+            projects = check.validate(json.load(f))
+        by_length = {len(p["commit"]): dict(p, targets=p["targets"][:1]) for p in projects}
+        status, calls, err = self.run_main(projects=list(by_length.values()))
+        self.assertEqual(status, 0, err)
+        for length, p in by_length.items():
+            scripts = [arg for call in calls for arg in call if f"remote add origin {p['address']} " in arg]
+            self.assertEqual(len(scripts), 2, p["name"])
+            for script in scripts:
+                self.assertEqual("--object-format=sha256" in script, length == 64, script)
+                self.assertIn(f"fetch -q --depth 1 origin {p['commit']} ", script)
+        self.assertCountEqual([(r["project"], r["commit"]) for r in self.results],
+                              [(p["name"], p["commit"]) for p in by_length.values()])
 
     def test_the_outputs_of_every_label_are_asked_for(self):
         _, calls, _ = self.run_main(targets=[["//:a", "//:b"]])

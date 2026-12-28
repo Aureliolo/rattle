@@ -51,10 +51,8 @@ theorem count (s : State) :
 theorem advance {s : State} {w : BitVec 32} {i : Instr} (n : Nat)
     (hw : s.code s.pc.toNat = some w) (hi : decode w = some i)
     (ok : spFault s i = false) :
-    run (n+1) s = run n (exec s i) := by
-  have hs : step s = some (exec s i) := by simp [step, hw, hi, ok]
-  rw [run, hs]
-  rfl
+    run (n+1) s = run n (exec s i) :=
+  A64.run_of_decode n hw hi ok
 
 theorem execute (s : State) (h : loaded s.code s.pc words) :
     run 4 s = some (capped s) := by

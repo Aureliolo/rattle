@@ -803,6 +803,30 @@ fn accepts_that_keep_failing_end_the_server_with_the_last_error_after_the_patien
 }
 
 #[test]
+fn a_loop_that_gives_up_leaves_the_others_serving_and_its_error_comes_when_none_accepts() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = Server::new(listener).unwrap();
+    let stopper = server.stopper();
+    // One accept fails and none may: the loop that meets it gives up, the other one does not.
+    stopper.0.fail_accepts.store(1, Ordering::SeqCst);
+    let patience = crate::Patience { wait: Duration::ZERO, failures: 0 };
+    let served = std::thread::spawn(move || server.serve_async_with(router(Arc::new(AtomicUsize::new(0))), config(LONG), patience));
+    let until = Instant::now() + LONG;
+    while stopper.0.fail_accepts.load(Ordering::SeqCst) > 0 {
+        assert!(Instant::now() < until, "no loop tried to accept");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    for _ in 0..8 {
+        let out = ask(address, b"GET /hi HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+        assert_eq!(status(&out), "200", "{out}");
+    }
+    assert!(!served.is_finished(), "one loop that gave up ended serve_async");
+    stopper.stop(LONG);
+    assert_eq!(served.join().unwrap().unwrap_err().to_string(), "no file descriptors left");
+}
+
+#[test]
 fn an_accept_that_finds_no_room_never_ends_the_server_and_a_stop_ends_the_wait() {
     // EMFILE, and what Windows gives in its place.
     let none_left = if cfg!(windows) { 10024 } else { 24 };

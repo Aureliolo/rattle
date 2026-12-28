@@ -172,3 +172,18 @@ Integers must be within ±(2^53 - 1), since they travel as JSON numbers. The sid
 ## Tests
 
 `stack/test.sh rpc`. One function is served over a real socket in every format with equal results; the encoders are checked against bytes from the specifications; malformed, trailing, deep and duplicate-key input is refused; a refused request never runs the body; a cookie set in one call is read in the next over a real socket; a body reads headers, query and cookies and sets status, headers and cookies, within the limits above; a protected function answers 401 and never runs until the caller signs in with a signed session cookie, and a layer sees every call to its function; a stream of five events whose first connection drops after two reaches the client once each, in order, with the second call resuming after id 2; the event parser reads the same whatever the split and line ends; a form with a file reaches its function with the same values posted with no script (multipart and URL-encoded, answered by a 303 back to the page), from `form.js` in Node.js (its own `FormData` and `fetch`), and from Rust; a form from another site never runs the body; the multipart reader keeps browsers' rules for names and refuses broken parts; `enhance` itself needs a page and is not yet run by a test; and a client build is checked to hold no server body.
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh urlencoded 1200   # or multipart; from this folder
+```
+
+Two libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `urlencoded` | any bytes as an `application/x-www-form-urlencoded` body | a body carries fields and no file, at most `MAX_PARTS`; an empty pair adds nothing; a bad percent escape refuses the whole body |
+| `multipart` | any bytes as a `multipart/form-data` body, with a boundary from the input | at most `MAX_PARTS` parts; a preamble before the first boundary changes nothing; the writer's boundary is in none of the form's content, and what it writes reads back as the same form |
+
+**First run:** AlxcBTW, on Linux at `8e5bb81b4` with clang 21, ten minutes each on one core: `urlencoded` 29,931,363 inputs, `multipart` 6,615,373 inputs, nothing found.

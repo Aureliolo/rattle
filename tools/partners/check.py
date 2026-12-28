@@ -228,8 +228,8 @@ def validate(doc):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", p["name"]) or p["name"] in names:
             raise ValueError(f"{p['name']}: the name must be lower case, plain and unique")
         names.add(p["name"])
-        if not re.fullmatch(r"[0-9a-f]{40}", p["commit"]):
-            raise ValueError(f"{p['name']}: commit must be 40 hex digits, not a branch")
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", p["commit"]):
+            raise ValueError(f"{p['name']}: commit must be 40 hex digits (64 in a repository with SHA-256 names), not a branch")
         if not ADDRESS.fullmatch(p["address"]):
             raise ValueError(f"{p['name']}: address must be a plain https address of a repository")
         if not p["targets"]:
@@ -240,6 +240,11 @@ def validate(doc):
             if not isinstance(target, list) or not target or not all(re.fullmatch(r"//[A-Za-z0-9_/.-]*:?[A-Za-z0-9_.+-]*", t) for t in target):
                 raise ValueError(f"{p['name']}: {target} has to be a list of Bazel labels")
     return doc["projects"]
+
+
+def git_init(commit):
+    """The arguments of git that make an empty repository which can hold COMMIT: a name of 64 digits is a SHA-256 one."""
+    return "init -q --object-format=sha256 ." if len(commit) == 64 else "init -q ."
 
 
 def build_info_commit(text):
@@ -556,7 +561,7 @@ def main(argv):
                             d.volume(x)
                             made.append(x)
                         d.box([(vol[i]["w"], "/w", False)],
-                              f"mkdir -p /w/{n} && cd /w/{n} && {git} init -q . && {git} remote add origin {shlex.quote(p['address'])} && "
+                              f"mkdir -p /w/{n} && cd /w/{n} && {git} {git_init(p['commit'])} && {git} remote add origin {shlex.quote(p['address'])} && "
                               f"{git} fetch -q --depth 1 origin {p['commit']} && {git} checkout -q FETCH_HEAD && rm -rf .git .bazeliskrc && {link}",
                               network=True)
                         if ti == 0 and i == 1:

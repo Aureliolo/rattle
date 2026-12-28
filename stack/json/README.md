@@ -127,3 +127,17 @@ let errors = schema.validate(&json::decode(r#"{"age":3}"#).expect("instance text
 ```sh
 stack/test.sh json
 ```
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh value 1200   # from this folder
+```
+
+One libFuzzer target, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `value` | any UTF-8 as a JSON body | a refusal names a byte of the text and not one past it; nesting stays within `MAX_DEPTH`; what is read, written and read again is the same value |
+
+**First run:** AlxcBTW, on Linux at `8e5bb81b4` with clang 21, ten minutes each on one core: `value` 193,185,084 inputs, nothing found.

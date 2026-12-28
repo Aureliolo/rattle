@@ -96,6 +96,8 @@ class AddByAddressTests(unittest.TestCase):
 
     def test_a_version_is_named_with_an_at_suffix(self):
         write_index(self.index, "http", ["0.1.0", "0.2.0"], from_addr=ADDR)
+        # A second package with the same version number at another address must not collide.
+        write_index(self.index, "other", ["0.1.0"], from_addr=OTHER_ADDR)
         self.run_add(ADDR + "@0.1.0")
         self.assertEqual(self.packages(), {"http": entry("http", "0.1.0")})
 
@@ -282,6 +284,22 @@ class AddByAddressRemoteTests(unittest.TestCase):
         _, err, _ = self.run_add(entries, records, ADDR, code=1)
         self.assertIn("add-unknown", err)
         self.assertFalse(self.manifest.exists())
+
+    def test_an_invalid_from_in_search_json_is_dropped_by_listing_entry(self):
+        """An entry in search.json with an invalid `from` is still listed by `search`,
+        without carrying the invalid `from` field."""
+        entries = [
+            {"name": "bad", "version": "0.1.0", "description": "bad addr", "yanked": False,
+             "from": "https://github.com/someone/bad"},
+            {"name": "http", "version": "0.1.0", "description": "good addr", "yanked": False,
+             "from": ADDR},
+        ]
+        fake, _ = self.fetch_for(entries, {})
+        with mock.patch.object(cargo_rattle, "fetch", fake):
+            listing = cargo_rattle.read_listing(cargo_rattle.IndexSource(self.INDEX))
+        by_name = {item["name"]: item for item in listing}
+        self.assertNotIn("from", by_name["bad"])
+        self.assertEqual(by_name["http"]["from"], ADDR)
 
 
 class AddAddressFormTests(unittest.TestCase):

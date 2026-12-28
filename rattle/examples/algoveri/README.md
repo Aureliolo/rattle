@@ -66,10 +66,8 @@ returns. For example, all four sorts require both sortedness and a permutation o
 
 ### What the result guarantees
 
-- Lean's `ringbuffer_dequeue` preserves capacity. The [Rattle code](ringbuffer_dequeue/src/lib.rt)
-  does too. Its contract requires a valid new buffer with the right remaining contents and the
-  correct return value. For a one-element buffer of capacity two, an empty buffer of
-  capacity one would satisfy those clauses. Both versions of `ringbuffer_enqueue` preserve capacity.
+- Both Lean and Rattle require [`ringbuffer_dequeue`](ringbuffer_dequeue/src/lib.rt)
+  and [`ringbuffer_enqueue`](ringbuffer_enqueue/src/lib.rt) to preserve capacity.
 - On success, [`linearsys_gf2`](linearsys_gf2/specs/Lib.antt) requires a binary vector. Lean's
   `is_solution` checks length and equations modulo two, so `[3]` satisfies it for matrix `[[1]]`
   and right side `[1]`. On failure both exclude binary solutions.

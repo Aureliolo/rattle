@@ -117,7 +117,7 @@ pub ruleset default_tactic = (auto, total-append)
 ```console
 $ cargo rattle prove
      Proving tally v0.1.0 (.)
-      Proved `tally` (5 steps, 3.0s)
+      Proved `tally` (5 steps, 3.0s) for x86_64-linux
 ```
 
 ## A second example: an index loop and one open goal

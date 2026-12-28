@@ -7,6 +7,7 @@ mod filed;
 pub(crate) mod hashed;
 mod in_place;
 mod renames;
+mod values;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -244,8 +245,18 @@ fn run(
         attempt = again?;
     }
 
+    let mut errors = attempt.errors(&project);
+    if !errors.is_empty() {
+        if values::may_be_found(&errors, &project.handles, &attempt.libraries) {
+            project.libraries = attempt.into_libraries().map_err(fail)?;
+            let interfaces = interfaces.iter().map(|(it, _)| it.clone());
+            values::find(&mut errors, project, interfaces, cache, threads, stack);
+        }
+        return Err(errors);
+    }
+
     let (leaves, homes) = (attempt.leaves, project.exported_homes());
-    let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
+    let (modules, mut held) = (attempt.modules, attempt.checked);
     drop(attempt.libraries);
     let roots = Vec::from_iter(modules.keys().chain(&project.whole));
     let Some(checked) = &mut held.0 else {
@@ -253,40 +264,10 @@ fn run(
     };
     let Project {
         records,
-        reported_alone,
         computed: wanted,
-        handles,
         axioms,
         ..
     } = project;
-
-    let (mut errors, mut alone) = (Vec::new(), Vec::new());
-    for report in &checked.modules {
-        let file = modules.get(&report.name).copied();
-        let found = errors_in(report, file, &names, &handles);
-        let library = report.name.split('.').next();
-        if library.is_some_and(|it| reported_alone.contains(it)) {
-            alone.extend(found.iter().filter(|it| it.has_location()).cloned());
-        }
-        errors.extend(found);
-    }
-    if !alone.is_empty() {
-        return Err(alone);
-    }
-
-    // An import is refused once for each snippet that it serves.
-    let mut seen = HashSet::new();
-    errors.retain(|it| seen.insert(it.clone()));
-
-    // An error with no location mostly repeats an earlier one, from a module that it imports.
-    if errors.iter().any(Error::has_location) {
-        errors.retain(Error::has_location);
-    } else {
-        errors.truncate(1);
-    }
-    if !errors.is_empty() {
-        return Err(errors);
-    }
 
     // After a fault, antt may accept a definition and lose its warning about a pattern's variable.
     if let Some((module, fault)) = checked.all_caught().first() {
@@ -562,6 +543,35 @@ impl Attempt {
             }
             _ => true,
         }
+    }
+
+    /// What the check reports, unless it had a fault of its own.
+    fn errors(&self, project: &Project) -> Vec<Error> {
+        let (mut errors, mut alone) = (Vec::new(), Vec::new());
+        for report in self.checked.0.iter().flat_map(|it| &it.modules) {
+            let file = self.modules.get(&report.name).copied();
+            let found = errors_in(report, file, &self.names, &project.handles);
+            let library = report.name.split('.').next();
+            if library.is_some_and(|it| project.reported_alone.contains(it)) {
+                alone.extend(found.iter().filter(|it| it.has_location()).cloned());
+            }
+            errors.extend(found);
+        }
+        if !alone.is_empty() {
+            return alone;
+        }
+
+        // An import is refused once for each snippet that it serves.
+        let mut seen = HashSet::new();
+        errors.retain(|it| seen.insert(it.told()));
+
+        // An error with no location mostly repeats an earlier one, from a module that it imports.
+        if errors.iter().any(Error::has_location) {
+            errors.retain(Error::has_location);
+        } else {
+            errors.truncate(1);
+        }
+        errors
     }
 
     fn has_fault(&self) -> bool {

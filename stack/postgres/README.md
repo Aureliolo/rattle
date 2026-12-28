@@ -291,3 +291,17 @@ stack/test.sh postgres
 ```
 
 The tests run a scripted fake server over loopback for the order of messages and for servers that misbehave. They also use the example of RFC 7677. The pool's tests use a fake server that takes many connections. For TLS (`src/tests/secure.rs`) the fake server speaks `SSLRequest` and then TLS with `tls::ServerConnection`, with certificates that the tests build and sign themselves: a good chain, a wrong name, an unknown root, no roots, a forged signature, an expired certificate, `N`, bytes after the `S`, direct negotiation with and without the ALPN name, a cut without `close_notify` and a silent server. Real runs against an official `postgres` image, with and without `ssl=on`, are done by hand for now (see the PR): `a_pool_against_a_real_server_shares_few_sessions_and_drops_bad_ones` is `#[ignore]`d and runs with `PGHOST` (and `PGPORT`) set, a role `alice` with the password `pencil` and a database `shop`, as `postgres-tests --ignored`.
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh message 1200   # from this folder
+```
+
+One libFuzzer target, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `message` | any bytes as the messages of a server | bytes cut into any pieces give the same messages and the same error; the limit on a message body only refuses messages and never changes how one is read |
+
+**First run:** AlxcBTW, on Linux at `8e5bb81b4` with clang 21, ten minutes each on one core: `message` 55,687,566 inputs, nothing found.

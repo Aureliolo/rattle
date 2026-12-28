@@ -1,6 +1,53 @@
 # Everyday functions
 
-How much everyday code does Rattle prove when nobody writes a proof? Here are 30 of the 100 functions planned in [#458](https://github.com/rattle-foundation/rattle/issues/458). Run `python3 rattle/benchmarks/everyday/run.py --compiler ~/rattle-x86_64-linux --goals` to measure all the pairs on one compiler.
+How much everyday code does Rattle prove when nobody writes a proof? Here are 50 of the 100 functions planned in [#458](https://github.com/rattle-foundation/rattle/issues/458). Run `python3 rattle/benchmarks/everyday/run.py --compiler ~/rattle-x86_64-linux --goals` to measure all the pairs on one compiler.
+
+## Fourth batch: 20 functions on preview 4
+
+On Linux x86-64, preview 4 (`9e57822798fe`) proved 8 of these 20 with the default tactic alone. It proved none of the wrong versions. Nine right versions have a loop with no invariant, one has a `while` loop with no measure, and two have no loop and still don't prove.
+
+```console
+$ python3 rattle/benchmarks/everyday/run.py --compiler ~/rattle-x86_64-linux --threads 3 --goals --only add_to_all,cell_index,character_count,column_sum,count_ones,first_line_len,fiscal_quarter,flag_on,indent,is_power_of_two,join_bytes,key_length,matrix_times,percent_of,scale,split_bill,streak,timer_press,until_zero,wrap_add
+...
+everyday functions: 20
+    8  proved by the default tactic alone
+    -  proved with a language model's help: not measured
+   12  not proved by the default tactic
+         9  a loop with no invariant
+         2  the tactic finds no proof
+         1  `while` loops with no measure, so the tactic is not even tried
+wrong versions: 20
+    6  refused at a clause, with values that the tactic suggests
+    2  refused at a clause, without values
+   12  not proved, like the right version
+    0  NOT PROVED, BUT NO CLAUSE IS REFUSED
+    0  PROVED
+```
+
+AlxcBTW made this run at `4cdc3cb3e` on an EPYC 9B45, in a container with 8 processors and no network ([the whole output](https://github.com/rattle-foundation/rattle/pull/883#issuecomment-8147614663)). It is one run, and another job was running on the machine, so don't compare the seconds with the earlier batches. Each example gives the two results in `examples.json` when built with preview 4.
+
+| Function | What it is for | Seconds | Right version | Wrong version | Mistake |
+|---|---|---:|---|---|---|
+| [`add_to_all`](functions/add_to_all/lib.rt) | Raises every price in a list by the same amount, as a shop does at the start of a year | 7 | no invariant | both unproved | Skips the last price |
+| [`cell_index`](functions/cell_index/lib.rt) | Finds where a cell of a grid sits in the flat list that holds the grid, as a picture keeps its pixels | 5 | proved | without values | Multiplies the column by the width instead of the row |
+| [`character_count`](functions/character_count/lib.rt) | Counts the characters of a text, for the "120 left" line under a text field | 5 | no invariant | both unproved | Counts bytes instead of characters |
+| [`column_sum`](functions/column_sum/lib.rt) | Totals one column of a grid that is held as one flat list of cells, row after row | 5 | no invariant | both unproved | Always totals the first column |
+| [`count_ones`](functions/count_ones/lib.rt) | Counts the flags that are on in a byte of settings, for a line such as "3 of 8 on" | 4 | no measure | both unproved | Misses the highest flag that is on |
+| [`first_line_len`](functions/first_line_len/lib.rt) | Measures the first line of a text, for a table that shows only that line | 5 | no invariant | both unproved | Counts the line break as part of the line |
+| [`fiscal_quarter`](functions/fiscal_quarter/lib.rt) | Says which quarter of its fiscal year a month falls in, for a report whose year starts in a chosen month | 5 | proved | with values | Numbers the quarters from 0 |
+| [`flag_on`](functions/flag_on/lib.rt) | Reads one flag of a byte of settings, such as a display option that a user turned on | 5 | no proof | both unproved | Numbers the flags from 1 |
+| [`indent`](functions/indent/lib.rt) | Measures how far a line is indented, for a formatter that has to put the line back | 5 | no invariant | both unproved | Counts spaces but not tabs |
+| [`is_power_of_two`](functions/is_power_of_two/lib.rt) | Says whether a number of items is a power of two, for the sizes of buffers and of hash tables | 5 | no proof | both unproved | Says that 1 is not a power of two |
+| [`join_bytes`](functions/join_bytes/lib.rt) | Puts two bytes together into the 16-bit number that they spell, the high byte first | 5 | proved | with values | Swaps the high and the low byte |
+| [`key_length`](functions/key_length/lib.rt) | Measures the key of a `key=value` line, as a form reads one | 5 | no invariant | both unproved | Counts the `=` as part of the key |
+| [`matrix_times`](functions/matrix_times/lib.rt) | Applies the turn that a screen keeps, a 2 by 2 matrix, to a point | 7 | proved | with values | Swaps `x` and `y` in the second row |
+| [`percent_of`](functions/percent_of/lib.rt) | Says what percentage one number is of another, for a progress bar | 5 | proved | without values | Rounds up instead of down |
+| [`scale`](functions/scale/lib.rt) | Multiplies every price in a list by the same number, as when a shop changes its prices by a factor | 5 | no invariant | both unproved | Leaves out the first price |
+| [`split_bill`](functions/split_bill/lib.rt) | Splits a bill between the people at a table, for the line under the total | 5 | proved | with values | Loses the remainder |
+| [`streak`](functions/streak/lib.rt) | Counts the readings at the start of a series that are there, up to the first gap | 5 | no invariant | both unproved | Goes on counting past a gap |
+| [`timer_press`](functions/timer_press/lib.rt) | Says what a stopwatch does after a press of its button, for the label under it | 6 | proved | with values | A long press leaves a held stopwatch held |
+| [`until_zero`](functions/until_zero/lib.rt) | Adds up the readings that come before the zero that ends a record | 5 | no invariant | both unproved | Skips a zero and goes on adding |
+| [`wrap_add`](functions/wrap_add/lib.rt) | Adds a number to a clock value and turns over at the limit, as a time of day does at midnight | 5 | proved | with values | Takes the remainder before it adds |
 
 ## Third batch: 10 functions on preview 4
 
@@ -129,6 +176,7 @@ In nine of the ten functions with `for` loops, only contract clauses stay open. 
 A contract is written before the prover runs on its function. After that it changes only if it says the wrong thing, never because it isn't proved, and each change is listed here with its reason:
 
 - No contract and no body has changed. After the first run, comments in five folders were made more exact: that only ASCII spaces part words (`count_words`), that only ASCII digits count (`has_digit`, `parse_number`), which years `day_of_year` takes, and that turning bytes round is right for all ASCII and not only for English letters (`reverse_text`).
+- Before any published run of the fourth batch, a review found that some right versions could overflow. `wrap_add`, `percent_of` and `cell_index` now work in `u64`, and the last two answer `None` for a result that does not fit. `column_sum` and `until_zero` answer `None` for a sum that does not fit. `matrix_times`, `add_to_all` and `scale` have a `requires` that rules the input out.
 
 To add a function, commit its two bodies, its contract in words and its example before you run `run.py`. Ask of the contract: which wrong answer would it allow? `run.py --only NAME --goals` then says what stays open.
 

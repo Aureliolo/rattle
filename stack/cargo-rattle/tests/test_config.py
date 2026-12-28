@@ -9,6 +9,7 @@ Run: python3 -m unittest discover -s tests -v
 
 import email.message
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -198,7 +199,7 @@ class ConfigTests(unittest.TestCase):
         self.config(self.dir, '[alias]\nb = ["toolchain", "default", "a&calc"]\n')
         err = self.run_in("b", code=1)[1]
         self.assertIn("cargo rattle toolchain ...", err)
-        self.assertNotIn("calc", err)
+        self.assertNotIn("&calc", err)  # with the `&`: the folder of the test has a random name, once "tmpcalcfqxq"
 
     def test_a_project_alias_is_held_to_its_rules_through_an_alias_of_yours(self):
         self.config(self.home, '[alias]\nt = "toolchain"\np = "publish --submit"\n')
@@ -222,6 +223,15 @@ class ConfigTests(unittest.TestCase):
     def test_an_index_of_a_project_reads_nothing_through_a_link_to_another_computer(self):
         share = "//attacker.invalid/share"
         self.config(self.dir, '[registry]\ndefault = "x"\n[registries.x]\nindex = "idx"\n')
+        (self.dir / "Rattle.json").write_text(json.dumps({
+            "packages": {
+                "tiny": {
+                    "version": "0.1.0",
+                    "url": "https://example.org/tiny-0.1.0.zip",
+                    "sha256": "0" * 64,
+                }
+            }
+        }) + "\n", encoding="utf-8")
         links = ("idx", "idx/packages", "idx/packages/ti", "idx/packages/ti/tiny.json")
         for link in links:
             with self.subTest(link=link):
@@ -234,6 +244,7 @@ class ConfigTests(unittest.TestCase):
                     self.skipTest("no links here: %s" % error)
                 argv = ("search",) if link != links[-1] else ("add", "tiny")
                 self.assertIn("is a link to another computer", self.run_in(*argv, code=1)[1])
+                self.assertIn("is a link to another computer", self.run_in("audit", code=1)[1])
                 if path.is_symlink():
                     path.rmdir() if os.name == "nt" and not link.endswith(".json") else path.unlink()
 

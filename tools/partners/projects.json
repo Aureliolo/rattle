@@ -40,6 +40,16 @@
         ["//interop/voting:voting"],
         ["//runtime:runtime"]
       ]
+    },
+    {
+      "name": "rattlesql",
+      "address": "https://github.com/RattleSQL/RattleSQL.git",
+      "commit": "2c27d0640f06ca8937925f50f99595c6225a143ca5129c25423ee640039a895f",
+      "layout": "module",
+      "targets": [
+        ["//:rattlesql"],
+        ["//bindings:librattlesql.so"]
+      ]
     }
   ]
 }

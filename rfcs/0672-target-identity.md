@@ -185,7 +185,7 @@ Let V check a candidate artifact E against graph X, at boundary B under assumpti
 
     ∀ X, E, B, C. Accept(V,X,E,B,C) ⇒ E ≼ X under B,C
 
-For a block verdict restrict the conclusion to the named block relation. Decode the instructions, derive operand locations from the input layout and check the destination against the independently specified calling convention. Check both loads, the result store, allowed clobbers, memory footprint and successor. A correct comparison stored to the wrong slot must fail. A whole-function result additionally needs the entry and return relation, preserved state and the right continuation. A module result needs the surrounding linkage.
+For a block verdict restrict the conclusion to the named block relation. Decode the instructions, derive operand locations from the input layout and check the destination against the independently specified calling convention. Check both loads, the result store, allowed clobbers, memory footprint and successor. A correct comparison stored to the wrong slot must fail ([Appendix A](#a-small-translation-calculation) works through an unsigned byte comparison). A whole-function result additionally needs the entry and return relation, preserved state and the right continuation. A module result needs the surrounding linkage.
 
 A compiler may supply a proposed correspondence between instructions and graph nodes. Check that correspondence against decoded control flow and every reachable edge. If emitter and validator both consult the same erroneous offset table, agreement can conceal a misplaced write. Justify the table against the layout specification or derive the offsets independently.
 

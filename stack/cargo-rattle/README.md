@@ -14,7 +14,9 @@ $ cargo rattle build            # build, with no proofs (also: check, clean)
 $ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit (Linux only)
 $ cargo rattle pack [FOLDER]    # make NAME-VERSION.zip; print its sha256
 $ cargo rattle add URL          # download, check sha256, write the dependency entry
-$ cargo rattle add NAME[@VERSION] # write the entry that the index has for a package
+$ cargo rattle add NAME[@VERSION]    # write the entry that the index has for a package
+$ cargo rattle add ADDRESS[@VERSION] # look up a package by its `from` address in the index
+$ cargo rattle audit [FOLDER]        # check locked packages against the index for yanks and hash drift
 $ cargo rattle remove NAME...    # take dependencies out of Rattle.json, as cargo remove does
 $ cargo rattle add --path DIR   # use a package's folder, in place of the entry of that name,
                                 # and add the folders that its `packages` name by path
@@ -451,7 +453,7 @@ $ cd sift
 $ cargo rattle prove
     Checking the proof kit of /home/me/rattle-x86_64-linux
       Proving sift v0.1.0 (.)
-       Proved `sift` (5 steps, 3.5s)
+       Proved `sift` (5 steps, 3.5s) for x86_64-linux
 note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard
 library's proofs, which are taken from the proof kit, which was checked when it was made.
 ```
@@ -549,17 +551,22 @@ none, and `clean` removes it. Whoever can write to your cache folder can change 
 `--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
 output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
 
-**The numbers of a goal that does not follow.** When `grind_qf` or `omega` says that a goal does not follow, it prints
-numbers at which everything known holds and the goal fails, as terms of the prover (`known.args.a` = `2147483648`).
-`prove` reads them, puts your names on them (`a`, `balance.old`, `x.new`, `v.len()`, `now.i` for a loop's state) and says
-them in one line under the place of the function:
+**The values of a goal that does not follow.** When a tactic says that a goal does not follow, the compiler looks for
+values at which everything known holds and the goal fails, and has the prover's kernel check them. It says them in your
+names, under the goal: `all that is known holds, and the goal fails, at v = [7, 9], result = 9`. `balance.old` and `x.new`
+are a `&mut` before and after, `now.i` is a loop's state, and `result` is what the function returns. If a
+parameter `now` has a field `i` too, both are said with their paths, as `args.now.i` and `loop-i.i`. A list, an `Option`, a
+float, a struct and an enum are written as in your code. `usize::BITS = 32` says that the goal fails on a 32-bit
+target, which counts unless the crate's `#![targets]` leaves it out. Where it finds none, `grind_qf` and `omega` may still print
+numbers of their own, as terms of the prover (`known.args.a` = `2147483648`), and `prove` puts your names on them. It
+says either in one line under the place of the function:
 
 ```text
 values at this goal: in `midpoint` (src/lib.rt:10), "`+` stays in range" does not follow. a = 2147483648, b = 2147483648 fit everything that is known here, and the claim `(a + b) < (2 ^ 32)` is false for them ((2147483648 + 2147483648) < (2 ^ 32)). Either the code is wrong there, or an invariant or a `requires` is missing.
 ```
 
-Such numbers are a hint that something is missing, and not always a run of your program: a weak loop invariant gives
-numbers that the program never reaches. So that line never says "counterexample". `prove` never starts a function of
+Such values are a hint that something is missing, and not always a run of your program: a weak loop invariant gives
+values that the program never reaches. So that line never says "counterexample". `prove` never starts a function of
 your package by itself, because a package that you only downloaded to check it is not code that you chose to run. With
 `--run-values` it runs the function on those numbers, where it can: a plain `pub fn` at the top of a library crate, with
 whole numbers, bools and `&mut` of them as parameters, a number for each, a `requires` that computes true on them, and a
@@ -576,8 +583,8 @@ What speaks there is the run, not the prover's numbers. A build without proofs c
 as it runs, so on numbers that make a sum overflow the line says that the function panics. If the clause holds for the run, the line says that the numbers
 are no run of the program and that the facts lack something that the code never does; if `prove` cannot compute the
 clause (a list, a signed number, a function of your crate), it says so and shows nothing as false. A run is made at most
-four times in one `prove`, and a build that fails leaves the first kind of line. Many goals about lists get no line: the
-default tactic prints no numbers for them. `--no-values` prints the compiler's text as it was, and leaves `broken_by`
+four times in one `prove`, and a build that fails leaves the first kind of line. A goal
+for which nothing finds values gets no line. `--no-values` prints the compiler's text as it was, and leaves `broken_by`
 null in the JSON ([PROVE-JSON.md](PROVE-JSON.md)).
 
 **What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
@@ -586,10 +593,22 @@ so read `specs/`. A library alone is proved on its own: some checks run only on 
 contracts through a program that is proved. `prove` says so, and names the library, whenever no program that it proved uses
 one (also when the package has another program), and `-q` does not hide it.
 
-**What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `test_deps` or
+**What is not supported yet.** A crate that sets `unproved`, `sliced`, `test_deps` or
 `unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.
 (`const_eval` is accepted, as a boolean: `prove` gives every crate the codegen interfaces of its dependencies, which
 is what a constant of a type from another crate needs.)
+
+**`"axioms"` in Rattle.json.** A crate may accept the logic's axioms by listing them:
+```json
+{"axioms": ["Prim.Axiom.lem"]}
+```
+The logic has two: `Prim.Axiom.lem` (excluded middle) and `Prim.Axiom.ac` (choice).
+Each must be a list of names the logic knows, with no duplicates. If crate C depends on crate D that
+lists an axiom, C must also list it (as Bazel's `proofs.bzl` requires). `prove` passes each axiom as
+`--axiom NAME` to the compiler steps and copies any `NAME.verdict.axioms` sidecar beside the proved
+program. A listed axiom counts as accepted even if no proof in the crate uses it: a verdict that
+accepted an axiom is `proved-up-to` in `status`, never plain `proved`, and the `prove-finished` JSON
+line has `"axioms"` whenever any were listed.
 Programs that call foreign code, and Windows (nothing models it), are refused too. A crate of the library other
 than `core`, `os`, `access`, `global`, `alloc`, `heap` and `std` is not in the kit.
 
@@ -658,7 +677,7 @@ sees whether the proof notices.
 ## Add
 
 `cargo rattle add` writes one entry into the `packages` of `Rattle.json` in the current
-folder (it makes the file if there is none). It takes either of two things.
+folder (it makes the file if there is none). It takes one of three things.
 
 - **A URL** (`https://` or `file:///`): it downloads the archive, takes its sha256, reads
   the manifest inside, and writes the entry for that package and version.
@@ -670,6 +689,13 @@ folder (it makes the file if there is none). It takes either of two things.
   package that the index lacks, a version it lacks, and a package with every version yanked
   are refused, and nothing is written. If the record has `requires`, a note names them and
   `cargo rattle update` adds what is missing.
+- **An address** from an index, `ADDRESS` or `ADDRESS@VERSION` (any argument with a `/`
+  that does not start with `https://` or `file:///`): for a remote index it looks up the
+  short name by `from` in `search.json` (and verifies that the version's own record carries
+  that `from`); for a folder index it reads the package files directly. If more than one
+  name has that address, none is added and they are listed. After a `moved` record,
+  `OLD_ADDRESS@VERSION` works on a folder index, while a remote index's `search.json` holds
+  only each package's newest `from`.
 
 ```console
 $ cargo rattle add flac_codec --index maraca
@@ -690,6 +716,11 @@ cargo rattle: added json_checked 0.1.0, from the index
   note: it requires coilson 0.1.0; `cargo rattle update` adds what is missing
   wrote the entry into Rattle.json; nothing was downloaded, and `cargo rattle vendor` or the build checks the archive against this sha256
 ```
+
+`add` also prints any crate names of the added package that differ from its package name
+(since a build names crates, not packages), and warns without refusing when two or more
+packages in `Rattle.json` or its transitive `requires` provide a crate of the same name,
+naming the packages and who asked for each.
 
 ### Choosing an index
 
@@ -771,8 +802,15 @@ Nothing was sent.
 1. `cargo rattle publish` packs the folder (as `pack` does) and prints the entry. It
    needs `--url`, where the archive will be uploaded (a release asset: not GitHub's
    archive of a tag), and a license (`--license`, or `license` in `rattle.toml`).
-   `--description` and `--repository` are optional. Without `--url`, the URL of a
-   `github.com` `--repository` gives the release asset of this version.
+   `--description`, `--repository`, `--from`, `--commit`, `--folder`, and
+   `--repository-id` are optional (once a package has a `from` address, later versions
+   must pass the same `--from` unless a `moved` record moved the package first;
+   `--commit` and `--repository-id` require `--from`, and `--folder` requires both
+   `--from` and `--commit`). `--commit`, `--folder`, and `--repository-id` are what
+   the author states: neither `cargo rattle` nor the index's bot compares them with
+   the repository yet, so a reader should not treat them as repository-verified.
+   Without `--url`, the URL of a `github.com` `--repository` gives the release asset
+   of this version.
 2. Upload the archive it wrote. The same folder packs to the same bytes, so what you
    upload is what `publish` checked.
 3. `cargo rattle publish --submit` (same arguments) asks the URL for the archive,
@@ -784,40 +822,53 @@ Nothing was sent.
 `publish` takes a folder, a `.zip` that `pack` made, or (as the RFC writes it) the
 `https://` URL of an uploaded archive, which it downloads. `yank NAME VERSION REASON`
 and `yank NAME VERSION --undo` (or `unyank NAME VERSION`) make the `yank` and
-`unyank` records the same way. Nothing is ever sent without `--submit`; the only
-other thing that calls `gh` is `gh api user`, a read, to learn your numeric id. Give
-`--owner ID=LOGIN` to work without `gh`.
+`unyank` records the same way. `owners NAME` lists the current owners of NAME, and
+`owners NAME --add ID=LOGIN` or `owners NAME --remove ID` add or remove owners (the
+bot will hold the pull request if an added owner has not approved it on GitHub, and
+removing someone else waits for a maintainer). `move NAME ADDRESS` adds a `moved`
+record so the project at NAME's current `from` address continues at ADDRESS: the
+left address cannot be listed under another name (on a folder index `move` checks
+this before opening a pull request; on an address index the bot checks it), and
+every `moved` record waits for a maintainer. Nothing is ever sent without
+`--submit`; the only other thing that calls `gh` is `gh api user`, a read, to learn
+your numeric id. Give `--owner ID=LOGIN` to work without `gh`.
 
 The index is read from `--index`: a folder (a checkout of the index repository) or an
 address (default: the `main` of the repository on `raw.githubusercontent.com`). A folder
 that is not there is refused (`index-missing`) before any file of it is looked for. What
-is checked: the record's every field (version, URL spelling, sha256, size 22 bytes to
-32 MiB, crates named after the package, `requires`, `rattle`, description, SPDX
-license, repository); the manifest's keys; the names in the archive (V5: one top
-folder, no `..`, no Windows device or Bazel file name, depth and length); the host of
-the URL against `hosts.txt`; the name against `reserved.txt` and, for a folder index,
-against the other names (V2); that the version is new, and that you are an owner of an
-existing package; that each `requires` exists and is not yanked (but a manifest with `requires`, or a
-`deps` entry naming a crate of another package, is refused for now: `crates.bzl` refuses
-both until step 3 of the RFC for packages, so no one could build the package). What only the bot
-can check is left to it, and `publish` says so: the contents of the zip beyond its
-names, a name's likeness to others when the index is an address, and what the URL
-serves for the bot.
+is checked: the record's every field (version, `from` address, `commit`, `folder`,
+`repository_id`, URL spelling, sha256, size 22 bytes to 32 MiB, crates named after
+the package, `requires`, `rattle`, description, SPDX license, repository); the
+manifest's keys; the names in the archive (V5: one top folder, no `..`, no Windows
+device or Bazel file name, depth and length); the host of the URL against `hosts.txt`;
+the name against `reserved.txt` and, for a folder index, against the other names (V2);
+that the version is new, that you are an owner of an existing package, and that `from`
+matches any earlier version (with a note when `repository_id` changes or is omitted,
+since the bot holds that for a maintainer); that each `requires` exists and is not
+yanked (but a manifest with `requires`, or a `deps` entry naming a crate of another
+package, is refused for now: `crates.bzl` refuses both until step 3 of the RFC for
+packages, so no one could build the package). What only the bot can check is left to
+it, and `publish` says so: the contents of the zip beyond its names, a name's likeness
+to others when the index is an address, and what the URL serves for the bot. Neither
+`publish` nor the bot yet checks that an archive's files match the stated `commit`,
+`folder`, or `repository_id` in the upstream repository.
 
 ## Status
 
 `cargo rattle status` lists each function of the package and says what stands behind it. On Windows, where nothing can be proved, every crate says that proofs need Linux. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also checks the compiler and the proof kit: the first time by their hashes, which takes a second or two, and later by the size and times of their files, from a seal that it keeps in your own folder (so it does not read them again; `cargo rattle prove --check-kit` and `doctor` read every file). `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
 
+The report starts with the proof target, which is always `x86_64-linux` (`--json`: `proof_target`). It also lists the files that replace a module for another target, which no verdict covers (`--json`: `unproved_files` of each crate). They are found by their ending (`.windows.rt`, `.arm64-macos.rt`, `.aarch64-linux.rt`), so a module that only such a file declares is not in the list.
+
 | Word | Meaning |
 |---|---|
 | `proved` | A verdict that still stands (see below) covers the program, and the function states a contract |
-| `proved-up-to` | The same, but a crate of the program declares foreign functions. Their contracts are axioms, and the line names them |
+| `proved-up-to` | The same, but a crate of the program declares foreign functions or accepts logic axioms (`"axioms"` in `Rattle.json`). Their contracts and axioms are assumed, and the line names them |
 | `unproved` | It states a contract (a `requires`, `ensures` or other clause, or `#[total]` or `#[never_panics]`, also as a crate's default) that no verdict covers. Every `build` ends here |
 | `no-contract` | It states none. Where a verdict covers it, that means only that it has no undefined behavior |
 | `foreign` | Declared in an `extern` block, so it has no body here and its contract is assumed |
 | `not-compiled` | The scan finds it, the proof does not name it, and it is under a `cfg` (a `.rs` file may have one): the compiler probably never saw it, so a verdict says nothing of it |
 
-Every proof rests on the compiler, the proof checker and the standard library's contracts, so even `proved` is not "nothing is assumed" ([threat model](../../rattle/docs/THREAT_MODEL.md)). `proved` comes only from what the proof itself names. When every verdict exists, `prove` reads the list of functions that the compiler wrote of each crate's source (the `interface` line in `NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, spelled `mod-Trait-name`, `impl-Type-name` and `impl-Trait-for-Type-name`) and writes it into the record. `status` says `proved` only for a function whose spelling is in that list, once, and that has no `cfg`, `cfg_attr`, `#[path]` or other attribute with a path on it, on its `impl`, its `trait` or any module above it or in its file; anything else that the scan finds is `unproved`, or `not-compiled` for a function under a `cfg` that the list leaves out. Where the compiler gives no list, only the second condition is left. A method in `impl Trait for Type` takes its contract from the trait, which `status` does not read: it says so, and the word is `no-contract`. The scan finds the file of `mod NAME;` as the compiler does: the children of a module are in the folder with its name (only the crate's root has them beside it), the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. A module with two such files is read from neither, and the crate's list names both. A `mod` with `#[path]` in a `.rs` file is not followed, and a name that is only in the folder in other case, or is a link, is no file. The compiler does not say which files it read, so this rule is the scan's own, and the name in the proof's list is all that ties a function to the proof. A file that starts with `#![cfg(test)]` holds tests. Functions that a macro writes, nested functions, files that no `mod` names and `tests/` are not listed, and the record says nothing of them. A library is `proved` only through a program whose verdict covers it, and a crate with a setting that `prove` refuses (`proved: false`, `axioms`) keeps every program above it from counting. An attribute such as `#[trusted]` is not Rattle's and changes nothing; the line says so. Today `prove` makes no verdict for a program that calls a foreign function (it refuses with ``the program needs `NAME`, which is foreign``), so `proved-up-to` shows only where a crate declares foreign functions that its proved code does not call.
+Every proof rests on the compiler, the proof checker and the standard library's contracts, so even `proved` is not "nothing is assumed" ([threat model](../../rattle/docs/THREAT_MODEL.md)). `proved` comes only from what the proof itself names. When every verdict exists, `prove` reads the list of functions that the compiler wrote of each crate's source (the `interface` line in `NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, spelled `mod-Trait-name`, `impl-Type-name` and `impl-Trait-for-Type-name`) and writes it into the record. `status` says `proved` only for a function whose spelling is in that list, once, and that has no `cfg`, `cfg_attr`, `#[path]` or other attribute with a path on it, on its `impl`, its `trait` or any module above it or in its file; anything else that the scan finds is `unproved`, or `not-compiled` for a function under a `cfg` that the list leaves out. Where the compiler gives no list, only the second condition is left. A method in `impl Trait for Type` takes its contract from the trait, which `status` does not read: it says so, and the word is `no-contract`. The scan finds the file of `mod NAME;` as the compiler does: the children of a module are in the folder with its name (only the crate's root has them beside it), the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. A module with two such files is read from neither, and the crate's list names both. A `mod` with `#[path]` in a `.rs` file is not followed, and a name that is only in the folder in other case, or is a link, is no file. The compiler does not say which files it read, so this rule is the scan's own, and the name in the proof's list is all that ties a function to the proof. A file that starts with `#![cfg(test)]` holds tests. Functions that a macro writes, nested functions, files that no `mod` names and `tests/` are not listed, and the record says nothing of them. A library is `proved` only through a program whose verdict covers it, and a crate with a setting that `prove` refuses (`proved: false`, `sliced: true`) keeps every program above it from counting. An attribute such as `#[trusted]` is not Rattle's and changes nothing; the line says so. Today `prove` makes no verdict for a program that calls a foreign function (it refuses with ``the program needs `NAME`, which is foreign``), so for foreign functions `proved-up-to` shows only where a crate declares foreign functions that its proved code does not call; it also shows whenever a crate accepts logic axioms via `"axioms"`.
 
 `prove` asks the compiler which functions are foreign. `status` starts no compiler: it finds them by reading the source, which can miss some, and says so (`--json`: `assumptions_found_by` is `"source scan"`).
 
@@ -1193,11 +1244,13 @@ $ cargo rattle search parser
 http = "0.1.1"    # An HTTP/1.1 parser
 ```
 
-`search` lists the packages whose name or description has every word of `QUERY`, ignoring
-case, the best match first: the name that is the query, then names that start with it, then
-names that have it, then the rest, and by name within each. Each line is `name = "version"`,
-the newest version that is not yanked (the one `add` would pick), and the description after
-a `#`. A package whose every version is yanked is shown with its newest and `(yanked)`.
+`search` lists the packages matching every word of `QUERY`, ignoring case — in the name
+or description, and for any word containing `/` in the package's address (`from`) as well
+— the best match first: the name or address that is the query, then names that start with
+it, then names that have it, then the rest, and by name within each. Each line is
+`name = "version"`, the newest version that is not yanked (the one `add` would pick), and
+the description after a `#`. A package whose every version is yanked is shown with its
+newest and `(yanked)`.
 Nothing found prints a line on stderr and exits 0. Text from the index is cleaned before it
 is shown: a character that no record may hold becomes `?` or U+FFFD, so a description cannot
 move the cursor.

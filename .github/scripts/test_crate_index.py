@@ -2545,6 +2545,23 @@ class Rfc723FromAndRequires(unittest.TestCase):
             with self.subTest(addr=addr):
                 self.assertIsNotNone(B.from_address_problem(addr), addr)
 
+    def test_shared_address_vectors(self):
+        """The shared vectors of rattle/tests/packages/addresses.json, which rattle/bazel/crates.bzl,
+        crate_index.py and cargo-rattle all have to accept and refuse, so the three cannot drift apart."""
+        vectors = json.loads((HERE.parents[1] / "rattle" / "tests" / "packages" / "addresses.json").read_text(encoding="utf-8"))
+        self.assertTrue(vectors["valid"])
+        self.assertTrue(vectors["invalid"])
+        for addr in vectors["valid"]:
+            with self.subTest(addr=addr):
+                self.assertIsNone(B.from_address_problem(addr))
+                self.assertEqual(B._address(addr, "from", "test"), addr)
+        for vector in vectors["invalid"]:
+            with self.subTest(case=vector["case"], addr=vector["address"]):
+                self.assertIsNotNone(B.from_address_problem(vector["address"]))
+                with self.assertRaises(B.Stop) as caught:
+                    B._address(vector["address"], "from", "test")
+                self.assertEqual(caught.exception.code, "address-form")
+
     def test_legacy_and_new_requires_formats_pass_validation(self):
         """Legacy string `requires` validates cleanly."""
         old = B.MemTree(VALID)

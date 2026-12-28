@@ -16,7 +16,7 @@ a C compiler. Prove the Rattle function first, then run the Rust program:
 $ cd rattle/examples/from-rust/frames
 $ cargo-rattle prove
 ...
-      Proved `frames` (5 steps, 2.1s)
+      Proved `frames` (5 steps, 2.1s) for x86_64-linux
 ...
 $ cd ..
 $ cargo run

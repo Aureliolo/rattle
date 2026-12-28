@@ -20,7 +20,7 @@ What [`server`](README.md) answers under [`load`](../load/README.md), next to ng
 From the root of the repository:
 
 ```sh
-STACK_OUT=out STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh load notes   # also builds out/load and out/notes
+STACK_OUT=$PWD/out STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh load notes   # also builds out/load and out/notes
 NOTES_DB=/tmp/notes.db out/notes 127.0.0.1:18080 &                        # the server of this stack
 nginx -c "$PWD/nginx.conf"                                                # the other one, on port 18081
 

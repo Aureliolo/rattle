@@ -38,6 +38,7 @@ mod shares;
 mod stacks;
 mod term;
 mod threads;
+mod values;
 
 pub use check::check;
 pub use import_line::names_in_import;

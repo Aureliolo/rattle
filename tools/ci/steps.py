@@ -157,6 +157,8 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "antt/bench/proofs", "-p", "test_*.py"])
     add("tests-mathlib-link", "scripts", "unit tests of the tool that joins translated names to the Mathlib library",
         PY + ["-m", "unittest", "discover", "-s", "antt/mathlib/tools/port", "-p", "test_*.py"])
+    add("tests-antt-lrat", "scripts", "unit tests of AnTT's LRAT benchmark",
+        PY + ["-m", "unittest", "discover", "-s", "antt/bench/lrat", "-p", "test_*.py"])
     add("tests-windows-std", "scripts", "unit tests of the comparison with Rust on Windows",
         PY + ["-m", "unittest", "discover", "-s", "rattle/tests/windows/std", "-p", "test_*.py"])
     add("tests-mathlib-workers", "scripts", "unit tests of the worker processes of Mathlib's scripts",

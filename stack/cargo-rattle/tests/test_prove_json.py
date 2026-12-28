@@ -335,7 +335,7 @@ class Ending(JsonBase):
         self.assertEqual(status, 0, err)
         (end,) = lines_of(out)
         self.assertEqual(end, {"reason": "prove-finished", "version": 1, "verdict": "proved", "exit_status": 0,
-                               "goals": 0, "errors": 0, "message": None})
+                               "goals": 0, "errors": 0, "message": None, "without_contract": 1, "checked": []})
         self.assertIn("Proved `mid`", err)  # the status lines stay where they were
 
     def test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them(self):

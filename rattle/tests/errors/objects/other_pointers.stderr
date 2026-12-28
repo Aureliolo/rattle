@@ -46,7 +46,7 @@ error: expected `Rc<dyn Takes + Drop>`, found `ArcDyn<dyn Takes + Drop>`
 21 |     <dyn Takes>::counted(object);
    |                          ^^^^^^
 
-error: this needs an `unsafe` block
+error[missing-unsafe]: this needs an `unsafe` block
   --> other_pointers.rs:25:5
    |
 25 |     std::object::unproved::sync::into_box(object)

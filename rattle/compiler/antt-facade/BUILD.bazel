@@ -56,5 +56,6 @@ rust_test(
         "pieces",
         "refused_threads",
         "terms",
+        "values",
     ]
 ]

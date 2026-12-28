@@ -106,3 +106,17 @@ stack/test.sh redis
 ```
 
 The tests run a scripted fake server over loopback for the order of commands and for servers that misbehave. Every reply type is fed to the parser one byte at a time, the fake server sends its replies one byte at a time over the socket as well, and the limits and the malformed input are checked. For TLS (`src/tests/secure.rs`) the fake server speaks TLS with `tls::ServerConnection`, with certificates that the tests build and sign themselves: a good chain, a wrong name, an unknown root, no roots, a forged signature, an expired certificate, a server that does not do TLS, and a changed record. A cut in the middle of a reply and between two, a silent server, one that sends a byte now and then and one that reads nothing are run over plain TCP and over TLS, with the same result.
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh reply 1200   # from this folder
+```
+
+One libFuzzer target, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `reply` | any bytes as replies, under limits taken from the input | bytes cut into any pieces give the same values and the same error; every value is within the depth, element and length limits of a reply; a command written and read back is its arguments, and nothing is held after its last byte |
+
+**First run:** AlxcBTW, on Linux with clang 21, five minutes on one core: `reply` 5,931,399 inputs, nothing found, with U+FFFD counted as one byte of an error line.

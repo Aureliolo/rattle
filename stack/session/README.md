@@ -121,3 +121,17 @@ Tests cover each rule above, including every single flipped bit of a signed valu
 Completes the row `server-cookies-sessions` of `docs/project/FUNCTIONALITY-CHECKLIST.yaml`.
 
 Reading a cookie that a client sent never panics: a program built with Rattle aborts on a panic, so one bad cookie would end the whole server. `no_part_of_the_session_code_can_panic_by_construction` scans `src/` with [`no-panic`](../no-panic/README.md); the two places that index on purpose carry their reason.
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh cookie 1200   # from this folder
+```
+
+One libFuzzer target, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `cookie` | any bytes as the `Cookie` fields of a request | every pair that is kept has a name and takes at most `MAX_PAIR` bytes; the pairs written as one field and read again are the same, in the same order |
+
+**First run:** AlxcBTW, on Linux at `8e5bb81b4` with clang 21, ten minutes each on one core: `cookie` 77,362,250 inputs, nothing found.

@@ -313,6 +313,11 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
+    #[rust_name = "Module::unfold_for_values"]
+    pub safe fn unfold_for_values(module: &mut Module, from: Path, item: &str)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
     #[rust_name = "Module::withhold"]
     pub safe fn withhold(module: &mut Module, location_id: u32, name: &str)
         total_if { ⊤ }

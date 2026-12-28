@@ -1536,7 +1536,8 @@ fn the_lines_of_the_page_are_read_and_what_is_not_understood_is_counted() {
     assert_eq!((goal.file.as_str(), goal.line, goal.column), ("src/main.rt", 8, 5));
     assert_eq!(goal.facts[0], ("this-call".to_owned(), "ThisCall".to_owned()));
     assert_eq!(goal.facts.len(), 4);
-    assert!(goal.notes[0].contains("does not follow"));
+    assert!(goal.notes[0].ends_with("the goal fails, at a = 2147483648, b = 2147483648"));
+    assert!(goal.notes[1].contains("does not follow"));
     assert_eq!(goal.paste[0].purpose, "answer");
     assert!(goal.paste[0].text.ends_with("midpoint-overflow_add-result known = grind_qf\n"));
 

@@ -97,3 +97,43 @@ requested=8 returned=0 errno_on_failure=0 guards=ok
 requested=8 returned=-1 errno_on_failure=9 guards=ok
 PASS 6 cases
 ```
+
+## A linked caller
+
+`Darwin.Write.stage_read` in [Stage.lean](Darwin/Write/Stage.lean) uses the shared
+instruction proof with the read import slot. The 220 bytes starting at file
+offset `0xa89c10` in [the same compiler](WRITE.md#reproducing-the-fixture)
+equal the write fixture with byte 25 changed from 3 to 2. The low offset
+instruction then selects the slot at image offset `0x3714010`.
+
+The caller excludes the whole requested output range from the saved frame,
+translation table and errno accessor slot. The library is still allowed to
+change the requested buffer, even on error. The proof reuses the common return
+path by projecting the register and memory facts onto a weaker frame guarantee
+that excludes this buffer. The request cap supplies the numeric bound for
+that projection. No write call is assumed to occur. The read reply separately
+ties the count to the payload, and the four success instructions preserve
+the returned memory. The failure path uses the same errno accessor assumptions
+as the write proof. The example `demo_read_byte` supplies a synthetic library
+reply of one byte for a request of ten and checks the byte at the caller.
+
+For every successful reply meeting `ReadReturn` at an entry meeting
+`ReadRequires`, `read_caller` carries the byte loads through the return
+instructions. The entire capped destination stays mapped. Only the reported
+prefix has specified values. The example supplies both premises, including
+the initial mapping of the destination and the private errno cell.
+From the same call state, `demo_read_error` changes the first buffer byte
+from 0 to 99 on failure and follows errno 60 through the accessor to −110.
+The caller must ignore the buffer contents on that path.
+
+`wrong_read_slot` rules out the write fixture as a read image at the same
+address by comparing byte 25. It cannot detect a loader that binds the wrong
+symbol at the correct address. The binding remains an assumption.
+
+The two stubs share a signed error convention. For table indices 1 through
+107 the translated number is in 1 through 131. Above the table the stub
+negates the original number. Given a host bound of at most 4095,
+`restored_error_band` puts the caller's signed X0 in −4095 through −1,
+the range expected by [the library](../../rattle/library/std/src/os/linux.rt).
+A synthetic error 4096 falls outside that interval. This bounds the value
+without asserting that every translated number has the right meaning.

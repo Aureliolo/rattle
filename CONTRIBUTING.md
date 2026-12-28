@@ -13,6 +13,7 @@ For a small fix, read "How a change lands", "The rules" and "Checks to run befor
 | To propose a big design | [An RFC](rfcs/README.md), as in Rust |
 | To ask a question or say what you're working on | [Discord](https://discord.gg/AAUDYuWYb2), or comment on the issue |
 | To learn AnTT first | [Your first proof](antt/docs/first-proof.md), then [the primer](antt/docs/primer.md) |
+| To report any other bug | [Report a bug](docs/bugs.md), which also shows how to make a faulty program small |
 | To report a soundness or security bug | [SECURITY.md](SECURITY.md): privately, not in an issue |
 
 ## How a change lands
@@ -48,7 +49,7 @@ Labels let you filter for what suits you:
 | `tracking` | A goal with several parts; the work happens in issues of their own |
 | `after the core` | Welcome, and it comes after the compiler, the language, the proofs and the library |
 
-To take an issue, comment `/claim` on it. A bot gives it to you within a minute if it is free, says who has it if not, and warns you when somebody else is working on the same files. Tracking issues can't be taken: take one of their sub-issues, or `/split` a large issue into parts. A claim stays yours for as long as there is news; after 7 quiet days you get a reminder, and 3 days later it is free again. [docs/tasks.md](docs/tasks.md) has all the commands. `python3 tools/tasks/free.py` lists what is free. After a first small issue we point you to a real one in the same area, so that you do not stay with beginner issues.
+To take an issue, comment `/claim` on it. A bot gives it to you within a minute if it is free, says who has it if not, and warns you when somebody else is working on the same files. If somebody has it, `/join the tests` puts you on it with the part you name. Tracking issues can't be taken: take one of their sub-issues, or `/split` a large issue into parts. A claim stays yours for as long as there is news; after 7 quiet days you get a reminder, and 3 days later it is free again. [docs/tasks.md](docs/tasks.md) has all the commands. `python3 tools/tasks/free.py` lists what is free. After a first small issue we point you to a real one in the same area, so that you do not stay with beginner issues.
 
 Who reviews what is in [MAINTAINERS](MAINTAINERS), in the Linux kernel's format. Areas marked `Orphan` or `Planned` have nobody working on them: contribute there for a while and the core team can add you (see [GOVERNANCE.md](GOVERNANCE.md)).
 

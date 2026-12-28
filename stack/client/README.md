@@ -73,3 +73,18 @@ Not here yet: the system's roots, the `TLS_AES_256_GCM_SHA384` suite for servers
 ```sh
 stack/test.sh client
 ```
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh url 1200   # or cookie; from this folder
+```
+
+Two libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `url` | any UTF-8 as a URL, and a reference read at it | the target holds no byte that could end or split the request line and the port is one that was read; a URL read, written out and read again is the same URL, the one a reference gives included |
+| `cookie` | any bytes as `Set-Cookie` fields | the jar stays within its limits; every cookie it keeps is sent to the host and the path it was set for; an answer over plain `http` stores no `Secure` cookie and takes none that is already there |
+
+**First run:** AlxcBTW, on Linux at `8e5bb81b4` with clang 21, ten minutes each on one core: `url` 214,257,981 inputs, `cookie` 20,222,546 inputs, nothing found.

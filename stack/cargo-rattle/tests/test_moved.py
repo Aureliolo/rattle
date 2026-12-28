@@ -242,6 +242,61 @@ class MovedCommandTests(unittest.TestCase):
         self.assertEqual(self.packages()["http"]["version"], "0.2.0")
         self.assertEqual(self.packages()["http"]["sha256"], sha_of("http", "0.2.0"))
 
+    def test_add_warns_about_the_crates_at_the_address_update_selects(self):
+        index = str(self.index.folder)
+        for shared in ("0.1.0", "0.1.1"):
+            def release(vers, addr):
+                record = json.loads(version_line("http", vers, addr))
+                if vers == shared:
+                    record["crates"].append("keys")
+                return json.dumps(record)
+
+            self.write_index_file("http", [
+                owners_line(), release("0.1.0", OLD), moved_line(OLD, NEW), release("0.1.1", NEW),
+            ])
+            for addr, chosen in ((OLD, "0.1.0"), (NEW, "0.1.1")):
+                with self.subTest(shared=shared, addr=addr):
+                    self.write_index_file("keys", [
+                        owners_line(), version_line("keys", "0.1.0", requires={
+                            "http": {"version": "0.1.0", "from": addr}}),
+                    ])
+                    self.program({})
+                    out, _ = self.run_command("add", "keys", "--index", index)
+                    self.assertNotIn("http", self.packages())
+                    self.run_command("update", "--index", index)
+                    self.assertEqual(self.packages()["http"]["version"], chosen)
+                    self.assertEqual("both provide the crate `keys`" in out, shared == chosen, out)
+
+    def test_a_later_address_at_the_same_floor_brings_in_another_dependency(self):
+        # http is visited before wrapper. Only its second release needs keys.
+        self.write_index_file("http", [
+            owners_line(), version_line("http", "0.1.0", OLD), moved_line(OLD, NEW),
+            version_line("http", "0.1.1", NEW, requires={"keys": "0.1.0"}),
+        ])
+        self.index.add("keys", {"0.1.0": {}})
+        self.index.add("wrapper", {"0.1.0": {"http": {"version": "0.1.0", "from": NEW}}})
+        local = self.dir / "client"
+        local.mkdir()
+        (local / "Rattle.json").write_text(json.dumps({
+            "name": "client", "version": "0.1.0", "crates": {"keys": {"path": "."}},
+            "requires": {"http": "0.1.0", "wrapper": "0.1.0"},
+        }), encoding="utf-8")
+        out, _ = self.run_command("add", "--path", str(local), "--index", str(self.index.folder))
+        self.assertIn("both provide the crate `keys`", out)
+        self.assertIn("keys: required by http", out)
+
+    def test_add_does_not_predict_a_clash_for_an_unavailable_address(self):
+        self.write_index_file("http", [owners_line(), version_line("http", "0.1.0", OLD)])
+        local = self.dir / "client"
+        local.mkdir()
+        (local / "Rattle.json").write_text(json.dumps({
+            "name": "client", "version": "0.1.0", "crates": {"http": {"path": "."}},
+            "requires": {"http": {"version": "0.1.0", "from": NEW}},
+        }), encoding="utf-8")
+        out, _ = self.run_command("add", "--path", str(local), "--index", str(self.index.folder))
+        self.assertNotIn("both provide the crate `http`", out)
+        self.assertIn("client", self.packages())
+
     def test_add_by_version_before_a_move_still_works(self):
         self.write_index_file("http", [
             owners_line(),
