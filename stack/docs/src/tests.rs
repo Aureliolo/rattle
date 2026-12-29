@@ -161,12 +161,16 @@ impl self::Thing
     pub fn make() {}
 }
 
+impl r#type {
+    pub fn new() {}
+}
+
 impl Empty {}
 
 pub fn after() {}
 "#;
     let module = source::parse(text);
-    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn Thing::make", "fn after"]);
+    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn Thing::make", "fn type::new", "fn after"]);
     assert_eq!(module.items[0].doc, "Takes one.");
 }
 
@@ -203,6 +207,23 @@ fn each_public_module_gets_a_page_linked_from_its_parent() {
     let a = fs::read_to_string(out.join("my_crate.a.html")).unwrap();
     assert!(a.contains("<a href=\"my_crate.a.b.html\">b</a>") && a.contains("<section id=\"fn.f\">") && a.contains("<p>F.</p>"), "{a}");
     assert!(fs::read_to_string(out.join("my_crate.a.b.html")).unwrap().contains("<p>B.</p>"));
+}
+
+#[test]
+fn the_name_of_an_item_is_none_of_the_words_before_it() {
+    let text = r##"pub const unsafe fn both() {}
+pub const extern "C" fn c() {}
+pub async unsafe fn waits() {}
+pub const FN: u8 = 1;
+pub static mut COUNT: u32 = 0;
+pub static PLAIN: u32 = 0;
+pub fn r#type() {}
+pub mod r#match;
+"##;
+    let module = source::parse(text);
+    let all = ["fn both", "fn c", "fn waits", "const FN", "static COUNT", "static PLAIN", "fn type", "mod match"];
+    assert_eq!(names(&module.items), all);
+    assert_eq!(module.items[4].signature, "pub static mut COUNT: u32");
 }
 
 #[test]
