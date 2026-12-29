@@ -94,8 +94,8 @@ fn blank(line: &[char], mut open: Open) -> (Vec<char>, Open) {
             }
             Open::Code => {
                 let word = |k: usize| line[k].is_alphanumeric() || line[k] == '_';
-                // `r"`, `r#"` and `br"` open a raw string; `bar"` does not.
-                let ident_before = i > 0 && word(i - 1) && !(line[i - 1] == 'b' && (i < 2 || !word(i - 2)));
+                // `r"`, `r#"`, `br"` and `cr"` open a raw string; `bar"` does not.
+                let ident_before = i > 0 && word(i - 1) && !(matches!(line[i - 1], 'b' | 'c') && (i < 2 || !word(i - 2)));
                 if c == '/' && next == Some('/') {
                     break;
                 } else if c == '/' && next == Some('*') {
@@ -143,6 +143,36 @@ fn doc_text<'a>(trimmed: &'a str, marker: &str) -> Option<&'a str> {
         return None;
     }
     Some(rest.strip_prefix(' ').unwrap_or(rest))
+}
+
+/// Blanks the attributes at the start of `code`, a blanked line, and says
+/// where the last of them ends. `open` is how many brackets of an attribute
+/// the lines before have left open, and becomes what this one leaves.
+fn blank_attributes(code: &mut [char], open: &mut usize) -> usize {
+    let mut end = 0;
+    let mut i = 0;
+    while i < code.len() {
+        if *open == 0 {
+            if code[i].is_whitespace() {
+                i += 1;
+                continue;
+            }
+            if code[i] != '#' || code.get(i + 1) != Some(&'[') {
+                break;
+            }
+            code[i] = ' ';
+            i += 1;
+        }
+        match code[i] {
+            '[' => *open += 1,
+            ']' => *open -= 1,
+            _ => {}
+        }
+        code[i] = ' ';
+        i += 1;
+        end = i;
+    }
+    end
 }
 
 /// The kind and name of a public item on `code` (a blanked line, trimmed),
@@ -243,6 +273,7 @@ struct Pending {
 pub fn parse(text: &str) -> Module {
     let mut module = Module::default();
     let mut open = Open::Code;
+    let mut attribute = 0;
     let mut depth: i32 = 0;
     let mut doc: Vec<String> = Vec::new();
     let mut module_doc: Vec<String> = Vec::new();
@@ -251,11 +282,18 @@ pub fn parse(text: &str) -> Module {
     // The header of an `impl` whose `{` has not come yet: a `where` often has lines of its own.
     let mut impl_head: Option<String> = None;
     for raw in text.lines() {
-        let chars: Vec<char> = raw.chars().collect();
+        let mut chars: Vec<char> = raw.chars().collect();
         let starts_in_code = open == Open::Code;
         let at = depth;
-        let (code, after) = blank(&chars, open);
+        let (mut code, after) = blank(&chars, open);
         open = after;
+        // A comment between the brackets of an attribute is not the item's.
+        let in_attribute = attribute > 0;
+        if pending.is_none() {
+            // An item may follow its attribute on the same line: its declaration starts after it.
+            let end = blank_attributes(&mut code, &mut attribute);
+            chars[..end].fill(' ');
+        }
         let code_text: String = code.iter().collect();
         let trimmed = raw.trim();
 
@@ -263,9 +301,9 @@ pub fn parse(text: &str) -> Module {
             pending = step(&mut module, item, &chars, &code);
         } else if starts_in_code && at == 0 && doc_text(trimmed, "//!").is_some() {
             module_doc.push(doc_text(trimmed, "//!").unwrap_or("").to_string());
-        } else if starts_in_code && doc_text(trimmed, "///").is_some() {
+        } else if starts_in_code && !in_attribute && doc_text(trimmed, "///").is_some() {
             doc.push(doc_text(trimmed, "///").unwrap_or("").to_string());
-        } else if trimmed.starts_with("#[") || code_text.trim().is_empty() {
+        } else if code_text.trim().is_empty() {
             // Attributes, blank lines and plain comments keep the doc above them.
         } else {
             let code_trim = code_text.trim();
