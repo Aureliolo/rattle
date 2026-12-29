@@ -12026,6 +12026,8 @@ class _WindowsJob:
     process starts for them is outside, as a service does.) It stops them at the latest when this process ends, however it
     ends. An OSError if Windows refuses."""
 
+    patience = 5  # how many seconds to wait at most for the end of what is in it
+
     def __init__(self, memory=None):
         """MEMORY: how many bytes each of the processes may have."""
         import ctypes
@@ -12087,16 +12089,21 @@ class _WindowsJob:
             return self.numbers(8 * room)
         return listed.ids[:listed.here]
 
-    def __exit__(self, *_):
-        """Stops what is in the job and waits for its end: up to then a process keeps its files and its folder open."""
+    def __exit__(self, wrong=None, *_):
+        """Stops what is in the job and waits for its end: up to then a process keeps its files and its folder open. It looks
+        until the job is empty, since a process can start another one between a look and the stop."""
         from ctypes import wintypes
-        synchronize = 0x100000
-        left = [self.kernel.OpenProcess(synchronize, False, wintypes.DWORD(number)) for number in self.numbers()]
-        self.kernel.TerminateJobObject(self.job, 1)
-        for process in map(wintypes.HANDLE, filter(None, left)):
-            self.kernel.WaitForSingleObject(process, 5000)
-            self.kernel.CloseHandle(process)
+        synchronize, end = 0x100000, time.monotonic() + self.patience
+        while (left := self.numbers()) and time.monotonic() < end:
+            processes = [self.kernel.OpenProcess(synchronize, False, wintypes.DWORD(number)) for number in left]
+            self.kernel.TerminateJobObject(self.job, 1)
+            for process in map(wintypes.HANDLE, filter(None, processes)):
+                self.kernel.WaitForSingleObject(process, max(0, int(1000 * (end - time.monotonic()))))
+                self.kernel.CloseHandle(process)
+            time.sleep(0.001)
         self.kernel.CloseHandle(self.job)
+        if left and wrong is None:
+            raise OSError("what the program started does not end")
 
 
 _CREATE_SUSPENDED = 4
@@ -15104,7 +15111,8 @@ def _bb_exec(command, seconds):
                     _bb_end(proc)
                     raise
                 _bb_end(proc, wait=code is None)  # and what the program started and left behind
-            if code is None or (os.name == "posix" and code in (-24, -25)):  # ended by our own limit (time, size): that says nothing
+            # Ended by our own limit (time, size), or what it left behind went over that: this says nothing.
+            if code is None or (os.name == "posix" and code in (-24, -25)) or os.fstat(out.fileno()).st_size > _BB_OUTPUT:
                 return None, "stopped by a limit"
             out.seek(0)
             return code, out.read(_BB_OUTPUT).decode("utf-8", "replace")
