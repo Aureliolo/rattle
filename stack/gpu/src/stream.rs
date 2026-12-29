@@ -13,7 +13,8 @@ use std::marker::PhantomData;
 const STREAM_NON_BLOCKING: c_uint = 1;
 
 /// `CU_STREAM_CAPTURE_MODE_RELAXED`: record operations submitted to the dedicated capture stream without
-/// invalidating capture when other threads (or the closure itself) allocate, free, or synchronize the driver.
+/// invalidating capture when other threads (or the closure itself) allocate, free, or synchronize a stream. A
+/// synchronize of the whole device (`Gpu::synchronize`) still fails, and ends the capture.
 const CAPTURE_RELAXED: c_int = 2;
 
 pub struct Stream<'g> {
@@ -103,6 +104,8 @@ impl<'g> Stream<'g> {
     /// Nothing runs during capture. Capture uses a dedicated non-blocking stream so it does not disturb `self` or
     /// implicitly sync with default-stream work on other threads; if `work` returns an error or panics, capture ends
     /// cleanly and `self` stays usable.
+    ///
+    /// `Gpu::synchronize` on this device during the capture, from any thread, fails and makes the capture fail too.
     pub fn capture(&self, work: impl FnOnce(&Capture<'g>) -> Result<(), Error>) -> Result<Graph<'g>, Error> {
         let graphs = self.gpu.graphs()?;
         self.gpu.enter()?;

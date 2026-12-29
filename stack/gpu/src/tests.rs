@@ -303,6 +303,9 @@ fn a_graph_captures_and_replays_across_updated_pinned_inputs() {
     let stream = gpu.stream().unwrap();
     let launch = Launch::over(count as u32, 256).unwrap();
 
+    // Not zero, so that the assert below would see a graph that had run.
+    host_in.fill(1.0);
+
     // Capture a multi-step sequence: H2D -> mid = a + a -> out = mid + a (= 3*a) -> D2H.
     let graph = stream
         .capture(|cap| {

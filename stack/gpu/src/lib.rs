@@ -138,7 +138,16 @@ impl Gpu {
         Ok(unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned())
     }
 
+    /// Waits for what is on the default stream.
+    pub(crate) fn synchronize_default(&self) -> Result<(), Error> {
+        self.enter()?;
+        // SAFETY: the null handle names the legacy default stream of the current context.
+        result("cuStreamSynchronize", unsafe { (self.api.stream_synchronize)(std::ptr::null_mut()) })
+    }
+
     /// Waits for all that has been launched or copied.
+    ///
+    /// While any thread records a graph with `Stream::capture` on this device, this fails, and that capture fails too.
     pub fn synchronize(&self) -> Result<(), Error> {
         self.enter()?;
         // SAFETY: there is a current context.
@@ -200,10 +209,8 @@ impl Module<'_> {
     pub unsafe fn launch(&self, kernel: &str, launch: &Launch, arguments: &[Arg]) -> Result<(), Error> {
         // SAFETY: as the caller says.
         unsafe { self.start(kernel, launch, arguments, std::ptr::null_mut())? };
-        // Synchronize the legacy default stream (not non-blocking capture streams on other threads).
-        self.gpu.enter()?;
-        // SAFETY: the null handle names the legacy default stream of the current context.
-        result("cuStreamSynchronize", unsafe { (self.gpu.api.stream_synchronize)(std::ptr::null_mut()) })
+        // Not `Gpu::synchronize`, which would end a capture on another thread.
+        self.gpu.synchronize_default()
     }
 
     /// Puts a launch on a stream, or runs it on the default one.
