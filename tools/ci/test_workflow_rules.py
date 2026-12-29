@@ -653,7 +653,6 @@ class TriggersOfMain(unittest.TestCase):
         text = (ROOT / ".github/workflows/cache.yml").read_text(encoding="utf-8")
         self.assertEqual(set(re.findall(r"^          workspaces: (.+)$", text, re.M)), {"antt"})
 
-
     def test_the_scan_of_main_runs_for_every_file_that_a_scanner_reads(self):
         push = "\n".join(push_filter("codeql.yml"))
         listed = set(re.findall(r'^      - "(.+)"$', push, re.M))
