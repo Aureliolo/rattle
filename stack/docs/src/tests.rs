@@ -134,6 +134,47 @@ pub fn last() {}
 }
 
 #[test]
+fn the_header_of_an_impl_may_take_several_lines() {
+    let text = r#"impl<T> Shelf<T>
+where
+    T: Clone, // { not a body
+{
+    /// Takes one.
+    pub fn take(&self) {}
+}
+
+impl<
+    F: Fn(u8) -> bool,
+> Filter<F> {
+    pub fn keep(&self) {}
+}
+
+impl<T> From<T> for Shelf<T>
+where
+    T: Clone,
+{
+    fn from(_: T) -> Self { Shelf }
+}
+
+impl self::Thing
+{
+    pub fn make() {}
+}
+
+impl r#type {
+    pub fn new() {}
+}
+
+impl Empty {}
+
+pub fn after() {}
+"#;
+    let module = source::parse(text);
+    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn Thing::make", "fn type::new", "fn after"]);
+    assert_eq!(module.items[0].doc, "Takes one.");
+}
+
+#[test]
 fn every_word_from_the_source_is_escaped() {
     let doc = "Uses `Vec<u8>` & <b>bold</b>.\n\n- one `a`\n  more\n- two\n\n```\nlet x = \"<script>\";\n```\nA ` lone tick.";
     let html = page::doc_html(doc, &Place { links: &Links::default(), module: &[], owner: None });
@@ -166,6 +207,23 @@ fn each_public_module_gets_a_page_linked_from_its_parent() {
     let a = fs::read_to_string(out.join("my_crate.a.html")).unwrap();
     assert!(a.contains("<a href=\"my_crate.a.b.html\">b</a>") && a.contains("<section id=\"fn.f\">") && a.contains("<p>F.</p>"), "{a}");
     assert!(fs::read_to_string(out.join("my_crate.a.b.html")).unwrap().contains("<p>B.</p>"));
+}
+
+#[test]
+fn the_name_of_an_item_is_none_of_the_words_before_it() {
+    let text = r##"pub const unsafe fn both() {}
+pub const extern "C" fn c() {}
+pub async unsafe fn waits() {}
+pub const FN: u8 = 1;
+pub static mut COUNT: u32 = 0;
+pub static PLAIN: u32 = 0;
+pub fn r#type() {}
+pub mod r#match;
+"##;
+    let module = source::parse(text);
+    let all = ["fn both", "fn c", "fn waits", "const FN", "static COUNT", "static PLAIN", "fn type", "mod match"];
+    assert_eq!(names(&module.items), all);
+    assert_eq!(module.items[4].signature, "pub static mut COUNT: u32");
 }
 
 #[test]

@@ -755,6 +755,36 @@ class EveryPromise(unittest.TestCase):
         rows = run({LIBP: "trait T { ghost i = q; }"}, {LIBP: "trait T { ghost i = p; }"})
         self.assertEqual([r.kind for r in rows if r.subject == "i"], ["ghost changed"])
 
+    def test_a_new_impl_value_shows_what_replaced_the_default(self):
+        rows = run({LIBP: "impl Extend for Queue {\n    ghost extend_gives = { KeepsFront };\n}"},
+                   {LIBP: "impl Extend for Queue {}"})
+        self.assertEqual(kinds(rows), [(c.NOTE, "ghost added")])
+        finding = rows[0].as_json(0)
+        self.assertEqual((finding["subject"], finding["kind"], finding["after"]), ("extend_gives", "added", "KeepsFront"))
+        self.assertEqual((finding["side"], finding["line"]), ("head", 2))
+
+    def test_a_ghost_that_stayed_put_cannot_account_for_one_that_went(self):
+        a, b = "stack/x/src/a.rt", "stack/x/src/b.rt"
+        text = "struct Entry { ghost valid: { p } }\n"
+        rows = run({a: text + "\n"}, {a: text, b: text})
+        self.assertEqual(kinds(rows), [(c.UNKNOWN, "ghost removed")])
+        self.assertEqual((rows[0].path, rows[0].subject, rows[0].base_side), (b, "valid", True))
+
+    def test_each_new_copy_accounts_for_only_one_move(self):
+        a, b, dest = "stack/x/src/a.rt", "stack/x/src/b.rt", "stack/x/src/dest.rt"
+        text = "struct Entry { ghost valid: { p } }\n"
+        one, two = {dest: text}, {a: text, b: text}
+        self.assertEqual(kinds(run(one, two)), [(c.UNKNOWN, "ghost removed")])
+        self.assertEqual(kinds(run(two, one)), [(c.NOTE, "ghost added")])
+        self.assertEqual(run(one, {a: text}), [])
+
+    def test_a_ghost_value_is_not_a_moved_declaration_with_the_same_words(self):
+        old = {LIBP: "impl T for S { ghost x: { P }; }"}
+        for path in (LIBP, "stack/x/src/other.rt"):
+            with self.subTest(path):
+                rows = run({path: "impl T for S { ghost x = { P }; }"}, old)
+                self.assertEqual([r.subject for r in rows if r.risky], ["x"])
+
     def test_a_weakening_in_each_form_is_risky(self):
         long = " × ".join("a%d" % i for i in range(400))
         for old, new in (

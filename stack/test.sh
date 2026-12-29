@@ -271,7 +271,8 @@ check_tests() {
     return 1
   fi
   while read -r file; do
-    if ! grep -qxF "$file:" "$out/$3-tests.d"; then
+    # (on Windows, rustc writes `docs/src\tests.rs`)
+    if ! tr '\\' / < "$out/$3-tests.d" | grep -xF "$file:" > /dev/null; then
       echo "test.sh: the tests of $file are not compiled: no \`mod\` leads to it" >&2
       return 1
     fi

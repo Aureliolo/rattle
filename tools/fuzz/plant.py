@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
+# Modified by the Rattle Foundation contributors, 2026.
 # SPDX-License-Identifier: Apache-2.0
 """Planted compiler faults, to show that a group of forms can find what it is for.
 
@@ -107,6 +108,17 @@ def missing_drop(text):
     return text.replace('impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }', '')
 
 
+def leaked_operand(text):
+    """Lose the already constructed operand when the second `?` returns early."""
+    return text.replace("parcel(n + 6, stop != 1)?",
+                        "{ let p = parcel(n + 6, stop != 1)?; if stop == 2 { std::mem::forget(p); None } else { Some(p) } }")
+
+
+def reversed_operands(text):
+    """Drop two fields in the wrong order without changing which values are dropped."""
+    return text.replace("parcel(n + 6, stop != 1)?, moved", "moved, parcel(n + 6, stop != 1)?")
+
+
 def swapped_scrutinees(text):
     """A match on a pair of enums projects the two tuple slots in reverse order."""
     return text.replace("match (v, w) {", "match (w, v) {")
@@ -163,6 +175,7 @@ PLANTS = {"shift_at_the_width": ("shifts", shift_at_the_width), "cast_that_wraps
           "lost_outer_tag": ("niches", lost_outer_tag),
           "captured_macro_argument": ("macros", captured_macro_argument),
           "ungrouped_macro_argument": ("macros", ungrouped_macro_argument),
+          "leaked_operand": ("cleanup", leaked_operand), "reversed_operands": ("cleanup", reversed_operands),
           "rounded_twice": ("floats", rounded_twice), "late_capture": ("closures", late_capture),
           "missing_drop": ("drop", missing_drop), "swapped_scrutinees": ("patterns", swapped_scrutinees),
           "right_operand_first": ("order", right_operand_first), "slice_at_zero": ("slices", slice_at_zero),

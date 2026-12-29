@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
+# Modified by the Rattle Foundation contributors, 2026.
 # SPDX-License-Identifier: Apache-2.0
 """Tests of tools/fuzz/generate.py and run.py (no Rattle compiler required):
     python3 -m unittest discover -s tools/fuzz -p 'test_*.py'
@@ -114,7 +115,8 @@ class Generate(unittest.TestCase):
               "implargs": ("fn ia_adder", "impl FnMut", "&impl RDescribe"), "updates": ("struct RCfg", "..Default::default()", "..base.clone()"),
               "threads": ("std::thread::spawn", "thread::scope", "mpsc::channel"),
               "niches": ("type Slot = Option<Option<std::num::NonZero", "Some(None) =>", "show_slot(slot.take())"),
-              "macros": ("macro_rules! weighted_sum", "$($term:expr),+", "weighted_sum!(base; base ")}
+              "macros": ("macro_rules! weighted_sum", "$($term:expr),+", "weighted_sum!(base; base "),
+              "cleanup": ("struct Parcel", "let moved = parts.", "parcel(n + 7, stop != 2)?")}
 
     def test_every_group_is_tested_and_a_group_alone_makes_its_constructs(self):
         self.assertEqual(sorted(self.GROUPS), sorted(generate.FEATURES))
@@ -135,6 +137,34 @@ class Generate(unittest.TestCase):
         for seed in range(20):
             self.assertEqual(generate.Generator(seed).risky, generate.Generator(seed, []).risky)
             self.assertEqual(generate.generate(seed, []), generate.generate(seed, []))
+
+    @unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
+    def test_a_partial_tuple_drops_only_the_live_values_in_cleanup_order(self):
+        def trace(source):
+            with tempfile.TemporaryDirectory() as work:
+                output = plant.rustc_run(work, source, "rustc").out
+            releases, pending = [], []
+            for line in output.splitlines():
+                if line.startswith(b"parcel "):
+                    pending.append(int(line.split()[1]))
+                if line.startswith(b"packed "):
+                    releases.append(pending)
+                    pending = []
+            return releases
+
+        seed = next(s for s in range(100) if "cleanup" in generate.Generator(s).features)
+        source = generate.generate(seed, ["cleanup"])
+        full, early, late = trace(source)
+        first, middle, moved, last, *rest = full
+        self.assertEqual(len(set(full)), len(full))
+        self.assertEqual(early, [first, moved, *rest])
+        self.assertEqual(late, [moved, middle, first, *rest])
+        self.assertEqual(last, middle + 1)
+        self.assertEqual(trace(plant.leaked_operand(source)), [full, early, [moved, first, *rest]])
+        wrong = trace(plant.reversed_operands(source))
+        self.assertNotEqual(wrong[2], late)
+        for actual, expected in zip(wrong, [full, early, late], strict=True):
+            self.assertCountEqual(actual, expected)
 
     def test_the_arguments_of_a_call_hide_no_name_of_the_state(self):
         # Seed 1760 passed a struct as `a4`, which hid the array `a4` that the next statement indexed (rustc: E0608).

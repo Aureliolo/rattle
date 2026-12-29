@@ -74,7 +74,7 @@ use proxy::Proxy;
 use request::Request;
 use url::Url;
 use http::chunked::Decoder;
-use response::{chunk_error, chunk_limits, framing, parse_head, Framing, Head, Parsed};
+use response::{chunk_error, chunk_limits, framing, parse_more, Framing, Head, Parsed};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -376,8 +376,8 @@ pub struct Opened {
 /// that is an `UnexpectedEof` error), or when the server closes.
 pub struct Body {
     stream: Option<Conn>,
-    /// Bytes read with the head that belong to the body.
-    early: Vec<u8>,
+    /// Read the bytes that came with the head without moving the rest on every read.
+    early: io::Cursor<Vec<u8>>,
     /// Bytes still to come, when the length is known.
     left: Option<usize>,
     idle: Duration,
@@ -389,21 +389,16 @@ impl Read for Body {
         if room == 0 {
             return Ok(0);
         }
-        let n = if !self.early.is_empty() {
-            let n = room.min(self.early.len());
-            buf[..n].copy_from_slice(&self.early[..n]);
-            self.early.drain(..n);
-            n
-        } else {
+        let mut n = self.early.read(&mut buf[..room])?;
+        if n == 0 {
             let Some(stream) = self.stream.as_mut() else { return Ok(0) };
             // Each read waits at most `idle`, whatever is left of the first deadline.
             stream.set_deadline(Instant::now().checked_add(self.idle).ok_or(io::ErrorKind::InvalidInput)?);
-            let n = stream.read(&mut buf[..room])?;
+            n = stream.read(&mut buf[..room])?;
             if n == 0 && self.left.is_some() {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
-            n
-        };
+        }
         if let Some(left) = self.left.as_mut() {
             *left -= n;
         }
@@ -437,7 +432,7 @@ pub fn open_via(request: &Request, proxy: Option<&Proxy>, options: &Options) -> 
         Some(n) => early.into_iter().take(n).collect(),
         None => early,
     };
-    Ok(Opened { head, body: Body { stream, early, left, idle: options.timeout } })
+    Ok(Opened { head, body: Body { stream, early: io::Cursor::new(early), left, idle: options.timeout } })
 }
 
 /// Runs `look`, a lookup of a host's addresses, and waits for it only until
@@ -568,8 +563,9 @@ fn read_more(stream: &mut (impl Read + Explain), buf: &mut Vec<u8>) -> Result<us
 /// head, the answer's HTTP version, and the bytes read after it.
 fn read_head(stream: &mut (impl Read + Explain), options: &Options, mut interim: usize) -> Result<(Head, (u8, u8), Vec<u8>), Error> {
     let mut buf = Vec::new();
+    let mut seen = 0;
     let (head, used) = loop {
-        match parse_head(&buf, options)? {
+        match parse_more(&buf, options, &mut seen)? {
             Parsed::Done(head, used) if head.status < 200 => {
                 interim += 1;
                 if interim > MAX_INTERIM {
@@ -618,8 +614,9 @@ enum Interim {
 /// the answer, and dropping them would lose it.
 fn read_interim(stream: &mut (impl Read + Explain), options: &Options, skipped: &mut usize) -> Result<Interim, Error> {
     let mut buf = Vec::new();
+    let mut seen = 0;
     loop {
-        match parse_head(&buf, options)? {
+        match parse_more(&buf, options, &mut seen)? {
             Parsed::Done(head, used) if head.status == 100 => {
                 return Ok(Interim::Continue(buf.split_off(used)));
             }

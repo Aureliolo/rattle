@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
+# Modified by the Rattle Foundation contributors, 2026.
 # SPDX-License-Identifier: Apache-2.0
 """Write a random small program that both rustc and Rattle's Rust dialect should accept.
 
@@ -39,7 +40,7 @@ BASE_FEATURES = ["ints", "intops", "floats", "refs", "slices", "strings", "fmt",
 # program that it made before they existed.
 EDGE_FEATURES = ["shifts", "casts", "tryops", "flow", "exits"]
 MORE_FEATURES = ["recenums", "wheres", "implargs", "updates", "threads"]  # the next five, drawn from `more_rng` in the same way
-FEATURES = BASE_FEATURES + EDGE_FEATURES + MORE_FEATURES + ["niches", "macros"]
+FEATURES = BASE_FEATURES + EDGE_FEATURES + MORE_FEATURES + ["niches", "macros", "cleanup"]
 FLOAT_KINDS = ["flet", "fassign", "fcompound", "fprint", "fif", "fto"]
 REFS_KINDS = ["rscalar", "rarray", "rstruct", "rswap"]
 SLICE_KINDS = ["sread", "swrite", "spattern", "sdestructure"]
@@ -239,6 +240,9 @@ class Generator(Floats, Refs, Text, Closures, Counted, Traits, Effects, Unsafe, 
         self.macro_rng = random.Random(f"macros-{seed}")
         if self.macro_rng.random() < FEATURE_P:
             taken.add("macros")
+        self.cleanup_rng = random.Random(f"cleanup-{seed}")
+        if not self.risky and self.cleanup_rng.random() < FEATURE_P:
+            taken.add("cleanup")
         self.exit_made = False
         self.features = taken if allowed is None else taken & set(allowed)
         self.names = 0
@@ -320,6 +324,8 @@ class Generator(Floats, Refs, Text, Closures, Counted, Traits, Effects, Unsafe, 
         lines = self.niches(scope) if "niches" in self.features else []
         if "macros" in self.features:
             lines += self.macros(scope)
+        if "cleanup" in self.features:
+            lines += self.cleanup(scope)
         if "floats" in self.features:
             lines += self.float_main(scope)
         if "strings" in self.features:
