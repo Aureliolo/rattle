@@ -9067,6 +9067,15 @@ CONTROLS = [
     ('server', 'server/src/asynch.rs',
      '            let _ = socket.shutdown(How::Both);\n        }\n        self.nudge();', '            let _ = (socket, How::Both);\n        }\n        self.nudge();',
      'asynch::switched_connections_have_their_own_limit_and_do_not_count_in_the_connection_limit'),
+    # --- a thread serves its connection only while another one is inside `accept`, not only counted there
+    ('server', 'server/src/lib.rs', 'if self.ready.load(Ordering::SeqCst) == 0 || places.accepting < 2 {', 'if places.accepting < 2 {',
+     ('places::a_thread_serves_its_connection_only_while_another_one_is_in_accept', 'places::a_thread_that_waits_is_given_the_connection_and_none_is_started')),
+    # --- a connection that was handed over before the stop is served
+    ('server', 'server/src/lib.rs', 'if let Some(job) = places.jobs.pop_front() {', 'if let Some(job) = places.jobs.pop_front().filter(|_| !stopping.load(Ordering::SeqCst)) {',
+     'places::after_a_stop_no_thread_takes_a_place'),
+    # --- the thread that a connection is handed to is not counted as waiting any more
+    ('server', 'server/src/lib.rs', '                places.waiting -= 1;\n                places.jobs.push_back(job);\n', '                places.jobs.push_back(job);\n',
+     ('places::a_thread_that_waits_is_given_the_connection_and_none_is_started', 'connections_one_after_another_share_threads_and_the_threads_end_when_idle')),
     ('server', 'server/src/lib.rs',
      '                if let Handle::Task(gate) = &conn.handle {\n                    gate.nudge();\n                }\n', '                let _ = conn;\n',
      # With one idle or draining connection the stop can come before its task waits again; it then sees the stop unwoken.
