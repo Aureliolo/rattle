@@ -2305,6 +2305,13 @@ CONTROLS = [
     # The watcher never looks, so no started step is measured and the run cannot see it is above its figure.
     (CI + "step_memory.py", "self.look()", "pass",
      "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
+    (".github/workflows/cache.yml", '      - "antt/**"\n', "",
+     "test_workflow_rules.TriggersOfMain", "test_the_cache_is_built_when_antt_changes_and_once_a_day"),
+    (".github/workflows/cache.yml", "          workspaces: antt\n          shared-key: antt-check\n",
+     "          workspaces: rattle\n          shared-key: antt-check\n",
+     "test_workflow_rules.TriggersOfMain", "test_every_workspace_whose_cache_is_saved_lies_under_antt"),
+    (".github/workflows/codeql.yml", '      - "**/*.rs"\n', "",
+     "test_workflow_rules.TriggersOfMain", "test_the_scan_of_main_runs_for_every_file_that_a_scanner_reads"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
