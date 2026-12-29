@@ -325,24 +325,25 @@ def compare(gpu: Gpu, cpu: str, kernel: str, pairs: list, failures: list) -> int
 
 def warp_shuffles(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
     count = 4 * THREADS
-    delta = 3
     # Small integers so every 32-lane sum is exact in any reduction order.
     values = [float(random_numbers.randrange(-50, 51)) for _ in range(count)]
     given = gpu.buffer(4 * count, b"".join(map(f32, values)))
     down, xor_sum = gpu.buffer(4 * count), gpu.buffer(4 * count)
-    gpu.launch("warp_shuffles", [given, down, xor_sum, C.c_uint32(delta)], count // THREADS, THREADS)
-
-    expected_down = []
-    expected_sum = []
-    for base in range(0, count, 32):
-        warp = values[base : base + 32]
-        total = sum(warp)
-        for lane in range(32):
-            expected_down.append(warp[lane + delta] if lane + delta < 32 else warp[lane])
-            expected_sum.append(total)
-    check("warp_shuffles down", b"".join(map(f32, expected_down)), gpu.read(down, 4 * count), failures)
-    check("warp_shuffles xor_sum", b"".join(map(f32, expected_sum)), gpu.read(xor_sum, 4 * count), failures)
-    return 2 * count
+    checked = 0
+    for delta in (1, 3, 7):
+        gpu.launch("warp_shuffles", [given, down, xor_sum, C.c_uint32(delta)], count // THREADS, THREADS)
+        expected_down = []
+        expected_sum = []
+        for base in range(0, count, 32):
+            warp = values[base : base + 32]
+            total = sum(warp)
+            for lane in range(32):
+                expected_down.append(warp[lane + delta] if lane + delta < 32 else warp[lane])
+                expected_sum.append(total)
+        check(f"warp_shuffles down (delta={delta})", b"".join(map(f32, expected_down)), gpu.read(down, 4 * count), failures)
+        check(f"warp_shuffles xor_sum (delta={delta})", b"".join(map(f32, expected_sum)), gpu.read(xor_sum, 4 * count), failures)
+        checked += 2 * count
+    return checked
 
 
 def f16_to_f32(gpu: Gpu, failures: list) -> int:
@@ -406,7 +407,10 @@ def dp4a(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
 
 
 def fast_math(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
-    values = [0.25, 0.5, 1.0, 2.0, 4.0, 9.0, 16.0, 100.0, 1e-10, 1e10, 0.0, -0.0, -1.0, float("inf"), float("-inf"), float("nan")]
+    values = [
+        0.25, 0.5, 1.0, 2.0, 4.0, 9.0, 16.0, 100.0, 200.0, -200.0,
+        1e-10, 1e10, 0.0, -0.0, -1.0, float("inf"), float("-inf"), float("nan"),
+    ]
     values += [struct.unpack("<f", f32(2.0 ** random_numbers.uniform(-20.0, 20.0)))[0] for _ in range(512)]
     values += [struct.unpack("<f", f32(random_numbers.uniform(-100.0, 100.0)))[0] for _ in range(512)]
     count = len(values)
@@ -416,41 +420,70 @@ def fast_math(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
     got_rsqrt = struct.unpack(f"<{count}f", gpu.read(rsqrt_buf, 4 * count))
     got_ex2 = struct.unpack(f"<{count}f", gpu.read(ex2_buf, 4 * count))
 
+    checked = 0
     for x, r, e in zip(values, got_rsqrt, got_ex2):
         # rsqrt.approx.f32
         if math.isnan(x) or x < 0.0:
+            checked += 1
             if not math.isnan(r):
                 failures.append(f"rsqrt_approx_f32({x}): got {r}, expected NaN")
                 break
         elif x == 0.0:
+            checked += 1
             if not (math.isinf(r) and math.copysign(1.0, r) == math.copysign(1.0, x)):
                 failures.append(f"rsqrt_approx_f32({x}): got {r}, expected signed inf")
                 break
         elif math.isinf(x):
+            checked += 1
             if r != 0.0 or math.copysign(1.0, r) != 1.0:
                 failures.append(f"rsqrt_approx_f32(+inf): got {r}, expected +0.0")
                 break
         else:
+            checked += 1
             want_r = 1.0 / math.sqrt(x)
-            if abs(r - want_r) > 1e-6 * want_r:
+            if not math.isfinite(r) or abs(r - want_r) > 1e-6 * want_r:
                 failures.append(f"rsqrt_approx_f32({x}): got {r}, expected {want_r}")
                 break
 
         # ex2.approx.f32
         if math.isnan(x):
+            checked += 1
             if not math.isnan(e):
                 failures.append(f"ex2_approx_f32(NaN): got {e}, expected NaN")
                 break
         elif math.isinf(x):
+            checked += 1
             if (x > 0 and not (math.isinf(e) and e > 0)) or (x < 0 and e != 0.0):
                 failures.append(f"ex2_approx_f32({x}): got {e}")
                 break
-        elif -120.0 <= x <= 120.0:
+        elif x >= 128.0:
+            checked += 1
+            if not (math.isinf(e) and e > 0):
+                failures.append(f"ex2_approx_f32({x}): got {e}, expected +inf")
+                break
+        elif x <= -150.0:
+            checked += 1
+            if e != 0.0:
+                failures.append(f"ex2_approx_f32({x}): got {e}, expected 0.0")
+                break
+        elif -126.0 <= x <= 127.5:
+            checked += 1
             want_e = 2.0**x
-            if abs(e - want_e) > 1e-6 * want_e:
+            if not math.isfinite(e) or abs(e - want_e) > 1e-6 * want_e:
                 failures.append(f"ex2_approx_f32({x}): got {e}, expected {want_e}")
                 break
-    return 2 * count
+        elif x < -126.0:
+            checked += 1
+            if not (math.isfinite(e) and 0.0 <= e <= 2.0**-125):
+                failures.append(f"ex2_approx_f32({x}): got {e}, expected subnormal or 0.0")
+                break
+        else:
+            checked += 1
+            want_e = 2.0**x
+            if not ((math.isinf(e) and e > 0) or (math.isfinite(e) and abs(e - want_e) <= 1e-5 * want_e)):
+                failures.append(f"ex2_approx_f32({x}): got {e}, expected {want_e} or +inf")
+                break
+    return checked
 
 
 def main() -> int:
