@@ -1374,6 +1374,7 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/futures.rt", "change": "edited", "why": "Pass the laws of a returned future at the witnesses given to the async function (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/src/values.rt", "change": "edited", "why": "Keep the witness that each law is about (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics.rt", "change": "edited", "why": "Record the witness of each Unconditional call (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/assuming.rt", "change": "edited", "why": "Find a future’s law witnesses without recursively describing its header (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/exact_clones.rt", "change": "edited", "why": "Record the Clone witness of each ExactClone law (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants/Futures.antt", "change": "edited", "why": "Give invariants for the loops over laws and forwarded calls (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants for passing the laws of a returned future (#1097)"}
