@@ -1,11 +1,13 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """workflow_rules.py: one planted fault for each rule, and the real workflows pass."""
-import sys
 import re
+import shlex
 import subprocess
+import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workflow_rules as W  # noqa: E402
@@ -384,7 +386,17 @@ class CompilerCache(unittest.TestCase):
         step = job[job.index("- name: Every manual test that no run reaches"):job.index("- uses: actions/upload-artifact")]
         self.assertIn('python3 -B "$TOOLS/tools/ci/manual_tests.py" check --root rattle', step)
         self.assertIn("manual-tests", step)
-        self.assertIn("BUILD", step)
+        patterns = step.replace("\\\n", " ").split("git diff --quiet --no-renames HEAD^1 HEAD -- ", 1)[1].split("; then", 1)[0]
+        wanted = {"rattle/BUILD", "rattle/lib/BUILD.bazel", "rattle/pkg/défs.bzl", "rattle/rules.bzl",
+                  "rattle/MODULE.bazel", "rattle/tests/manual-tests.txt"}
+        with TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            for path in wanted | {"rattle/src/lib.rt", "rattle/REBUILD", "antt/BUILD.bazel"}:
+                file = Path(tmp, path)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            found = subprocess.check_output(["git", "ls-files", "--others", "-z", "--", *shlex.split(patterns)], cwd=tmp)
+        self.assertEqual(set(found.decode().rstrip("\0").split("\0")), wanted)
         self.assertLess(job.index("- id: select"), job.index("- name: Every manual test that no run reaches"))
 
     def test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository(self):
