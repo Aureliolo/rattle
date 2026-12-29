@@ -1947,6 +1947,7 @@ order of crates, what makes a build fresh, a failed build and Ctrl+C, paths with
 letters, packages by path and by archive, and the status lines. The compiler is a stand-in (`run_compiler`),
 so no test needs the real one; with `RATTLE_COMPILER` set to a Linux compiler package it also builds and runs
 real programs.
+`tests/test_interrupt.py` covers Ctrl+C in `doctor`, `bench` and `test --doc`: the word, the exit status, and that nothing is left running.
 `tests/test_doc_tests.py` covers the doc tests: the fences, hidden lines, the wrapper, the names (also in
 nested modules), each attribute and the refusals, against a stand-in compiler (a shell script); with
 `RATTLE_COMPILER` set to a compiler package it also builds and runs real examples.

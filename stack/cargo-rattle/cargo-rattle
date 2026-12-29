@@ -6048,9 +6048,44 @@ def _output_of(done):
     return (done.stdout or "") + (done.stderr or "")
 
 
-def run_doc_test(test, compiler, crates, folder, index, features=None):
+class _DocProcesses:
+    """What the examples start. After `stop`, which ends what runs, none of them starts anything more."""
+
+    def __init__(self):
+        import threading
+        self.lock, self.running, self.stopped = threading.Lock(), set(), False
+
+    def run(self, command, timeout, **options):
+        """`subprocess.run` for text that is read, or KeyboardInterrupt after `stop`."""
+        with self.lock:
+            if self.stopped:
+                raise KeyboardInterrupt
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace", **options)
+            self.running.add(proc)
+        try:
+            with proc:  # which closes the pipe, and doesn't read on: a child of `proc` may hold it open
+                try:
+                    out, _ = proc.communicate(timeout=timeout)
+                except BaseException:
+                    proc.kill()
+                    raise
+        finally:
+            with self.lock:
+                self.running.discard(proc)
+        return subprocess.CompletedProcess(command, proc.returncode, out)
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            for proc in self.running:
+                proc.kill()
+
+
+def run_doc_test(test, compiler, crates, folder, index, features=None, processes=None):
     """(verdict, text) for one example: verdict is "ok", "ignored" or "FAILED", and text is
     what the compiler or the program printed, for a failure."""
+    processes = processes or _DocProcesses()
     if "ignore" in test.flags:
         return "ignored", ""
     if "test_harness" in test.flags:
@@ -6061,9 +6096,7 @@ def run_doc_test(test, compiler, crates, folder, index, features=None):
     program = folder / ("example%d.bin" % index)
     command = build_command(compiler, crates, test, example, program, features=features)
     try:
-        built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, encoding="utf-8", errors="replace",
-                               timeout=_DOC_BUILD_SECONDS, check=False)
+        built = processes.run(command, _DOC_BUILD_SECONDS)
     except subprocess.TimeoutExpired:
         return "FAILED", "the build took more than %d seconds" % _DOC_BUILD_SECONDS
     if "compile_fail" in test.flags:
@@ -6075,9 +6108,7 @@ def run_doc_test(test, compiler, crates, folder, index, features=None):
     if "no_run" in test.flags:
         return "ok", ""
     try:
-        ran = subprocess.run([str(program)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                             errors="replace", timeout=_DOC_RUN_SECONDS, check=False)
+        ran = processes.run([str(program)], _DOC_RUN_SECONDS, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return "FAILED", "the example ran for more than %d seconds" % _DOC_RUN_SECONDS
     if "should_panic" in test.flags:
@@ -6179,10 +6210,15 @@ def run_doc_tests(package, args):
         print("\nrunning %d doc test%s" % (len(chosen), "" if len(chosen) == 1 else "s"))
         with tempfile.TemporaryDirectory(prefix="cargo-rattle-doc-") as scratch:
             with ThreadPoolExecutor(max_workers=max(1, args.jobs or min(4, os.cpu_count() or 1))) as pool:
-                futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
-                                       crate_features)
-                           for i, t in enumerate(chosen)]
-                results = [f.result() for f in futures]
+                processes = _DocProcesses()
+                try:
+                    futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
+                                           crate_features, processes)
+                               for i, t in enumerate(chosen)]
+                    results = [f.result() for f in futures]
+                except KeyboardInterrupt:
+                    processes.stop()  # else the examples that wait would still run
+                    raise
         failures = []
         for test, (verdict, text) in zip(chosen, results):
             print("test %s ... %s" % (visible(test.name), verdict))
@@ -19730,6 +19766,10 @@ def _doctor_step(args, cwd, compiler):
             _stop_tree(proc)
             proc.communicate()
             return None, "it took more than %d seconds" % _DOCTOR_SECONDS, "", time.time() - start
+        except KeyboardInterrupt:  # outside Windows the step has its own session, which the Ctrl+C doesn't reach
+            _stop_tree(proc)
+            proc.communicate()
+            raise
     out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
     said = [l.strip() for l in (err + "\n" + out).splitlines() if l.strip()]
     errors = [l for l in said if l.startswith(("error", "cargo rattle:", "cargo-rattle:"))]
@@ -24374,6 +24414,9 @@ def main():
     _offline = bool(getattr(args, "offline", False) or getattr(args, "frozen", False))
     try:
         args.fn(args)
+    except KeyboardInterrupt:  # Ctrl+C in a command that has nothing of its own to say about it
+        print("\ninterrupted", file=sys.stderr)
+        sys.exit(_BUILD_INTERRUPTED)
     except OSError as error:
         words = explain_os_error(error)
         if words is None:

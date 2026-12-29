@@ -1511,6 +1511,18 @@ fn pull(response: &Response) -> Option<io::Result<Vec<u8>>> {
     caught(AssertUnwindSafe(|| response.next_piece())).unwrap_or_else(|_| Some(Err(io::Error::other("a piece panicked"))))
 }
 
+/// The first piece shares a write with the head. Later, a piece that
+/// needs no framing can go out in the buffer the producer gave us.
+fn append_piece(out: &mut Vec<u8>, piece: Vec<u8>, chunked: bool) {
+    if chunked {
+        http::response::append_chunk(out, &piece);
+    } else if out.is_empty() {
+        *out = piece;
+    } else {
+        out.extend_from_slice(&piece);
+    }
+}
+
 /// What became of a streamed response.
 enum Sent {
     Whole,
@@ -1538,6 +1550,7 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
         return Ok(Sent::Whole);
     }
     let promised = response.promised_length();
+    let chunked = response.is_chunked();
     let mut sent: u64 = 0;
     loop {
         match next.take().unwrap_or_else(|| pull(response)) {
@@ -1545,12 +1558,17 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
                 sent += piece.len() as u64;
                 let too_long = promised.is_some_and(|promised| sent > promised);
                 if !too_long {
-                    out.extend(if response.is_chunked() { http::response::chunk(&piece) } else { piece });
+                    append_piece(&mut out, piece, chunked);
                 }
                 if !out.is_empty() {
                     put(stream, life, &out)?;
                     stream.flush()?;
+                }
+                // Keep only our own scratch space, not the producer's allocation.
+                if chunked {
                     out.clear();
+                } else {
+                    out = Vec::new();
                 }
                 if too_long {
                     return Ok(Sent::Cut);
@@ -1558,7 +1576,7 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
             }
             None => {
                 let whole = !promised.is_some_and(|promised| sent < promised);
-                if whole && response.is_chunked() {
+                if whole && chunked {
                     out.extend_from_slice(LAST_CHUNK);
                 }
                 if !out.is_empty() {

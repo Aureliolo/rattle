@@ -106,6 +106,7 @@ same list a seed gives the same program again. `generate.py` has the list, `FEAT
 | `niches` | Pass nested `Option<NonZero…>`s through calls, `replace` and `take`. Print the difference between `None`, `Some(None)` and a present integer, without assuming a layout. |
 | `macros` | `macro_rules!` with an `ident` and a repetition of `expr` arguments. The caller and the macro bind the same name. A weighted sum shows which binding each argument sees and whether each expression stays one operand. |
 | `cleanup` | Move two fields out of a tuple and build another tuple with two `?` expressions. Run both early exits and the successful path. Each destructor prints the id of its value, including the fields left behind. |
+| `places` | Change the index on the right of `+=`. With two integers the right side comes first. With a borrowed integer or a generic `AddAssign` bound the place comes first, even when the type argument is the same integer. Print every call to `IndexMut` and the final array. |
 
 The groups after `captures` draw separately: with these groups left out (`generate(seed, BASE_FEATURES)`) a seed
 makes the program that it made before they were added (`test_fuzz.py`, `BEFORE_THE_EDGE_GROUPS`). A program may end with any status from 0 to 127 (`process::exit`);

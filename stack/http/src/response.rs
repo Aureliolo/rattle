@@ -128,8 +128,21 @@ fn push_decimal(out: &mut Vec<u8>, mut n: u64) {
     out.extend_from_slice(&digits[at..]);
 }
 
-/// Appends `n` in hexadecimal, in lower case, as RFC 9112 section 7.1 writes a size.
-fn push_hex(out: &mut Vec<u8>, mut n: usize) {
+/// `piece` as one chunk (RFC 9112 section 7.1). An empty piece gives nothing,
+/// since a chunk of size 0 would end the body.
+pub fn chunk(piece: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    append_chunk(&mut out, piece);
+    out
+}
+
+/// Appends one `chunk` to a buffer that may already hold the response head.
+/// An empty piece adds nothing. Only `LAST_CHUNK` ends the body.
+pub fn append_chunk(out: &mut Vec<u8>, piece: &[u8]) {
+    if piece.is_empty() {
+        return;
+    }
+    let mut n = piece.len();
     let mut digits = [0u8; HEX_DIGITS];
     let mut at = digits.len();
     loop {
@@ -141,22 +154,14 @@ fn push_hex(out: &mut Vec<u8>, mut n: usize) {
             break;
         }
     }
-    out.extend_from_slice(&digits[at..]);
-}
-
-/// `piece` as one chunk (RFC 9112 section 7.1). An empty piece gives nothing,
-/// since a chunk of size 0 would end the body.
-pub fn chunk(piece: &[u8]) -> Vec<u8> {
-    if piece.is_empty() {
-        return Vec::new();
-    }
-    // The size, the data and the two CRLFs, in one buffer of their size.
-    let mut out = Vec::with_capacity(piece.len() + HEX_DIGITS + 4);
-    push_hex(&mut out, piece.len());
+    // The first piece may fit beside the head with its actual size line
+    // but not with room for a full machine word of hex digits.
+    let size = &digits[at..];
+    out.reserve(size.len() + piece.len() + 4);
+    out.extend_from_slice(size);
     out.extend_from_slice(b"\r\n");
     out.extend_from_slice(piece);
     out.extend_from_slice(b"\r\n");
-    out
 }
 
 /// The header could end its line, or names `Content-Length` or
