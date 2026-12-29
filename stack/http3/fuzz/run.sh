@@ -24,8 +24,13 @@ rustc --edition 2024 --crate-type rlib --crate-name http2 -C opt-level=2 -C debu
 # shellcheck disable=SC2086
 rustc --edition 2024 --crate-type rlib --crate-name http -C opt-level=2 -C debug-assertions -C overflow-checks \
     $coverage "$here/../../http/src/lib.rs" -o "$out/libhttp.rlib"
+# shellcheck disable=SC2086
+rustc --edition 2024 --crate-type rlib --crate-name tls -C opt-level=2 -C debug-assertions -C overflow-checks \
+    $coverage -L "$out" --extern crypto="$out/libcrypto.rlib" "$here/../../tls/src/lib.rs" -o "$out/libtls.rlib"
+# shellcheck disable=SC2086
 rustc --edition 2024 --crate-type rlib --crate-name http3 -C opt-level=2 -C debug-assertions -C overflow-checks \
-    $coverage -L "$out" --extern crypto="$out/libcrypto.rlib" --extern http2="$out/libhttp2.rlib" --extern http="$out/libhttp.rlib" "$here/../../http3/src/lib.rs" -o "$out/libhttp3.rlib"
+    $coverage -L "$out" --extern crypto="$out/libcrypto.rlib" --extern http2="$out/libhttp2.rlib" --extern http="$out/libhttp.rlib" \
+    --extern tls="$out/libtls.rlib" "$here/../../http3/src/lib.rs" -o "$out/libhttp3.rlib"
 # shellcheck disable=SC2086
 rustc --edition 2024 -C opt-level=2 -C debug-assertions -C overflow-checks $coverage -L "$out" --extern http3="$out/libhttp3.rlib" \
     -C linker=clang -C link-arg=-fsanitize=fuzzer "$here/$target.rs" -o "$out/fuzz"
