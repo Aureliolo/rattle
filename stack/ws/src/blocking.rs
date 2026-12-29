@@ -9,7 +9,8 @@
 //! messages in the order they came and answers what is owed on the way (a
 //! pong for each ping, the close that ends the handshake), so the peer
 //! never waits for one; it gives `None` once the peer's close has come and
-//! been answered, and after that and after our own close nothing more is
+//! been answered, or if the answer can't be written (the peer is gone, say).
+//! After that and after our own close nothing more is
 //! read; a fault of the peer sends the close frame for it once and is an
 //! `InvalidData` error, as is a stream that ends before a close; `close`
 //! sends our close and reads until the peer's, dropping messages that come
@@ -68,7 +69,7 @@ impl<S: Read + Write> Socket<S> {
     }
 
     /// Waits for the next data message. `None` when the peer has closed and
-    /// our answer is sent, or when the connection was closed before.
+    /// our answer is sent or can't be (the peer is gone, say), or when the connection was closed before.
     pub fn recv(&mut self) -> io::Result<Option<Message>> {
         loop {
             if matches!(self.connection.state(), State::Closed | State::CloseReceived) {
@@ -87,7 +88,11 @@ impl<S: Read + Write> Socket<S> {
                 Some(Event::Message(message)) => return Ok(Some(message)),
                 Some(event) => {
                     if let Some(frame) = self.connection.answer(&event) {
-                        self.write(&frame)?;
+                        let sent = self.write(&frame);
+                        // The peer has said its last, and may be gone: whatever keeps the answer from it loses nothing.
+                        if !matches!(event, Event::Close(_)) {
+                            sent?;
+                        }
                     }
                 }
                 None => self.fill()?,

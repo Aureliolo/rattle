@@ -153,3 +153,33 @@ fn nothing_is_written_after_a_write_that_failed() {
     assert_eq!(socket.send_text("second").unwrap_err().kind(), ErrorKind::BrokenPipe);
     assert_eq!(socket.into_inner().output.len(), 2, "a second frame went into the middle of the first");
 }
+
+/// What a peer sent before it went: its bytes can be read, and nothing can be written.
+struct Gone(Cursor<Vec<u8>>);
+
+impl Read for Gone {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Write for Gone {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_close_from_a_peer_that_is_gone_ends_the_messages_and_a_ping_from_it_is_an_error() {
+    let over = |frames: Vec<u8>| Socket::new(Gone(Cursor::new(frames)), Connection::server(Limits::new(1 << 20)), Vec::new());
+    let mut socket = over([client(TEXT, b"last"), client(CLOSE, b"\x03\xE9")].concat());
+    assert_eq!(socket.recv().unwrap(), Some(Message::Text("last".into())));
+    assert_eq!(socket.recv().unwrap(), None);
+    assert_eq!(socket.state(), State::Closed);
+    assert_eq!(socket.recv().unwrap(), None);
+    // Nothing says that this one was done.
+    assert_eq!(over(client(PING, b"")).recv().unwrap_err().kind(), ErrorKind::BrokenPipe);
+}
