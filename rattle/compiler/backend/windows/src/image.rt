@@ -84,7 +84,7 @@ fn require_headers(sections: &[mapped_image::Section], entry: u64, image_size: u
     const LARGEST: u64 = 0xffff_ffff;
     assert!(sections.len() <= MAX_SECTIONS);
     assert!(entry <= LARGEST && image_size <= LARGEST);
-    assert!(stack_bytes >= STACK_GUARD_BYTES);
+    assert!(stack_bytes > STACK_GUARD_BYTES);
     let mut raw = 0;
     let mut memory = 0;
     for section in sections {
@@ -172,4 +172,20 @@ fn write_pe(
     let mut bytes = file.to_vec();
     mapped_image::seal(&mut bytes);
     Ok(Rope::from_vec(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic]
+    fn a_stack_of_the_guard_pages_alone_is_refused() {
+        require_headers(&[], 0, 0, STACK_GUARD_BYTES);
+    }
+
+    #[test]
+    fn a_stack_of_one_byte_more_is_taken() {
+        require_headers(&[], 0, 0, STACK_GUARD_BYTES + 1);
+    }
 }

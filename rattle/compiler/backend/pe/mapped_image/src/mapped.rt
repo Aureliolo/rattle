@@ -391,12 +391,14 @@ pub fn write_headers(
     requires image { image_size < 2 ^ 32 }
     requires imports { tables_rva + thunk_bytes (dlls imports.now) + directory_size (dlls imports.now) < 2 ^ 32 }
     requires relocations { tables_rva + relocations + 12 < 2 ^ 32 }
-    requires stack { 8192 ≤ stack_bytes }
+    requires stack { 8192 < stack_bytes }
     ensures bytes {
         result
           ≡ header_page (views sections.now) entry image_size (dlls imports.now) tables_rva relocations stack_bytes
     }
     ensures size { length result ≡ 4096 }
+    // The header commits the stack but the guard pages: a loader refuses a commit of nothing.
+    ensures committed { 0 < stack_bytes - 8192 }
 {
     let mut out = Vec::new();
     write_dos_stub(&mut out);

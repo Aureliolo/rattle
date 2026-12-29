@@ -63,7 +63,7 @@ Checked by running, with no Bazel: `check/check.sh COMPILER [OUT]` takes any `ra
 Proved, in the crate `mapped_image`, by `bazel test //compiler/backend/pe/mapped_image:mapped_image_test`, with no axiom:
 
 - `tables(imports, rva)` gives the bytes `Mapped.tables`, and the relocation table's place in them. It requires that the tables end below 4 GiB. `slot`, `slots_bytes`, `relocations_offset` and `debug_directory` give the places that the definitions of these names give.
-- `write_headers` gives the bytes `Mapped.headers`, which are one page. It requires at most 92 sections, and that each number fits in the 32 bits of its field.
+- `write_headers` gives the bytes `Mapped.headers`, which are one page. It requires a stack of more than the two guard pages, at most 92 sections, and that each number fits in the 32 bits of its field.
 - `write_dos_stub` and `write_debug_directory` append the bytes of the definitions, and `put_u16s`, `put_u32s` and `put_u64s` those of the numbers.
 - All of these end, and none panics or overflows.
 - `seal` changes 4 bytes and 32: `PointerToRawData` of the debug directory's entry becomes the place of the entry's data, which the section table gives, and the 32 bytes after the data's length word the SHA-256 of the file with these as zeros. This holds if `seal` returns. It panics if the file is not such an image, and no theorem says that it doesn't for a file that `write_headers` and `tables` began.
@@ -77,7 +77,7 @@ Proved, in the crate `pe_hash`, by `bazel test //compiler/backend/pe/pe_hash:pe_
 - Both end, and neither panics nor overflows. A caller has to show that `at + 32` is within the file, which `seal` asserts.
 - `pe_hash/proofs/Vectors.antt` runs the transcription itself on three of the messages whose hashes are known ("abc", the empty one, and one of 56 bytes).
 
-`check/planted_proof.sh [BAZEL ...]` plants two bugs in copies of `pe_hash`, and requires that the proof refuses each with the error that the script names, and that the unchanged crate passes: the length is cast to `u32`, which doesn't hold every length, and the hash's own bytes are read as ones. `planted.sh` builds with `--unproved`, so it never tries the proof.
+`check/planted_proof.sh [BAZEL ...]` plants three bugs in copies of `pe_hash` and `mapped_image`, and requires that the proof refuses each with the error that the script names, and that the unchanged crates pass: the length is cast to `u32`, which doesn't hold every length, the hash's own bytes are read as ones, and `write_headers` takes a stack of the two guard pages alone. `planted.sh` builds with `--unproved`, so it never tries the proof.
 
 This proof is about the hashing, and would not have caught the fault that made SHA-256 necessary. The build id was four `FoldHasher`s, whose code did what it was meant to, but which forget all that came before certain eight bytes. A proof that code computes a given hash doesn't say that the hash is a good one. The test `build_id_changes_with_a_byte_before_the_multiplier_of_fold_hasher` catches that fault. That nobody finds two files with one SHA-256 is an assumption, not a theorem.
 
@@ -86,3 +86,11 @@ This proof is about the hashing, and would not have caught the fault that made S
 A build of the compiler checks none of this, and a test of `pe` doesn't either: only those two tests do. They are about the source: the compiler that translates it for Windows isn't covered.
 
 Not proved: no function of `pe` itself has a contract, and the crate does not say `#![total]`. `//compiler/backend/pe:pe_test` is there for when they do, and fails until then. Only the example, the samples and the tests use them. The ELF writer's contracts name the model's ELF parser (`WhenLoaded`); Windows has no loader model, so nothing here says what a loader makes of the file. What a proof of the rest would have to cover, in order: `Layout` (addresses are aligned, sections do not overlap, sizes fit in 32 bits); `headers::write` equals `Lib.antt`'s `headers`; `relocations::write` equals `relocation_table`; `imports::write` equals `Imports.idata`; and `write` equals `Image.image` with the hash that `seal` puts in. The definitions say which bytes there are, not that they are a good image: that each directory entry points at what it names would be a lemma about them.
+
+What the proof of `mapped_image` leaves open:
+
+- `write_headers` takes the entry, the size of the image, the sections, the place of the tables and that of the relocation table as they come. That the entry is in code, that the size ends the last section, that the sections start on pages, ascend and are adjacent, and that the places are those that `tables` returned, is for `write_pe` in `../windows/src/image.rt`, which is not proved.
+- No definition says what the whole file is that `link_windows` writes: headers, body, tables, then `seal`.
+- The definitions follow the code closely, so a mistake made in both is accepted.
+- `seal` is `#[partial]`: one that always panics would be proved too.
+- The writer makes no exception data (`.pdata`), so Windows cannot unwind through our frames, and no TLS directory, load configuration, exports or resources.
