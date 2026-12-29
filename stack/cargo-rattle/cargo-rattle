@@ -11711,6 +11711,75 @@ def _kit_path_ok(rel):
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
 
 
+# On Windows `verdict` keeps the tables of its workers in a temporary file, of which it writes little, if the disk has this much
+# free (FREE_ON_DISK in zeroed.windows.rt). Otherwise each worker takes memory for all of its own, 7.6 GB.
+_FREE_FOR_TABLES = 8 << 30
+_WORKERS_OF_A_VERDICT = 8  # the most that it has (MAX_LIBRARY_WORKERS)
+_PROVE_FOLDER = "cargo-rattle-prove-"  # and eight more characters
+_LONGEST_TEMPORARY = 259 - len("\\%s12345678\\rattle-%032d.tmp" % (_PROVE_FOLDER, 0))  # Windows opens no longer path for the compiler
+
+
+def _has_sparse_files(folder):
+    """Whether the disk of FOLDER has files that take no room where nothing was written, and is one of this computer. The compiler
+    asks the same of its file (`can_be_sparse`). Only for Windows."""
+    import ctypes
+    kernel, root, flags = ctypes.WinDLL("kernel32"), ctypes.create_unicode_buffer(1 << 15), ctypes.c_uint32()
+    return bool(kernel.GetVolumePathNameW(folder, root, len(root)) and kernel.GetDriveTypeW(root) != 4  # DRIVE_REMOTE
+                and kernel.GetVolumeInformationW(root, None, 0, None, None, ctypes.byref(flags), None, 0)
+                and flags.value & 0x40)  # FILE_SUPPORTS_SPARSE_FILES
+
+
+def _tables_in_memory(threads):
+    """What to tell a person whose folder for temporary files can't hold the tables of a proof with THREADS, or None. Python
+    takes that folder from TMPDIR before TEMP, on Windows too."""
+    if not IS_WINDOWS:
+        return None
+    folder = tempfile.gettempdir()
+    if len(folder) > _LONGEST_TEMPORARY:
+        why, mend = "the path %s is too long for the compiler's temporary files", "set TMPDIR to a folder with a shorter one"
+    elif not _has_sparse_files(folder):
+        why, mend = "the disk of %s has no sparse files or is on another computer", "set TMPDIR to a folder on an NTFS disk of this one"
+    elif shutil.disk_usage(folder).free < _FREE_FOR_TABLES:
+        why = "the disk of %s has less than " + _human_bytes(_FREE_FOR_TABLES) + " free"
+        mend = "free some room, or set TMPDIR to a folder on another disk"
+    else:
+        return None
+    return "%s, so the proof of a program can take %d GB of memory: %s" % (why % folder, 8 * min(threads, _WORKERS_OF_A_VERDICT), mend)
+
+
+@contextlib.contextmanager
+def _temporary_folder():
+    """A folder for the temporary files of one run's steps, which goes when the run ends. None but on Windows, where the
+    compiler makes such files.
+
+    A run that is killed can't remove its folder, so a later one does. A run that goes on keeps a file open in its own, which
+    Windows removes with the process that opened it, and a folder with a file in it stays. So does a new one, whose run may be
+    about to open that file."""
+    if not IS_WINDOWS:
+        yield None
+        return
+    for old in Path(tempfile.gettempdir()).glob(_PROVE_FOLDER + "?" * 8):
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > 60:
+                old.rmdir()
+    folder = tempfile.mkdtemp(prefix=_PROVE_FOLDER)
+    try:
+        with tempfile.NamedTemporaryFile(dir=folder):
+            yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)  # a folder that something still looks into is no reason for a no
+
+
+def _step_environment(temporary):
+    """The environment of a step: the one that Bazel gives it (`env -` and the allocator's tuning). Nothing of the caller's is
+    passed on, so no variable of theirs can change what is checked. With TEMPORARY, what `_temporary_folder` made, the step
+    gets that too: without a name for one Windows says its own folder, where most accounts may make no file."""
+    env = {"GLIBC_TUNABLES": _PROVE_TUNING}
+    if temporary is not None:
+        env.update(TEMP=temporary, TMP=temporary)
+    return env
+
+
 def _hash_file(path):
     with open(path, "rb", buffering=0) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -12970,6 +13039,7 @@ class Prove:
         self.programs = []  # [(a program that this run put in target/prove/bin, its `_stat_key`)]
         self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
         self.owns_out = False  # the lock of the target folder is held and the folder is ours (set by `run_steps`)
+        self.temporary = None  # the folder for the temporary files of the steps (set by `run`)
         self.json = None
         self.assumed = []  # the foreign functions that a `Proved` takes on trust
         self.alone = []  # the libraries that no program with a verdict uses: they were proved, and in no program
@@ -13008,9 +13078,14 @@ class Prove:
         say(verb, text, self.quiet)
 
     def env(self):
-        """The environment of a step: the one that Bazel gives it (`env -` and the allocator's tuning).
-        Nothing of the caller's is passed on, so no variable of theirs can change what is checked."""
-        return {"GLIBC_TUNABLES": _PROVE_TUNING}
+        return _step_environment(self.temporary)
+
+    def tell_tables_in_memory(self, wanted):
+        """Before the first step, for a program: its verdict can take more memory than the computer has."""
+        if any(self.project.crates[name].kind == "bin" for name in wanted):
+            why = _tables_in_memory(self.threads)
+            if why is not None:
+                print("note: " + why, file=sys.stderr)
 
     def contract_lint_flags(self, crate):
         """`["--lint-contracts"]` (plus "--lint-contracts-more" if asked) when this crate should be linted:
@@ -14070,7 +14145,8 @@ class Prove:
         it would stand there like a proved one (the last steps, which look for a file that changed meanwhile,
         come after the program is copied)."""
         try:
-            return self.run_steps()
+            with _temporary_folder() as self.temporary:
+                return self.run_steps()
         except BaseException as why:
             if self.owns_out:  # not when another `prove` holds the lock: that is its folder
                 self.drop_programs()
@@ -14093,6 +14169,7 @@ class Prove:
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
         self.check_named_packages(order)
+        self.tell_tables_in_memory(wanted)
         self.kit.logic_words(False, self.project.folder)  # says so if the kit lies where the compiler can't name it
         compiler_word("Lib.antt", self.path(self.out / "in"), self.project.folder)
         self.take_lock()
@@ -19769,11 +19846,14 @@ def _doctor_trial(compiler):
         if _windows_without_kit(compiler):
             return [build, ("skip", "Trial proof", "no proof kit (see Proof kit)", None)]
         status, said, _, seconds = _doctor_step(["prove"], package, compiler)
+        why = _tables_in_memory(_default_threads())
         if status == 0:
-            return [build, ("ok", "Trial proof", "a new package was proved%s in %.0f s"
-                            % (_for_the_target(), seconds), None)]
+            return [build, ("ok" if why is None else "warning", "Trial proof", "a new package was proved%s in %.0f s"
+                            % (_for_the_target(), seconds), why)]
         fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else
                "run `cargo rattle new hello` and `cargo rattle prove` yourself to read the whole message")
+        if why is not None:
+            fix = "%s. If that isn't it, %s" % (why, fix)
         return [build, ("error", "Trial proof", "%s: %s" % ("prove failed" if status else "prove", said), fix)]
 
 

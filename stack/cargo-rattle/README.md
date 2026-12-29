@@ -544,6 +544,10 @@ Before the first step, the files that `rattle_library` names (`src/`, and the `.
 `proofs/`) are copied into `target/prove/in/`, and the steps read the copies: a file that you save while it runs, a file
 outside those folders and a link in them change nothing, as in Bazel's sandbox, and a link or a folder that is a link is
 refused. A step runs with the environment that Bazel gives it (nothing of yours), and one command at a time in a target folder.
+On Windows it also gets a folder for temporary files, which `prove` makes in yours (`TMPDIR`, or else `TEMP`) and removes at
+the end. There the proof of a program keeps its tables. They need a disk of this computer that has sparse files, as NTFS
+has, with 8.6 GB free, and a path of at most 187 characters. Otherwise they can take 8 GB of memory for each thread, up to 64 GB: `prove` says so before it starts,
+and `doctor` warns of it.
 A crate named like one of the standard library, with a `src/lib.rt` and a `src/lib.rs`, with a dependency named twice or with
 a setting of the wrong type is refused, as Bazel refuses it.
 

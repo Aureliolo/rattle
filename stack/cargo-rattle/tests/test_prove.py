@@ -479,6 +479,151 @@ class LineEnds(ProveBase):
         self.assertEqual([p for p in read if b"\r" in p.read_bytes()], [])
 
 
+class TemporaryFiles(ProveBase):
+    """On Windows a run has a folder for the temporary files of its steps, where `verdict` keeps its tables."""
+
+    tables_in_memory = staticmethod(cargo_rattle._tables_in_memory)
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(cargo_rattle, "_tables_in_memory", self.tables_in_memory)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def as_on_windows(self, *extra, kind="bin", free=1 << 40, sparse=True):
+        """(status, stderr) of a proof, and the folder that each step got: it is there, and a step can make a file in it."""
+        folders = []
+
+        def look(_):
+            env = self.exec.envs[-1]
+            self.assertEqual(set(env), {"GLIBC_TUNABLES", "TEMP", "TMP"})
+            self.assertEqual(env["TEMP"], env["TMP"])
+            (Path(env["TEMP"]) / ("%d.tmp" % len(folders))).write_bytes(b"tables")
+            folders.append(env["TEMP"])
+        self.exec.after = look
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True), \
+                mock.patch.object(cargo_rattle, "_has_sparse_files", lambda folder: sparse), \
+                mock.patch.object(cargo_rattle.shutil, "disk_usage", return_value=mock.Mock(free=free)):
+            place = Path(tempfile.mkdtemp(dir=self.tmp))
+            compiler = make_compiler(place / "windows")
+            make_kit(compiler)
+            package = self.package(place / "p", {"app": (kind, ["std"], {})})
+            status, _, err = self.run_in(package, "prove", "--compiler", str(compiler), *extra)
+        self.assertEqual(len(set(folders)), 1, err)
+        return status, err, Path(folders[0])
+
+    def test_the_steps_get_a_folder_of_their_own_that_goes_at_the_end(self):
+        status, err, folder = self.as_on_windows()
+        self.assertEqual(status, 0, err)
+        self.assertEqual(folder.parent, Path(tempfile.gettempdir()))
+        self.assertFalse(folder.exists())
+
+    def test_it_goes_after_a_no_too(self):
+        self.exec.fail_on = "theorem"
+        status, err, folder = self.as_on_windows()
+        self.assertEqual(status, 101, err)
+        self.assertFalse(folder.exists())
+
+    def test_a_later_run_removes_what_a_killed_one_left_and_nothing_else(self):
+        def folder(name, age, *files):
+            for file in files:
+                write(self.tmp / name / file, "kept")
+            (self.tmp / name).mkdir(exist_ok=True)
+            os.utime(self.tmp / name, (time.time() - age,) * 2)
+        folder("cargo-rattle-prove-killed__", 70)
+        folder("cargo-rattle-prove-justnow_", 50)
+        folder("cargo-rattle-prove-goes_on_", 70, "open")
+        folder("cargo-rattle-prove-of-the-user", 70)
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True), mock.patch.object(tempfile, "tempdir", str(self.tmp)), \
+                cargo_rattle._temporary_folder() as mine:
+            self.assertEqual(len(list(Path(mine).iterdir())), 1)
+            left = sorted(p.name[19:] for p in self.tmp.glob("cargo-rattle-prove-*") if p != Path(mine))
+        self.assertEqual(left, ["goes_on_", "justnow_", "of-the-user"])
+        self.assertFalse(Path(mine).exists())
+
+    def test_a_folder_that_can_not_be_removed_changes_no_answer(self):
+        with mock.patch.object(shutil, "rmtree", side_effect=lambda path, ignore_errors=False: self.assertTrue(ignore_errors)), \
+                mock.patch.object(cargo_rattle, "IS_WINDOWS", True), cargo_rattle._temporary_folder() as folder:
+            pass
+        os.rmdir(folder)
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows removes the file of a process that is killed")
+    def test_a_killed_run_leaves_an_empty_folder(self):
+        code = ("import importlib.util as u, sys; from importlib.machinery import SourceFileLoader as L; l = L('c', sys.argv[1]); "
+                "m = u.module_from_spec(u.spec_from_loader('c', l)); l.exec_module(m)\n"
+                "with m._temporary_folder() as folder: print(folder, flush=True); sys.stdin.read()")
+        run = subprocess.Popen([sys.executable, "-B", "-c", code, str(SCRIPT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                               env=dict(os.environ, TMPDIR=str(self.tmp)))
+        with run:
+            folder = Path(run.stdout.readline().strip())
+            self.assertEqual(len(list(folder.iterdir())), 1)
+            run.kill()
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_the_folder_lies_where_the_sentence_about_the_disk_says_that_it_can_be_put(self):
+        other = self.tmp / "other"
+        other.mkdir()
+        with mock.patch.dict(os.environ, {"TMPDIR": str(other), "TEMP": str(self.tmp), "TMP": str(self.tmp)}), \
+                mock.patch.object(tempfile, "tempdir", None):
+            _, err, folder = self.as_on_windows(free=0)
+        self.assertEqual(folder.parent, other)
+        self.assertIn("the disk of %s has" % other, err)
+
+    def test_little_room_for_a_program_is_said_before_it_starts(self):
+        for kind, free, said in (("bin", (8 << 30) - 1, True), ("bin", 8 << 30, False), ("lib", 0, False)):
+            for extra in ((), ("--message-format", "json")):
+                with self.subTest(kind=kind, free=free, extra=extra):
+                    status, err, _ = self.as_on_windows("--jobs", "3", *extra, kind=kind, free=free)
+                    self.assertEqual(status, 0, err)
+                    self.assertEqual("has less than 8.6 GB free, so the proof of a program can take 24 GB of memory" in err, said, err)
+                    self.assertEqual("TMPDIR" in err, said, err)
+                    if said and not extra:
+                        self.assertLess(err.index("TMPDIR"), err.index("Proving"))
+
+    def test_a_disk_without_sparse_files_and_a_long_path_are_said_too(self):
+        self.assertIn("the disk of %s has no sparse files or is on another computer, so" % tempfile.gettempdir(), self.as_on_windows(sparse=False)[1])
+        for length, said in ((187, False), (188, True)):
+            with self.subTest(length), mock.patch.object(cargo_rattle, "IS_WINDOWS", True), \
+                    mock.patch.object(cargo_rattle, "_has_sparse_files", lambda folder: True), \
+                    mock.patch.object(cargo_rattle.shutil, "disk_usage", return_value=mock.Mock(free=1 << 40)), \
+                    mock.patch.object(tempfile, "tempdir", "x" * length):
+                self.assertEqual("is too long for" in str(cargo_rattle._tables_in_memory(1)), said)
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", False), mock.patch.object(tempfile, "tempdir", "x" * 188):
+            self.assertIsNone(cargo_rattle._tables_in_memory(1))  # on Linux the tables take no memory that nothing is written to
+
+    @unittest.skipUnless(sys.platform == "win32", "asks Windows")
+    def test_a_disk_is_judged_by_whether_a_file_on_it_can_be_sparse(self):
+        file = self.tmp / "tables"
+        file.write_bytes(b"")
+        made = subprocess.run(["fsutil", "sparse", "setflag", str(file)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(cargo_rattle._has_sparse_files(str(self.tmp)), made.returncode == 0, made)
+        self.assertFalse(cargo_rattle._has_sparse_files("\\\\localhost\\no such share\\folder"))
+        import ctypes
+        kernel = mock.Mock(wraps=ctypes.WinDLL("kernel32"))
+        with mock.patch.object(ctypes, "WinDLL", return_value=kernel):
+            for kind, fits in ((3, made.returncode == 0), (4, False)):  # a disk of this computer, and one of another
+                kernel.GetDriveTypeW.side_effect = lambda root: kind
+                self.assertEqual(cargo_rattle._has_sparse_files(str(self.tmp)), fits)
+
+    def test_more_threads_than_workers_take_no_more_memory(self):
+        self.assertIn("can take 64 GB of memory", self.as_on_windows("--jobs", "32", free=0)[1])
+
+    def test_the_numbers_are_those_of_the_compiler(self):
+        compiler = Path(SCRIPT).resolve().parents[2] / "rattle/compiler"
+        for file, line in (("backend/codegen/optimizing/worker/src/zeroed.windows.rt", "const FREE_ON_DISK: u64 = 8 << 30;"),
+                           ("limits/src/lib.rt", "pub const MAX_LIBRARY_WORKERS: usize = 8;")):
+            self.assertIn("\n" + line + "\n", (compiler / file).read_text(encoding="utf-8"))
+        self.assertEqual((cargo_rattle._FREE_FOR_TABLES, cargo_rattle._WORKERS_OF_A_VERDICT), (8 << 30, 8))
+
+    @unittest.skipUnless(sys.platform == "win32", "asks Windows")
+    def test_windows_names_that_folder_to_a_step(self):
+        self.as_on_windows()
+        ask = "import ctypes; b = ctypes.create_unicode_buffer(300); ctypes.windll.kernel32.GetTempPathW(300, b); print(b.value)"
+        said = subprocess.run([sys.executable, "-c", ask], env=self.exec.envs[-1], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual(Path(said.stdout.strip()), Path(self.exec.envs[-1]["TEMP"]), said)
+
+
 class LongCommands(unittest.TestCase):
     """Windows starts no command line of 32,767 characters, so such a step gets its words from a file."""
 
