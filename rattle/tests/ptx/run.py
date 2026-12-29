@@ -410,6 +410,8 @@ def fast_math(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
     values = [
         0.25, 0.5, 1.0, 2.0, 4.0, 9.0, 16.0, 100.0, 200.0, -200.0,
         1e-10, 1e10, 0.0, -0.0, -1.0, float("inf"), float("-inf"), float("nan"),
+        # The subnormal results of `ex2`, and the last ones before overflow.
+        -126.5, -130.0, -149.0, 127.75,
     ]
     values += [struct.unpack("<f", f32(2.0 ** random_numbers.uniform(-20.0, 20.0)))[0] for _ in range(512)]
     values += [struct.unpack("<f", f32(random_numbers.uniform(-100.0, 100.0)))[0] for _ in range(512)]

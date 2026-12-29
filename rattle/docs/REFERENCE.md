@@ -123,11 +123,18 @@ A thread learns its place in a launch from foreign functions that the crate decl
 - `rattle_gpu_sync_threads()` waits for every thread of the block (`bar.sync`). Each of them has to call it, so a branch that not all take may not hold a call.
 - `rattle_gpu_atomic_OP_TYPE(to: *mut TYPE, value: TYPE) -> TYPE` gives what was there before. `add` and `exchange` take `u32`, `i32`, `u64`, `i64`, `f32` or `f64`; `min`, `max`, `and`, `or` and `xor` take the integers. `rattle_gpu_atomic_compare_exchange_TYPE(to, expected, new)` takes the integers too.
 
+There are a few operations of the hardware as well:
+
+- `rattle_gpu_shfl_down_f32(value: f32, delta: u32) -> f32` gives the value of the lane `delta` places further on, and `rattle_gpu_shfl_xor_f32(value: f32, lane_mask: u32) -> f32` that of the lane whose number is this one's `xor lane_mask`. Both always take the whole warp of 32 lanes: a lane that reads from one that doesn't take part, as in a block whose size is no multiple of 32, gets an undefined value. In `shfl_down`, a lane whose source would be past lane 31 keeps its own value. Only the low five bits of `delta` and `lane_mask` count, so 32 acts as 0.
+- `rattle_gpu_cvt_f16_to_f32(bits: u16) -> f32` reads the bits as a half-precision number.
+- `rattle_gpu_dp4a_s32(a: u32, b: u32, c: i32) -> i32` and `rattle_gpu_dp4a_u32_s32`, with the same arguments, add to `c` the four products of the bytes of `a` and `b`. The bytes are signed, except those of `a` in `dp4a_u32_s32`.
+- `rattle_gpu_rsqrt_approx_f32(x: f32) -> f32` and `rattle_gpu_ex2_approx_f32(x: f32) -> f32` give `1 / sqrt(x)` and `2^x` approximately.
+
 The atomic operations are PTX's defaults: relaxed, and seen by all blocks. So they order nothing else.
 
 A kernel may call functions of any crate, and use structs, enums and arrays. An array that is indexed by a number that only the launch knows lies in the thread's own memory, as do the structs in it: each function may have at most 64 KiB of these, and 64 KiB more of variables that have an address. `emit_ptx` refuses a kernel that needs more. It also refuses, and says why: an enum that would have to lie there, recursion, a `dyn` or a function pointer, the heap, a static, the atomics of `core`, a vector, a 128-bit integer, saturating arithmetic, a signed division that wraps, the remainder of two floats, `round`, `minimum` and `maximum`. A kernel that may panic is refused, since a GPU can't unwind or print: one with an `assert!`, a `panic!` or an `unwrap`, and in `dialect(Rust)` an addition that may overflow or a division that may be by zero. This is so even where the panic can't happen, unless the optimizer finds that: `assert!(value % 8 < 8)` is refused. Threads that write what others use race, and nothing checks that.
 
-An operation gives the same bits as on the CPU, except for which NaN comes out where that is left open. `tests/ptx/run.py` compares the two on a GPU, which no CI job has.
+An operation gives the same bits as on the CPU, except for which NaN comes out where that is left open, and except for `rattle_gpu_rsqrt_approx_f32` and `rattle_gpu_ex2_approx_f32`, which are approximations. `tests/ptx/run.py` compares the two on a GPU, which no CI job has.
 
 ## Starting with no proofs
 
