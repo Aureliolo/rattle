@@ -1927,7 +1927,19 @@ fn thread_server() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>, crate::St
 }
 
 fn which_thread(address: SocketAddr, path: &str) -> String {
-    let mut stream = TcpStream::connect(address).unwrap();
+    ask(TcpStream::connect(address).unwrap(), path)
+}
+
+/// Which threads answer `n` connections that are open at the same time. Each holds its thread until
+/// its request is sent, so idle threads of the pool are used too, not only the one or two that
+/// connections made one after another go to.
+fn which_threads(address: SocketAddr, n: usize) -> Vec<String> {
+    let open: Vec<TcpStream> = (0..n).map(|_| TcpStream::connect(address).unwrap()).collect();
+    std::thread::sleep(Duration::from_millis(20));
+    open.into_iter().map(|stream| ask(stream, "/id")).collect()
+}
+
+fn ask(mut stream: TcpStream, path: &str) -> String {
     // (a server that never answers fails the test, and does not hang it: the read ends after ten seconds,
     // and the answer is taken as whole when its Content-Length is there, without waiting for the close)
     stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
@@ -2008,7 +2020,7 @@ fn a_thread_whose_handler_panicked_is_not_used_again() {
     which_thread(address, "/panic");
     let panicked = seen.lock().unwrap()[0].clone();
     for _ in 0..20 {
-        assert_ne!(which_thread(address, "/id"), panicked, "the thread that caught a panic served another connection");
+        assert!(!which_threads(address, 4).contains(&panicked), "the thread that caught a panic served another connection");
     }
 }
 
@@ -2024,7 +2036,7 @@ fn a_thread_that_a_101_gave_to_the_program_is_not_used_again() {
     }
     let switched = seen.lock().unwrap()[0].clone();
     for _ in 0..20 {
-        assert_ne!(which_thread(address, "/id"), switched, "the thread of a takeover served another connection");
+        assert!(!which_threads(address, 4).contains(&switched), "the thread of a takeover served another connection");
     }
 }
 
