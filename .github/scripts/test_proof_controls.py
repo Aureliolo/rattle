@@ -123,9 +123,15 @@ class Planting(unittest.TestCase):
             with self.subTest(expr=expr):
                 self.assertEqual(changes("fn f() { " + expr + " }", "write"), [])
 
+    def test_a_negated_block_can_still_write(self):
+        for body in ("if !{ { *out = 1 } done } {}", "while !({ { *out = 1 } done }) { break; }",
+                     "return !{ { *out = 1 } done }"):
+            with self.subTest(body=body):
+                self.assertEqual(changes("fn f() { " + body + " }", "write"), [("write", "*out = 1", "")])
+
     def test_macro_tokens_are_not_tail_assignments(self):
         text = """macro_rules! make { () => { fn generated() { bytes[slot] = byte } } }
-        fn f() { options! { limit = 4 } nested!({ x = 1 }); if !done { x = 2 } }"""
+        fn f() { options! { limit = 4 } nested!({ x = 1 }); r#if! { { x = 3 } } if !done { x = 2 } }"""
         self.assertEqual(changes(text, "write"), [("write", "x = 2", "")])
 
     def test_one_change_at_a_time(self):

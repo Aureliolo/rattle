@@ -634,8 +634,10 @@ your package by itself, because a package that you only downloaded to check it i
 whole numbers, bools and `&mut` of them as parameters, a number for each, a `requires` that computes true on them, and a
 goal of an `ensures`. Use it on a package that you wrote or have read: the function can do anything that your user can
 (it gets a group of processes of its own that ends when the ten seconds are up, and limits on memory, on what it writes
-and on processor time, where the system has them, but no more). `prove --run-values` builds a small program with
-`rattle build --unproved`, calls the function on the numbers, and says what came back:
+and on processor time, where the system has them, but no more. On Windows `prove` sets none on processor time, and
+Windows has none on what it writes to files of its own. What it prints is limited there too: `prove` stops it over
+1 MiB). `prove --run-values` builds a small program with `rattle build --unproved`, calls the function on the numbers,
+and says what came back:
 
 ```text
 broken by: `clamp` (src/lib.rt:9), the `ensures`: I ran clamp(0, 1, 2): it returns 2, and the contract asks for 1.

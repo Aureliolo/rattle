@@ -11952,28 +11952,98 @@ def _die_with_parent():
     return set_in_child
 
 
+class _WindowsJob:
+    """Processes that Windows stops together: those that are put in, and what they start from then on. (Only what another
+    process starts for them is outside, as a service does.) It stops them at the latest when this process ends, however it
+    ends. An OSError if Windows refuses."""
+
+    def __init__(self, memory=None):
+        """MEMORY: how many bytes each of the processes may have."""
+        import ctypes
+        from ctypes import wintypes
+
+        class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+            _fields_ = [("times", ctypes.c_int64 * 2), ("flags", wintypes.DWORD), ("sizes", ctypes.c_size_t * 2),
+                        ("processes", wintypes.DWORD), ("affinity", ctypes.c_size_t), ("classes", wintypes.DWORD * 2),
+                        ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name in ("CreateJobObjectW", "GetCurrentProcess", "OpenProcess"):
+            getattr(self.kernel, name).restype = wintypes.HANDLE
+        extended_limits, kill_on_close, process_memory = 9, 0x2000, 0x100  # the names of Windows begin with JOB_OBJECT_LIMIT_
+        most = min(memory or 0, ctypes.c_size_t(-1).value)  # a Python of 32 bits has no number for 4 GB
+        limits = Limits(flags=kill_on_close | (process_memory if memory else 0), memory=(most, 0, 0, 0))
+        self.job = wintypes.HANDLE(self.done(self.kernel.CreateJobObjectW(None, None)))
+        try:
+            self.done(self.kernel.SetInformationJobObject(self.job, extended_limits, ctypes.byref(limits), ctypes.sizeof(limits)))
+        except OSError:
+            self.__exit__()
+            raise
+
+    @staticmethod
+    def done(answer):
+        if not answer:
+            import ctypes
+            raise ctypes.WinError(ctypes.get_last_error())
+        return answer
+
+    def add_this_process(self):
+        from ctypes import wintypes
+        self.done(self.kernel.AssignProcessToJobObject(self.job, wintypes.HANDLE(self.kernel.GetCurrentProcess())))
+
+    def start(self, proc):
+        """Puts in PROC, made with `_CREATE_SUSPENDED`, and only then lets it run: so nothing that it starts is outside."""
+        import ctypes
+        process = ctypes.c_void_p(int(proc._handle))
+        self.done(self.kernel.AssignProcessToJobObject(self.job, process))
+        status = ctypes.WinDLL("ntdll").NtResumeProcess(process)
+        if status:
+            raise OSError("Windows does not let the program run: status 0x%08X" % (status & 0xFFFFFFFF))
+
+    def __enter__(self):
+        return self
+
+    def numbers(self, room=1):
+        """The numbers of the processes in the job. ROOM: for how many of them to ask at first."""
+        import ctypes
+        from ctypes import wintypes
+
+        class Listed(ctypes.Structure):  # JOBOBJECT_BASIC_PROCESS_ID_LIST
+            _fields_ = [("all", wintypes.DWORD), ("here", wintypes.DWORD), ("ids", ctypes.c_size_t * room)]
+
+        process_ids, more_data = 3, 234  # JobObjectBasicProcessIdList, ERROR_MORE_DATA
+        listed = Listed()
+        if (not self.kernel.QueryInformationJobObject(self.job, process_ids, ctypes.byref(listed), ctypes.sizeof(listed), None)
+                and ctypes.get_last_error() == more_data):
+            return self.numbers(8 * room)
+        return listed.ids[:listed.here]
+
+    def __exit__(self, *_):
+        """Stops what is in the job and waits for its end: up to then a process keeps its files and its folder open."""
+        from ctypes import wintypes
+        synchronize = 0x100000
+        left = [self.kernel.OpenProcess(synchronize, False, wintypes.DWORD(number)) for number in self.numbers()]
+        self.kernel.TerminateJobObject(self.job, 1)
+        for process in map(wintypes.HANDLE, filter(None, left)):
+            self.kernel.WaitForSingleObject(process, 5000)
+            self.kernel.CloseHandle(process)
+        self.kernel.CloseHandle(self.job)
+
+
+_CREATE_SUSPENDED = 4
+
+
 @functools.lru_cache(maxsize=None)  # one job for the whole life of this process
 def _children_end_with_us():
     """What `_die_with_parent` does on Linux, for Windows: this process, and so all that it starts from here on, is in a job
     that nobody else has open. Windows closes it when this process ends, however it ends, and stops what is left in it."""
     if os.name != "nt":
         return
-    import ctypes
-    from ctypes import wintypes
-
-    class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        _fields_ = [("times", ctypes.c_int64 * 2), ("flags", wintypes.DWORD), ("sizes", ctypes.c_size_t * 2),
-                    ("processes", wintypes.DWORD), ("affinity", ctypes.c_size_t), ("classes", wintypes.DWORD * 2),
-                    ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
-
-    extended_limits, kill_on_close = 9, 0x2000  # JobObjectExtendedLimitInformation, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateJobObjectW.restype = kernel.GetCurrentProcess.restype = wintypes.HANDLE
-    job, limits = wintypes.HANDLE(kernel.CreateJobObjectW(None, None)), Limits(flags=kill_on_close)
-    if not (job and kernel.SetInformationJobObject(job, extended_limits, ctypes.byref(limits), ctypes.sizeof(limits))
-            and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(kernel.GetCurrentProcess()))):
+    try:
+        _WindowsJob().add_this_process()  # never closed by us: that would end this process too
+    except OSError as e:
         die("the steps of a proof cannot be made to end with this command, and without that they could write into the files "
-            "of the next one: %s" % ctypes.FormatError(ctypes.get_last_error()))
+            "of the next one: %s" % e.strerror)
 
 
 _WINDOWS_COMMAND = 32767  # what a command line may have on Windows, in units of UTF-16 and with the NUL at its end
@@ -14549,6 +14619,8 @@ _BB_CAVEAT = (("It left out", "the tactic left out facts that these values may b
 _BB_RUNS_MOST = 4          # builds of a probe in one `prove`
 _BB_BUILD_SECONDS = 180
 _BB_RUN_SECONDS = 10
+_BB_MEMORY = 4 << 30       # bytes that each process of a probe may have
+_BB_OUTPUT = 1 << 20       # bytes that a probe may print
 _BB_INTS = {"u8": (0, 2**8 - 1), "u16": (0, 2**16 - 1), "u32": (0, 2**32 - 1), "u64": (0, 2**64 - 1),
             "usize": (0, 2**64 - 1), "i8": (-2**7, 2**7 - 1), "i16": (-2**15, 2**15 - 1),
             "i32": (-2**31, 2**31 - 1), "i64": (-2**63, 2**63 - 1), "isize": (-2**63, 2**63 - 1)}
@@ -14937,25 +15009,47 @@ def _bb_exec(command, seconds):
     if os.name == "posix":
         kwargs["start_new_session"] = True
         kwargs["preexec_fn"] = _bb_limits(seconds)
-    _children_end_with_us()
+    else:
+        kwargs["creationflags"] = _CREATE_SUSPENDED
+    _children_end_with_us()  # also between its start and its own job
     try:
         with tempfile.TemporaryFile() as out:
-            proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **kwargs)
-            try:
-                code = proc.wait(timeout=seconds)
-            except subprocess.TimeoutExpired:
-                _bb_end(proc)
-                return None, "took more than %d seconds" % seconds
-            except BaseException:
-                _bb_end(proc)
-                raise
-            _bb_end(proc, wait=False)  # what the program started and left behind
-            if os.name == "posix" and code in (-24, -25):  # ended by our own limit (time, size): that says nothing
+            with _WindowsJob(memory=_BB_MEMORY) if os.name == "nt" else contextlib.nullcontext() as job:
+                proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **kwargs)
+                try:
+                    if job is not None:
+                        job.start(proc)
+                    code = proc.wait(timeout=seconds) if job is None else _bb_wait(proc, out, seconds)
+                except subprocess.TimeoutExpired:
+                    _bb_end(proc)
+                    return None, "took more than %d seconds" % seconds
+                except BaseException:
+                    _bb_end(proc)
+                    raise
+                _bb_end(proc, wait=code is None)  # and what the program started and left behind
+            if code is None or (os.name == "posix" and code in (-24, -25)):  # ended by our own limit (time, size): that says nothing
                 return None, "stopped by a limit"
             out.seek(0)
-            return code, out.read(1 << 20).decode("utf-8", "replace")
+            return code, out.read(_BB_OUTPUT).decode("utf-8", "replace")
     except OSError as e:
         return None, str(e)
+
+
+def _bb_wait(proc, out, seconds):
+    """The status of PROC, or None if it prints more to the file OUT than a probe may. Windows has no such limit for a process, so
+    somebody has to look while it runs."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            code = proc.wait(timeout=0.01)
+        except subprocess.TimeoutExpired:
+            code = None
+        if os.fstat(out.fileno()).st_size > _BB_OUTPUT:
+            return None
+        if code is not None:
+            return code
+        if time.monotonic() > end:
+            raise subprocess.TimeoutExpired(proc.args, seconds)
 
 
 def _bb_limits(seconds):
@@ -14966,7 +15060,7 @@ def _bb_limits(seconds):
         return None
 
     def apply():
-        for name, value in (("RLIMIT_AS", 4 << 30), ("RLIMIT_FSIZE", 1 << 20), ("RLIMIT_CPU", seconds + 5)):
+        for name, value in (("RLIMIT_AS", _BB_MEMORY), ("RLIMIT_FSIZE", _BB_OUTPUT), ("RLIMIT_CPU", seconds + 5)):
             if hasattr(resource, name):
                 try:
                     resource.setrlimit(getattr(resource, name), (value, value))

@@ -36,6 +36,8 @@ core::any::downcasts!::<&'a(dyn Any + $bound + 'b)>::downcast_ref: result
 core::any::downcasts!::<&'a(dyn Any + $bound + 'b)>::is: result
 core::any::outline::Outline::of: result
 core::any::outline::unproved::Outline::is: result
+core::any::spelling::Spelled::spelled_fingerprint: result  # The Any witness has no model of the compiler's fingerprint.
+core::any::spelling::Spelled::spelled_name: result, out  # The Any witness has no model of the compiler's name template.
 core::array::iter::<IntoIter<T, N> as Clone>::clone: result
 core::array::repeat: result
 core::cell::<UnsafeCell<T>>::get_mut: result, self
