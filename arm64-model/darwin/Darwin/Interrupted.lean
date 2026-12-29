@@ -15,15 +15,9 @@ theorem failure (s : State) :
     CallContract privateCell Rows.write 4096 107 s (failed s) cell (.err 4) := by
   refine ⟨rfl,rfl,saves (store s 2 cell 4) (-1),rfl,?_,?_⟩
   · intro a _ outside _
-    simp only [failed,reply,store]
-    rw [if_neg]
-    intro bad
-    have d : (BitVec.ofNat 64 a - cell).toNat < 4 := bad.2
-    rw [BitVec.toNat_sub,BitVec.toNat_ofNat] at d
     unfold privateCell at outside
-    have fit := bad.1
-    have base : cell.toNat = 0x230000000 := rfl
-    omega
+    exact store_outside s 2 cell 4 a (by decide)
+      (show a < cell.toNat ∨ cell.toNat + 4 ≤ a by omega)
   · refine ⟨by decide,by decide,by decide,?_,rfl⟩
     simp +decide [readU32,readByteNat,failed,reply,store,cell]
 

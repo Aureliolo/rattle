@@ -136,3 +136,29 @@ that the loader or libSystem implements the model, or that other
 arguments, layouts, library replies or startup failures are covered.
 Acceptance of these images is tested by evaluation. The theorem is a
 conditional statement about accepted runs, with no source-level claim.
+
+## When the relocation count changes
+
+A larger relocation table can move the mapping call beyond the fixed
+step count even when the entry point and the stores stay the same.
+Run the optional probe with the file sum first and any compiler images
+after it, from the model directory.
+
+```sh
+lake env lean --run darwin/probes/entry_search.lean pair_sum rattle
+```
+
+After the six prefix instructions, the probe uses the bounded search
+from Darwin.StartupSearch. The first missing instruction must match
+the mapping request. A search limit of n allows fewer than n steps
+because observing the boundary takes one unit. The file sum therefore
+needs 119 units for 118 steps. The probe allows 32768 for the compiler.
+
+Darwin.EntrySearch.sound gives a modeled trace with a witness for the
+number of steps. The six stores still have to execute. The all_slots
+theorem gives their values and preservation outside each slot.
+The preserves theorem keeps every successful fixed replay with its
+exact final state given enough search fuel. All other layout checks,
+the initial mapping and the scripted host replies stay in place.
+Failure can mean the budget ran out. Success makes no claim about the
+loader or the behavior of main.

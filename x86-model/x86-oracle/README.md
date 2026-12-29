@@ -165,8 +165,8 @@ have one of these changed.
 These cases are not written by hand. `x86-oracle encodings` lists each way to encode an instruction with MMX, SSE, VEX or
 EVEX in the opcode maps, by prefix, W, vector length and digit, if CPUID reports its features. The forms `mask_` are the
 VEX instructions that work on the masks of AVX-512. `compare.py` fills in the opcode, registers or memory, and a
-constant. There are at least 8 cases for each encoding, or one for each 50 of `--count`. That includes BMI, AES, SHA and
-the like, as far as they are written that way.
+constant. There are at least 8 cases for each encoding, or one for each 50 of `--count`, and half as many in 32- and
+16-bit code. That includes BMI, AES, SHA and the like, as far as they are written that way.
 
 A case has MXCSR, all 32 vector registers of 512 bits and the 8 masks, and these are compared too. So an SSE instruction
 has to keep the bits above 128, and one with VEX to clear them. Without AVX-512 it is the lower 256 bits of 16

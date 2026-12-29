@@ -259,12 +259,18 @@ def main():
             print(f"the model without a bug already differs or does not run:\n{first}\n{r.stderr[-1000:]}", file=sys.stderr)
             return 2
         without = {"wide": "the processor has no AVX-512, or the system does not enable it"} if compare.NO_AVX512 in r.stdout else {}
-        if any(compare.NOT_RUN.format(bits) in r.stdout for bits in (32, 16)):
-            without["short"] = without["short vector"] = "this system does not run 32- and 16-bit code"
+        no_code = [bits for bits in (32, 16) if compare.NOT_RUN.format(bits) in r.stdout]
+        some = []
         for bug, kind in bugs:
-            if kind in without:
-                print(f"NOT RUN  {bug[0]}\n        {without[kind]}")
-        bugs = [(bug, kind) for bug, kind in bugs if kind not in without]
+            why = without.get(kind)
+            # Without 16-bit code there may still be 32-bit code, so it depends on the forms that the bug is for.
+            if no_code and kind.startswith("short") and all(compare.size_of(n) in no_code for n in forms_of(kind, bug[4])[1:]):
+                why = "this system does not run code of the size that it is for"
+            if why:
+                print(f"NOT RUN  {bug[0]}\n        {why}")
+            else:
+                some.append((bug, kind))
+        bugs = some
         for (name, source, old, new, forms), kind in bugs:
             path = os.path.join(folder, "x86", "lean", "X86", *source.split("/"))
             with open(path, encoding="utf-8", newline="") as f:

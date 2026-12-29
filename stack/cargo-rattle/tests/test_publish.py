@@ -473,9 +473,20 @@ class PublishRefuses(Case):
                 self.refused(self.publish(self.package(), "--description", text), "text-form")
 
     def test_a_crate_that_is_not_named_after_the_package(self):
+        # RFC 0000 #965: the package name prefix is now a recommendation, not mandatory.
+        # A crate named "other" in package "parser" is accepted.
         folder = self.package(manifest={"name": "parser", "version": "0.1.0",
                                         "crates": {"other": {"path": "."}}})
-        self.refused(self.publish(folder), "crates-form", "parser_")
+        status, out, err = self.publish(folder)
+        self.assertEqual(status, 0, err)
+
+    def test_a_crate_name_that_is_invalid_syntax_is_refused(self):
+        for bad in ("0http", "_http", "http_A", "my-crate", "a" * 65, "con", "nul", "std", "core",
+                    "other___codec", "parser___", "parser____codec", "parser___a___b"):
+            with self.subTest(bad):
+                folder = self.package(manifest={"name": "parser", "version": "0.1.0",
+                                                "crates": {bad: {"path": "."}}})
+                self.refused(self.publish(folder), "crates-form")
 
     def test_a_requirement_the_index_does_not_have(self):
         self.other_packages_allowed()

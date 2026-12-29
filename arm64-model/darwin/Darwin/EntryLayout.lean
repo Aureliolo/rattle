@@ -18,8 +18,7 @@ def bounds (b : ByteArray) := field b 0x128 8 + field b 0x130 8 + 4208 + 32
 
 /-- Check the ARM64 header fields, __DATA and __LINKEDIT positions, LC_MAIN,
 then MOVZ X14, MOVK X14 and ADD X14, X27, X14 at the selected entry. -/
-def layout (img : Image) (b : ByteArray) : Bool :=
-  let e := (offset img).toNat
+def layoutAt (e : Nat) (b : ByteArray) : Bool :=
   let t := bounds b
   decide (e+584 ≤ b.size ∧ field b 0 4 = 0xfeedfacf ∧ field b 4 4 = 0x100000c ∧
     field b 0x100 4 = 25 ∧ field b 0x104 4 = 152 ∧ field b 0x108 16 = 0x415441445f5f ∧
@@ -31,6 +30,8 @@ def layout (img : Image) (b : ByteArray) : Bool :=
     field b 0x1c0 8 ≤ b.size ∧ field b 0x2b8 4 = 0x80000028 ∧ field b 0x2bc 4 = 24 ∧ field b 0x2c0 8 = e ∧
     t < 2^32 ∧ field b (e+0x128) 4 = 0xd280000e + 32*(t%65536) ∧
     field b (e+0x12c) 4 = 0xf2a0000e + 32*(t/65536) ∧ field b (e+0x130) 4 = 0x8b0e036e)
+
+def layout (img : Image) (b : ByteArray) : Bool := layoutAt (offset img).toNat b
 
 def layoutReplay (img : Image) (b : ByteArray) :=
   if layout img b then replayAt (bounds b) img b else none

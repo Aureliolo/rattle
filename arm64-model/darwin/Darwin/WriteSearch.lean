@@ -21,15 +21,19 @@ theorem is_boundary {ns : List Nat} {bs : List (BitVec 8)} {s t : State}
       exact h.2.1
     · contradiction
 
+/-- Preconditions shared by the ordinary and import-aware write replays. -/
+abbrev writeReady (n : Nat) (bs : List (BitVec 8)) (s : State) : Prop :=
+  s.pc = writeTarget ∧ s.code s.pc.toNat = none ∧ s.regs 0 = 1 ∧
+  s.sp.toNat % 16 = 0 ∧ 4096 ≤ s.sp.toNat ∧
+  (s.regs 1).toNat + bs.length ≤ 2^64 ∧
+  (s.regs 2).toNat = bs.length ∧ 0 < n ∧ n ≤ bs.length ∧ n ≤ 4 ∧ bytesMatch s bs
+
 def dynamicFinish : List Nat → List (BitVec 8) → State → Option State
   | [],bs,s =>
     if bs = [] ∧ s.pc = exitTarget ∧ s.code s.pc.toNat = none ∧ s.regs 0 = 0 ∧
        s.sp.toNat % 16 = 0 then some s else none
   | n::ns,bs,s =>
-    if s.pc = writeTarget ∧ s.code s.pc.toNat = none ∧ s.regs 0 = 1 ∧
-       s.sp.toNat % 16 = 0 ∧ 4096 ≤ s.sp.toNat ∧
-       (s.regs 1).toNat + bs.length ≤ 2^64 ∧
-       (s.regs 2).toNat = bs.length ∧ 0 < n ∧ n ≤ bs.length ∧ n ≤ 4 ∧ bytesMatch s bs then
+    if writeReady n bs s then
       seekBoundary (fun _ => true) 2048 (reply s (BitVec.ofNat 64 n)) >>=
         dynamicFinish ns (bs.drop n)
     else none
