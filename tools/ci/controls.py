@@ -2153,6 +2153,15 @@ CONTROLS = [
     # The check of the manual tests has to be started by the workflow, or nobody runs it.
     (WF, '          python3 -B "$TOOLS/tools/ci/manual_tests.py" check --root rattle\n', "          true\n",
      "test_workflow_rules", "test_a_change_to_a_build_file_is_checked_against_the_list_of_manual_tests"),
+    # A select can follow a literal or another select; an ordinary constraint value is not a config_setting.
+    (CI + "manual_tests.py", 'problems.extend(check_selects(args.root, args.bazel))', 'check_selects(args.root, args.bazel)',
+     "test_manual_tests", "test_the_command_fails_even_when_the_manual_list_is_right"),
+    (CI + "manual_tests.py", 'for part in attr["selectorList"]["elements"]:', 'for part in attr["selectorList"]["elements"][:1]:',
+     "test_manual_tests", "test_a_constraint_in_a_later_select_names_the_target_and_attribute"),
+    (CI + "manual_tests.py", 'if rule["ruleClass"] == "config_setting":', 'if rule["ruleClass"] in ("config_setting", "constraint_value"):',
+     "test_manual_tests", "test_a_local_constraint_is_not_a_setting"),
+    (CI + "manual_tests.py", 'if done.returncode:', 'if done.returncode not in (0, 3):',
+     "test_manual_tests", "test_an_empty_or_partial_query_does_not_clear_the_check"),
     # A manual test that no pattern of the whole run reaches has to be in rattle/tests/manual-tests.txt with its reason.
     (CI + "manual_tests.py", "    for label in sorted(found - set(rows)):", "    for label in sorted(set(rows) - set(rows)):",
      "test_manual_tests", "test_a_new_manual_test_with_no_line_is_named"),

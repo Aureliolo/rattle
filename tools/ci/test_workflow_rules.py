@@ -384,7 +384,10 @@ class CompilerCache(unittest.TestCase):
         step = job[job.index("- name: Every manual test that no run reaches"):job.index("- uses: actions/upload-artifact")]
         self.assertIn('python3 -B "$TOOLS/tools/ci/manual_tests.py" check --root rattle', step)
         self.assertIn("manual-tests", step)
-        self.assertIn("BUILD", step)
+        pattern = re.search(r"grep -E '([^']+)'", step).group(1)
+        for path in ("rattle/BUILD", "rattle/lib/BUILD.bazel", "rattle/pkg/defs.bzl", "rattle/tests/manual-tests.txt"):
+            self.assertRegex(path, pattern)
+        self.assertNotRegex("rattle/src/lib.rt", pattern)
         self.assertLess(job.index("- id: select"), job.index("- name: Every manual test that no run reaches"))
 
     def test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository(self):
