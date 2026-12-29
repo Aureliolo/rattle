@@ -1083,8 +1083,16 @@ CONTROLS = [
      "            drain(&io.stream, &io.gate, &io.ctx.shared.stopping, limits).await;", "            let _ = limits;",
      ("drain::a_connection_keeps_its_place_until_it_is_drained_and_a_stop_does_not_wait_for_it", "drain::a_refused_switch_is_answered_whole_with_bytes_behind_the_request", "drain::every_kind_of_last_answer_arrives_whole_with_bytes_behind_the_request", "drain::what_a_client_sends_after_its_last_request_does_not_cost_it_the_answer")),
     ("server", "server/src/asynch.rs",
+     "ctx.accepting.store(count, Ordering::SeqCst);", "ctx.accepting.store(1, Ordering::SeqCst);",
+     "asynch::a_loop_that_gives_up_leaves_the_others_serving_and_its_error_comes_when_none_accepts"),
+    ("server", "server/src/asynch.rs",
+     "ctx.loops.store(count, Ordering::SeqCst);", "ctx.loops.store(1, Ordering::SeqCst);",
+     "asynch::a_loop_that_gives_up_leaves_the_others_serving_and_its_error_comes_when_none_accepts"),
+    ("server", "server/src/asynch.rs",
      "Ok(Ok(n)) => drain.left -= n,", "Ok(Ok(_)) => {}",
-     "drain::a_drain_of_the_async_mode_ends_at_its_limits_at_a_stop_and_at_a_cut"),
+     # The flood fails too where the client gets 256 MiB out within DRAIN_TIME, which depends on the machine.
+     ("drain::a_drain_of_the_async_mode_ends_at_its_limits_at_a_stop_and_at_a_cut",
+      "?h2::side_by_side::ping_and_settings_floods_of_a_client_that_reads_nothing_end_at_the_write_timeout")),
     ("server", "server/src/asynch.rs",
      "        drain(&stream, &Gate::new(), &place.0.stopping, Drain::new(DRAIN_TIME, MAX_DRAIN)).await;", "        let _ = (&stream, &place);",
      ("drain::a_client_that_is_turned_away_reads_its_503_and_silent_ones_do_not_hold_the_accept_loop", "drain::a_switch_that_gets_no_thread_is_answered_whole_in_the_async_mode")),
@@ -1210,7 +1218,7 @@ CONTROLS = [
      "self.stream.write(&buf[..buf.len().min(WRITE_SLICE)])", "self.stream.write(&buf[..buf.len().min(WRITE_SLICE * 2)])",
      "a_write_is_given_at_most_a_slice_so_the_deadline_is_checked_between_slices"),
     ("client", "client/src/lib.rs",
-     "self.stream.set_write_timeout(Some(self.left()?))?;", "self.stream.set_write_timeout(Some(Duration::from_millis(500)))?;",
+     "self.stream.set_write_timeout(Some(self.left()?))", "self.stream.set_write_timeout(Some(Duration::from_millis(500)))",
      "a_peer_that_reads_slowly_cannot_hold_a_request_past_the_deadline"),
     ("client", "client/src/lib.rs",
      "answer.recv_timeout(deadline.saturating_duration_since(Instant::now()))", "answer.recv_timeout(deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(3600))",
@@ -3841,7 +3849,8 @@ CONTROLS = [
     ("ws", "ws/src/blocking.rs",
      "while self.connection.state() == State::CloseSent {",
      "if self.connection.state() == State::CloseSent {",
-     "blocking::close_waits_for_the_peers_close_and_drops_what_comes_before_it"),
+     ("blocking::close_continues_where_recv_stopped_in_the_buffer",
+      "blocking::close_waits_for_the_peers_close_and_drops_what_comes_before_it")),
     ("server", "server/src/lib.rs",
      "_ if !life.can_switch => Response::text(501",
      "_ if !life.can_switch && life.peer.is_some() => Response::text(501",
@@ -3868,7 +3877,7 @@ CONTROLS = [
       "deflate::a_client_compressed_message_is_read_by_a_server")),
     ("ws", "ws/src/frame.rs",
      "    key.rotate_left(at % 4);", "    key.rotate_left(at % 4 + 1);",
-     ("autobahn::group_2_ping_and_pong", "autobahn::group_5_fragmentation", "autobahn::group_6_utf8", "autobahn::group_7_closing_with_a_code_and_a_reason", "autobahn::group_1_framing_echoes_text_and_binary_of_every_length_form", "autobahn::group_7_1_what_comes_after_a_close", "close::every_error_names_the_close_code_of_the_rfc", "autobahn::group_3_reserved_bits", "blocking::close_waits_for_the_peers_close_and_drops_what_comes_before_it", "connection::a_close_is_answered_with_its_code_once_and_ends_the_connection", "blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close", "close::a_close_body_is_empty_or_a_code_and_utf8", "connection::a_fault_sends_one_close_with_its_code_and_stops_reading", "connection::after_the_peers_close_only_data_and_our_close_may_be_sent", "connection::we_close_first_and_then_read_until_the_peers_close", "connection::a_ping_is_answered_with_a_pong_of_the_same_payload", "connection::crossing_closes_end_the_connection_with_one_close_frame_each", "deflate::a_compressed_message_may_be_fragmented_across_frames", "deflate::a_control_frame_may_sit_between_the_fragments_of_a_compressed_message", "autobahn::group_9_and_10_big_messages_and_many_small_frames", "deflate::an_rfc7692_payload_may_be_fragmented_across_frames", "deflate::an_rfc7692_payload_written_by_zlib_is_read", "deflate::rsv1_is_an_error_on_a_continuation_frame", "encode::a_client_masks_every_frame_with_the_next_key", "deflate::the_limit_applies_to_an_rfc7692_payload_after_decompression", "fast::a_binary_message_is_unmasked_as_it_was_whatever_its_length_and_cuts", "fast::a_text_message_is_read_whole_or_refused_as_from_utf8_says_cut_anywhere_in_a_character", "fast::the_mask_is_the_key_byte_by_byte_wherever_the_payload_starts", "frames::a_message_over_its_limit_is_refused_across_fragments", "frames::after_a_close_frame_or_an_error_no_bytes_are_taken", "frames::control_frames_are_at_most_125_bytes_and_never_fragmented", "frames::control_frames_may_sit_between_the_fragments_of_a_message", "frames::lengths_must_use_the_fewest_bytes", "frames::text_is_refused_at_the_first_byte_that_cannot_be_valid", "frames::a_64_kib_frame_is_read_in_pieces_of_any_size", "frames::the_rfc_examples_are_read", "fast::the_mask_restarts_at_the_same_key_byte_after_whole_words", "frames::random_bytes_in_random_splits_read_the_same_and_stay_within_limits", "frames::the_events_are_the_same_in_every_split_and_a_byte_at_a_time", "frames::text_may_split_inside_a_character_across_fragments")),
+     ("autobahn::group_2_ping_and_pong", "autobahn::group_5_fragmentation", "autobahn::group_6_utf8", "autobahn::group_7_closing_with_a_code_and_a_reason", "autobahn::group_1_framing_echoes_text_and_binary_of_every_length_form", "autobahn::group_7_1_what_comes_after_a_close", "close::every_error_names_the_close_code_of_the_rfc", "autobahn::group_3_reserved_bits", "blocking::close_continues_where_recv_stopped_in_the_buffer", "blocking::close_waits_for_the_peers_close_and_drops_what_comes_before_it", "connection::a_close_is_answered_with_its_code_once_and_ends_the_connection", "blocking::recv_does_not_replay_early_bytes_after_a_failed_read", "blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close", "close::a_close_body_is_empty_or_a_code_and_utf8", "connection::a_fault_sends_one_close_with_its_code_and_stops_reading", "connection::after_the_peers_close_only_data_and_our_close_may_be_sent", "connection::we_close_first_and_then_read_until_the_peers_close", "connection::a_ping_is_answered_with_a_pong_of_the_same_payload", "connection::crossing_closes_end_the_connection_with_one_close_frame_each", "deflate::a_compressed_message_may_be_fragmented_across_frames", "deflate::a_control_frame_may_sit_between_the_fragments_of_a_compressed_message", "autobahn::group_9_and_10_big_messages_and_many_small_frames", "deflate::an_rfc7692_payload_may_be_fragmented_across_frames", "deflate::an_rfc7692_payload_written_by_zlib_is_read", "deflate::rsv1_is_an_error_on_a_continuation_frame", "encode::a_client_masks_every_frame_with_the_next_key", "deflate::the_limit_applies_to_an_rfc7692_payload_after_decompression", "fast::a_binary_message_is_unmasked_as_it_was_whatever_its_length_and_cuts", "fast::a_text_message_is_read_whole_or_refused_as_from_utf8_says_cut_anywhere_in_a_character", "fast::the_mask_is_the_key_byte_by_byte_wherever_the_payload_starts", "frames::a_message_over_its_limit_is_refused_across_fragments", "frames::after_a_close_frame_or_an_error_no_bytes_are_taken", "frames::control_frames_are_at_most_125_bytes_and_never_fragmented", "frames::control_frames_may_sit_between_the_fragments_of_a_message", "frames::lengths_must_use_the_fewest_bytes", "frames::text_is_refused_at_the_first_byte_that_cannot_be_valid", "frames::a_64_kib_frame_is_read_in_pieces_of_any_size", "frames::the_rfc_examples_are_read", "fast::the_mask_restarts_at_the_same_key_byte_after_whole_words", "frames::random_bytes_in_random_splits_read_the_same_and_stay_within_limits", "frames::the_events_are_the_same_in_every_split_and_a_byte_at_a_time", "frames::text_may_split_inside_a_character_across_fragments")),
     ("ws", "ws/src/frame.rs",
      "out.push(byte ^ key[at % 4]);", "out.push(byte ^ key[(at + 1) % 4]);",
      ("autobahn::group_2_ping_and_pong", "autobahn::group_3_reserved_bits", "autobahn::group_4_reserved_opcodes", "autobahn::group_5_fragmentation", "autobahn::group_6_utf8", "blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close", "close::every_error_names_the_close_code_of_the_rfc", "connection::a_ping_is_answered_with_a_pong_of_the_same_payload", "deflate::an_empty_rfc7692_payload_is_read", "fast::a_binary_message_is_unmasked_as_it_was_whatever_its_length_and_cuts", "fast::a_text_message_is_read_whole_or_refused_as_from_utf8_says_cut_anywhere_in_a_character", "fast::the_mask_is_the_key_byte_by_byte_wherever_the_payload_starts", "frames::a_64_kib_frame_is_read_in_pieces_of_any_size", "frames::control_frames_may_sit_between_the_fragments_of_a_message", "frames::fragments_must_continue_in_order_and_one_message_at_a_time", "frames::masked_frames_are_required_of_a_client_and_refused_from_a_server", "frames::random_bytes_in_random_splits_read_the_same_and_stay_within_limits", "frames::text_is_refused_at_the_first_byte_that_cannot_be_valid", "frames::text_may_split_inside_a_character_across_fragments", "frames::the_events_are_the_same_in_every_split_and_a_byte_at_a_time")),
@@ -3880,7 +3889,7 @@ CONTROLS = [
      "fast::the_text_check_says_what_one_byte_at_a_time_says_wherever_the_pieces_are_cut"),
     ("ws", "ws/src/decode.rs",
      "mask(chunk, key, done, &mut self.message);", "mask(chunk, key, 0, &mut self.message);",
-     ("autobahn::group_3_reserved_bits", "autobahn::group_4_reserved_opcodes", "autobahn::group_6_utf8", "blocking::close_waits_for_the_peers_close_and_drops_what_comes_before_it", "blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close", "autobahn::group_5_fragmentation", "fast::a_binary_message_is_unmasked_as_it_was_whatever_its_length_and_cuts", "fast::a_text_message_is_read_whole_or_refused_as_from_utf8_says_cut_anywhere_in_a_character", "frames::a_64_kib_frame_is_read_in_pieces_of_any_size", "frames::control_frames_may_sit_between_the_fragments_of_a_message", "frames::text_is_refused_at_the_first_byte_that_cannot_be_valid", "frames::random_bytes_in_random_splits_read_the_same_and_stay_within_limits", "frames::the_events_are_the_same_in_every_split_and_a_byte_at_a_time", "frames::text_may_split_inside_a_character_across_fragments", "autobahn::group_9_and_10_big_messages_and_many_small_frames")),
+     ("autobahn::group_3_reserved_bits", "autobahn::group_4_reserved_opcodes", "autobahn::group_6_utf8", "blocking::close_continues_where_recv_stopped_in_the_buffer", "blocking::close_waits_for_the_peers_close_and_drops_what_comes_before_it", "blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close", "autobahn::group_5_fragmentation", "fast::a_binary_message_is_unmasked_as_it_was_whatever_its_length_and_cuts", "fast::a_text_message_is_read_whole_or_refused_as_from_utf8_says_cut_anywhere_in_a_character", "frames::a_64_kib_frame_is_read_in_pieces_of_any_size", "frames::control_frames_may_sit_between_the_fragments_of_a_message", "frames::text_is_refused_at_the_first_byte_that_cannot_be_valid", "frames::random_bytes_in_random_splits_read_the_same_and_stay_within_limits", "frames::the_events_are_the_same_in_every_split_and_a_byte_at_a_time", "frames::text_may_split_inside_a_character_across_fragments", "autobahn::group_9_and_10_big_messages_and_many_small_frames")),
     ("ws", "ws/src/connection.rs",
      "decoder: Decoder::new(Role::Client, limits),", "decoder: Decoder::new(Role::Server, limits),",
      "connection::a_client_and_a_server_talk_and_close_cleanly"),
@@ -10374,8 +10383,8 @@ def why(log, names):
 
 
 IGNORED = {
-    # The last one's control is in what every other system builds.
-    "darwin": {"an_answer_sent_before_the_body_was_read_still_counts", "a_window_that_cannot_open_is_an_error"},
+    # Its control is in what every other system builds.
+    "darwin": {"a_window_that_cannot_open_is_an_error"},
     # Tests of code that only macOS builds, and of shells that Linux may lack.
     "linux": {"webview::a_window_off_the_main_thread_is_refused_and_its_answers_are_dropped", "zsh_is_asked_for_the_right_words",
               "platform::without_a_reason_in_info_plist_nothing_is_asked"},

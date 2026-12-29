@@ -214,6 +214,12 @@ class Judge(unittest.TestCase):
         self.assertIn("the last line counts 1 goals and 0 errors", "".join(pp.judge("proved", 0, end("proved", 0, goals=1), STEP)))
         self.assertIn("the last line counts 0 goals and 2 errors", "".join(pp.judge("proved", 0, end("proved", 0, errors=2), STEP)))
 
+    def test_a_number_of_the_last_line_that_is_no_whole_number_is_a_problem(self):
+        for out in (end("proved", False), end("proved", 0.0), end("proved", 0, goals=False), end("proved", 0, errors=0.0)):
+            with self.subTest(out=out):
+                self.assertEqual(len(pp.judge("proved", 0, out, STEP)), 1)
+        self.assertIn("counts '0' goals and 0 errors", pp.judge("proved", 0, end("proved", 0, goals="0"), STEP)[0])
+
     def test_a_proof_that_rests_on_more_than_the_package_is_a_problem(self):
         for key in ("axioms", "assumed", "taken"):
             with self.subTest(key=key):

@@ -58,6 +58,10 @@ jobs:
             if python3 -B tools/prove_package.py run package/rattle-x86_64-linux --plant "$plant" > "plant-$plant.txt" 2>&1; then
               echo "the check did not notice the planted fault $plant"; cat "plant-$plant.txt"; exit 1
             fi
+            cases=$(sed -nE 's/^(FAILED|ok) +([a-z]+): .*/\2/p' "plant-$plant.txt" | xargs)
+            if [ "$cases" != "proved false again new hole byte missing" ]; then
+              echo "the run with the planted fault $plant did not answer each case once: $cases"; cat "plant-$plant.txt"; exit 1
+            fi
             if [ "$(grep '^FAILED' "plant-$plant.txt" | cut -d: -f1)" != "FAILED  $case" ]; then
               echo "the planted fault $plant did not fail the case $case alone"; cat "plant-$plant.txt"; exit 1
             fi

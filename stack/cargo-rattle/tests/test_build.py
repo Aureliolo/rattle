@@ -113,6 +113,9 @@ class Base(unittest.TestCase):
         system = mock.patch.object(cargo_rattle, "IS_WINDOWS", self.windows)
         system.start()
         self.addCleanup(system.stop)
+        disk = mock.patch.object(cargo_rattle, "_ignores_case", lambda folder: False)
+        disk.start()
+        self.addCleanup(disk.stop)
         self._tmp = tempfile.TemporaryDirectory(prefix="cargo-rattle-build-")
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name).resolve()
@@ -141,8 +144,8 @@ class Base(unittest.TestCase):
             return run_cargo_rattle(*argv)
 
     def clean(self, folder, *argv):
-        """`clean` as the system that this really is. The tests pretend to be Linux (see `windows`), but the lock that `prove`
-        keeps is a POSIX file, which Windows has not: `clean` takes the Linux road only on Linux."""
+        """`clean` as the system that this really is. The tests pretend to be Linux (see `windows`), but Windows removes no
+        file that is open, and `clean` holds the locks of `prove` open while it removes the folder everywhere else."""
         with mock.patch.object(cargo_rattle, "IS_WINDOWS", os.name == "nt"):
             return self.run_in(folder, "clean", *argv)
 
@@ -225,6 +228,28 @@ class New(Base):
             if hint:
                 self.assertIn("try `%s`" % hint, err)
             self.assertFalse((self.work / given).exists(), given)
+
+    def test_new_refuses_names_the_compiler_reserves_before_creating_a_folder(self):
+        for name in ("crate", "extern", "self", "super", "use"):
+            code, _, err = self.run_in(self.work, "new", name)
+            self.assertEqual(code, 1, name)
+            self.assertIn("`%s` is reserved by the compiler" % name, err)
+            self.assertIn("--name", err)
+            self.assertFalse((self.work / name).exists())
+        code, _, err = self.run_in(self.work, "new", "Use")
+        self.assertEqual(code, 1)
+        self.assertNotIn("try `use`", err)
+
+    def test_init_in_a_folder_with_a_reserved_name_needs_a_name_of_its_own(self):
+        folder = self.work / "use"
+        folder.mkdir()
+        code, _, err = self.run_in(folder, "init", "--lib")
+        self.assertEqual(code, 1)
+        self.assertIn("--name", err)
+        self.assertEqual(list(folder.iterdir()), [])
+        code, _, err = self.run_in(folder, "init", "--lib", "--name", "use-tools")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((folder / "src/lib.rt").is_file())
 
     def test_a_folder_with_spaces_and_umlauts_needs_a_name_of_its_own(self):
         folder = "my project/gr\u00fc\u00dfe"

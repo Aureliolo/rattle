@@ -100,6 +100,40 @@ class Planting(unittest.TestCase):
     def test_a_write_after_a_block_is_a_statement_of_its_own(self):
         self.assertEqual(changes("fn f() { loop { a = 1; } b = 2; }"), [("write", "a = 1;", ""), ("write", "b = 2;", "")])
 
+    def test_a_write_needs_no_semicolon_at_the_end_of_a_block(self):
+        text = """fn set_byte(bytes: &mut [u8], slot: usize, byte: u8) {
+            bytes[slot] = byte // last slot
+        }
+        fn settle_first() {
+            if is_kept { self.kept = kept + 1 } else { slots[kept].clear() }
+            self.start = start + 1;
+        }"""
+        self.assertEqual(changes(text, "write"), [
+            ("write", "bytes[slot] = byte", ""), ("write", "self.kept = kept + 1", ""),
+            ("write", "self.start = start + 1;", "")])
+
+    def test_the_whole_tail_assignment_goes_and_only_that_assignment(self):
+        text = "fn f() { if ready { g(); } *out += if wide { a } else { b } + more() /* keep */ }"
+        self.assertEqual([controls.with_change(text, c) for c in controls.Planter(text).all() if c.kind == "write"],
+                         [text.replace("g();", ""), "fn f() { if ready { g(); }  /* keep */ }"])
+
+    def test_a_tail_value_is_not_a_write(self):
+        for expr in ("let x = f(); x", "x == y", "x >= y", "x.next()", "next()?",
+                     "match n { 0 => a = 1, _ => b = 2 }", "|| x = 1", "f::<A, Item = B>()"):
+            with self.subTest(expr=expr):
+                self.assertEqual(changes("fn f() { " + expr + " }", "write"), [])
+
+    def test_a_negated_block_can_still_write(self):
+        for body in ("if !{ { *out = 1 } done } {}", "while !({ { *out = 1 } done }) { break; }",
+                     "return !{ { *out = 1 } done }"):
+            with self.subTest(body=body):
+                self.assertEqual(changes("fn f() { " + body + " }", "write"), [("write", "*out = 1", "")])
+
+    def test_macro_tokens_are_not_tail_assignments(self):
+        text = """macro_rules! make { () => { fn generated() { bytes[slot] = byte } } }
+        fn f() { options! { limit = 4 } nested!({ x = 1 }); r#if! { { x = 3 } } if !done { x = 2 } }"""
+        self.assertEqual(changes(text, "write"), [("write", "x = 2", "")])
+
     def test_one_change_at_a_time(self):
         text = "fn f() { a = 1; b = 2; }"
         self.assertEqual([controls.with_change(text, c) for c in controls.Planter(text).all() if c.kind != "panic"],

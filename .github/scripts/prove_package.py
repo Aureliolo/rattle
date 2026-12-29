@@ -2,7 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Does `cargo-rattle prove` work from the published Linux package, on a machine that has no checkout? Used by
-.github/workflows/prove-package.yml.
+.github/workflows/prove-package.yml, and by nightly.yml for the package that the night makes of main.
 
   prove_package.py fetch DEST [--repo OWNER/NAME] [--tag TAG]
       Downloads the newest published Rattle package for Linux (the newest release that is not a draft and has one),
@@ -182,6 +182,11 @@ def cargo(package, folder, env, *argv):
     return done.returncode, done.stdout, done.stderr, time.monotonic() - started
 
 
+def is_number(value, wanted):
+    """Is it that whole number? To Python `true` and `1.0` are 1 too."""
+    return type(value) is int and value == wanted
+
+
 def read_answer(out):
     """(lines, problems) of what `prove --message-format json` printed. A line that this script can't be sure to understand
     is a problem: a new version may have a new word for a verdict."""
@@ -193,7 +198,7 @@ def read_answer(out):
             line = None
         if not isinstance(line, dict):
             problems.append(f"line {number} of the output is no JSON object: {text[:100]!r}")
-        elif type(line.get("version")) is not int or line["version"] != JSON_VERSION:
+        elif not is_number(line.get("version"), JSON_VERSION):
             problems.append(f"line {number} of the output has version {line.get('version')!r}, and this script knows {JSON_VERSION}")
         else:
             lines.append(line)
@@ -214,12 +219,12 @@ def judge(case, status, out, err, damaged=None):
         problems.append(f"the verdict is {end.get('verdict')!r}, not {verdict!r}")
     if status != wanted:
         problems.append(f"the exit status is {status}, not {wanted}")
-    if end.get("exit_status") != status:
+    if not is_number(end.get("exit_status"), status):
         problems.append(f"the last line says exit status {end.get('exit_status')!r}, and it was {status}")
     goals = [(g.get("declaration"), g.get("name"), g.get("status")) for g in lines if g.get("reason") == "goal"]
     errors = [e for e in lines if e.get("reason") == "error" and e.get("severity") != "warning"]
-    if (end.get("goals"), end.get("errors")) != (len(goals), len(errors)):
-        problems.append(f"the last line counts {end.get('goals')} goals and {end.get('errors')} errors, "
+    if not (is_number(end.get("goals"), len(goals)) and is_number(end.get("errors"), len(errors))):
+        problems.append(f"the last line counts {end.get('goals')!r} goals and {end.get('errors')!r} errors, "
                         f"and the output has {len(goals)} and {len(errors)}")
     trusted = [key for key in ("axioms", "assumed", "taken") if end.get(key)]
     if trusted:

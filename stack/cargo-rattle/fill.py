@@ -69,14 +69,20 @@ SIGNED = re.compile(r"^i(8|16|32|64|128|size)$")
 
 
 class Loop:
-    def __init__(self, name, kind, header, at, end):
-        self.name, self.kind, self.header, self.at, self.end = name, kind, header, at, end
+    def __init__(self, name, kind, header, at, end, label=None):
+        self.name, self.label = label or name, label
+        self.kind, self.header, self.at, self.end = kind, header, at, end
         self.bounds = []  # what a `while` test bounds, as clauses
         self.upper = None  # a local that bounds the unvisited part from the right
         self.list = None  # the whole list, as the invariant names it
         self.index = None  # how far the loop has come, as the invariant says it
         self.left = None  # what is left of the list
         self.measure = None
+
+    @property
+    def field(self):
+        """As in derivation's loop_name: `given` is reserved for the function's own record."""
+        return self.name if self.label and self.label != "given" else "loop-" + self.name
 
 
 class Function:
@@ -186,14 +192,40 @@ def functions(source):
         yield Function(m.group(1), params, result, clauses, text[brace + 1:closing(text, brace)])
 
 
+def _local_before(f, name, at):
+    return re.compile(r"\blet\s+(?:mut\s+)?%s\b" % re.escape(name)).search(mask(f.body), 0, at)
+
+
+def _block_guard(f, guard, at):
+    """Name and bound to *try* for a whole block. Subtraction needs offset ≤ limit even on the last test."""
+    distance = r"(\w+)(\s*\.\s*len\s*\(\s*\))?\s*-\s*([A-Za-z_]\w*)"
+    remaining = re.fullmatch(distance + r"\s*>=?\s*\w+", guard)
+    if remaining:
+        limit, length, counter = remaining.groups()
+        width = None
+    else:
+        reverse = re.fullmatch(r"(\w+)\s*<=?\s*" + distance, guard)
+        if not reverse:
+            return None
+        width, limit, length, counter = reverse.groups()
+    # Derivation names the loop after the first variable it tests, not necessarily the moving one.
+    name = limit if limit.isidentifier() else counter
+    if width and width.isidentifier() and (width in f.params or _local_before(f, width, at)):
+        name = width
+    return name, (counter, "<", limit, length)
+
+
 def loops(f):
     """The loops of a function, each with the list that it walks, if this can tell. A second loop of one name is
     `NAME-2`, as the compiler calls it."""
     seen = {}
 
     def named(loop):
-        seen[loop.name] = count = seen.get(loop.name, 0) + 1
-        if count > 1:
+        # `with_count` in derivation/src/names.rt numbers a reserved field from its first use.
+        field = loop.field
+        seen[field] = count = seen.get(field, 0) + 1
+        if (count > 1 or field in ("args", "requires")
+                or field.endswith(("-requires", "-allowed", "-smaller", "-init", "-preserved", "-by_hand"))):
             loop.name = "%s-%d" % (loop.name, count)
         return loop
 
@@ -205,7 +237,7 @@ def loops(f):
             if not h:
                 continue
             var, source = h.group(1), h.group(2).strip()
-            loop = Loop(label or var, "for", header, m.start(), end)
+            loop = Loop(var, "for", header, m.start(), end, label)
             s = re.match(r"^&?\s*(\w+)\s*(\.\s*(iter|bytes)\s*\(\s*\))?$", source)
             if s and s.group(1) in f.params:
                 loop.list = "now.args.%s.now" % s.group(1)
@@ -224,18 +256,27 @@ def loops(f):
         elif word == "while":
             # A descending counter gives a distance too. Keep the first comparison's left
             # operand for the name, even when it is the upper end of the interval.
-            found = [re.fullmatch(r"(\w+)\s*(<|>|!=)\s*(\w+)(\s*\.\s*len\s*\(\s*\))?", part.strip())
-                     for part in header.split("&&")]
-            if not found[0]:
-                continue
-            var = found[0].group(1)
-            loop = Loop(label or var, "while", header, m.start(), end)
+            parts = header.split("&&")
+            found = []
+            for part in parts:
+                test = re.fullmatch(r"(\w+)\s*(<|>|!=)\s*(\w+)(\s*\.\s*len\s*\(\s*\))?", part.strip())
+                found.append(test.groups() if test else None)
+            if found[0]:
+                name = found[0][0]
+            else:
+                block = _block_guard(f, parts[0].strip(), m.start())
+                if not block:
+                    continue
+                name, bound = block
+                found = [bound]
+            var = found[0][0]
+            loop = Loop(name, "while", header, m.start(), end, label)
             loop.index = "now.%s" % var
             measures = []
             for i, h in enumerate(found):
                 if not h:
                     continue
-                counter, op, over, length = h.groups()
+                counter, op, over, length = h
                 if op != "<" or over not in f.params:
                     continue
                 if length:
@@ -251,21 +292,28 @@ def loops(f):
             if measures:
                 loop.measure = " + ".join(measures)
             else:
-                interval(f, loop, *found[0].groups())
+                interval(f, loop, *found[0])
             yield named(loop)
 
 
 def interval(f, loop, counter, op, stop, length):
     """Try the distance between two local values, without guessing what initialized either."""
-    if length or (op == "!=" and stop != "0"):
+    if length:
         return
-    if stop.isdecimal():
-        other = stop
+    if stop[0].isdigit():
+        # The proof needs a natural, not a Rattle base prefix, underscore or type suffix.
+        digits = re.sub(r"[ui](?:8|16|32|64|128|size)$", "", stop).replace("_", "")
+        try:
+            other = str(int(digits, 0 if digits.startswith(("0x", "0o", "0b")) else 10))
+        except ValueError:
+            return
     elif stop in f.params:
         other = "now.args." + stop
-    elif re.search(r"\blet\s+(?:mut\s+)?%s\b" % re.escape(stop), mask(f.body)[:loop.at]):
+    elif _local_before(f, stop, loop.at):
         other = "now." + stop
     else:
+        return
+    if op == "!=" and other != "0":
         return
     low, high = "now." + counter, other
     if op != "<":
@@ -532,9 +580,9 @@ def record(crate, source, ghosts, chosen):
         text += ["", "abbrev pub %s {𝓁} : %s-given {𝓁, _}" % (name, name), "%s = record {" % name]
         for loop, clauses in parts:
             said = " × ".join("(%s)" % c for c in clauses) or "⊤"
-            text.append("  loop-%s = λ now. %s;" % (loop.name, said))
+            text.append("  %s = λ now. %s;" % (loop.field, said))
             if loop.measure:
-                text.append("  loop-%s-measure = λ now. %s;" % (loop.name, loop.measure))
+                text.append("  %s-measure = λ now. %s;" % (loop.field, loop.measure))
         text.append("}")
     return "\n".join(text) + "\n"
 
@@ -701,9 +749,9 @@ def search(package, prover, parallel, log):
         kept = starting({})
         for (name, i, clause), (_, goals, broken) in zip(jobs, results):
             loop = todo[name][i][0]
-            bad = broken or any(g[0] == name and g[1] in ("loop-%s-init" % loop.name, "loop-%s-preserved" % loop.name)
+            bad = broken or any(g[0] == name and g[1] in ("%s-init" % loop.field, "%s-preserved" % loop.field)
                                 for g in goals)
-            log("%s %s loop-%s: %s" % ("drop" if bad else "keep", name, loop.name, clause))
+            log("%s %s %s: %s" % ("drop" if bad else "keep", name, loop.field, clause))
             if not bad:
                 kept[name][i][1].append(clause)
         files = files_of(kept)

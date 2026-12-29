@@ -217,17 +217,10 @@ class ProofKitTests(unittest.TestCase):
     def test_a_kit_with_garbage_in_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = _fake_compiler(tmp, with_prove_kit=True)
-            with mock.patch.object(cargo_rattle, "IS_WINDOWS", False):
-                status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler)
-        self.assertEqual(status, "error")  # the file is `{}`
-
-    def test_windows_says_where_proofs_run_even_without_a_compiler(self):
-        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
-            status, _, detail, remedy = cargo_rattle._doctor_check_prove_kit(None)
-        self.assertEqual(status, "skip")
-        self.assertIn("Linux", detail)
-        self.assertIn("on a Linux computer", remedy)
-        self.assertIn("WSL 2 has not been tried", remedy)
+            for windows in (False, True):
+                with self.subTest(windows=windows), mock.patch.object(cargo_rattle, "IS_WINDOWS", windows):
+                    status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler)
+                    self.assertEqual(status, "error")  # the file is `{}`
 
 
 class MemoryTests(unittest.TestCase):
@@ -329,14 +322,14 @@ class StepEnvironmentTests(unittest.TestCase):
 class TrialTests(unittest.TestCase):
     """_doctor_trial with the steps answered by a script: (status, line, output, seconds)."""
 
-    def trial(self, answers, windows=False):
+    def trial(self, answers, windows=False, kit=False):
         steps = []
 
         def step(args, cwd, compiler):
             steps.append(args[0])
             return answers.get(args[0], (0, "", "", 1.0))
         with tempfile.TemporaryDirectory() as tmp:
-            compiler = _fake_compiler(tmp)
+            compiler = _fake_compiler(tmp, with_prove_kit=kit)
             with mock.patch.object(cargo_rattle, "_doctor_step", side_effect=step), \
                  mock.patch.object(cargo_rattle, "IS_WINDOWS", windows):
                 return cargo_rattle._doctor_trial(compiler), steps
@@ -380,12 +373,14 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(results[1][0], "error")
         self.assertIn("cargo rattle prove", results[1][3])
 
-    def test_on_windows_the_proof_is_left_out(self):
+    def test_on_windows_the_proof_is_left_out_only_where_there_is_no_kit(self):
         results, steps = self.trial({"run": self.RUN}, windows=True)
         self.assertEqual(steps, ["new", "build", "run"])
-        self.assertEqual(results[0][0], "ok")
-        self.assertEqual(results[1][0], "skip")
-        self.assertIn("Linux", results[1][2])  # the way there is said once, under `Proof kit`
+        self.assertEqual([r[0] for r in results], ["ok", "skip"])
+        self.assertIn("no proof kit", results[1][2])  # where to get one is said once, under `Proof kit`
+        results, steps = self.trial({"run": self.RUN}, windows=True, kit=True)
+        self.assertEqual(steps, ["new", "build", "run", "prove"])
+        self.assertEqual([r[0] for r in results], ["ok", "ok"])
 
     def test_no_temporary_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

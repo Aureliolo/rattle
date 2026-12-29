@@ -334,7 +334,7 @@ class Ending(JsonBase):
         status, out, err = self.json()
         self.assertEqual(status, 0, err)
         (end,) = lines_of(out)
-        self.assertEqual(end, {"reason": "prove-finished", "version": 1, "verdict": "proved", "exit_status": 0,
+        self.assertEqual(end, {"reason": "prove-finished", "version": 1, "verdict": "proved", "exit_status": 0, "target": "x86_64-linux",
                                "goals": 0, "errors": 0, "message": None, "without_contract": 1, "checked": []})
         self.assertIn("Proved `mid`", err)  # the status lines stay where they were
 

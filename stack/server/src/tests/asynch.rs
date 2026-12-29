@@ -821,6 +821,8 @@ fn a_loop_that_gives_up_leaves_the_others_serving_and_its_error_comes_when_none_
     let stopper = server.stopper();
     // One accept fails and none may: the loop that meets it gives up, the other one does not.
     stopper.0.fail_accepts.store(1, Ordering::SeqCst);
+    // The first loop has met it, and given up, before the second one starts.
+    stopper.0.slow_loops.store(true, Ordering::SeqCst);
     let patience = crate::Patience { wait: Duration::ZERO, failures: 0 };
     let served = std::thread::spawn(move || server.serve_async_with(router(Arc::new(AtomicUsize::new(0))), config(LONG), patience));
     let until = Instant::now() + LONG;

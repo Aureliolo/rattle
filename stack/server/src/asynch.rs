@@ -166,17 +166,23 @@ fn start_threads(ctx: &Arc<Ctx>, listeners: Vec<std::net::TcpListener>, loops: &
         // (A worker is not joined: it may be in a handler that never ends, and `serve` need not wait for it.)
         start(ctx, format!("{}-work{index}", ctx.config.name), move || ours.workers.run())?;
     }
+    // All are counted before the first starts: one that gives up at once must not find itself the last.
+    let count = listeners.len();
+    ctx.accepting.store(count, Ordering::SeqCst);
+    ctx.loops.store(count, Ordering::SeqCst);
     for (index, listener) in listeners.into_iter().enumerate() {
-        ctx.accepting.fetch_add(1, Ordering::SeqCst);
-        ctx.loops.fetch_add(1, Ordering::SeqCst);
         let ours = Arc::clone(ctx);
         match start(ctx, format!("{}-loop{index}", ctx.config.name), move || run_loop(ours, listener)) {
             Ok(thread) => loops.push(thread),
             Err(error) => {
-                ctx.accepting.fetch_sub(1, Ordering::SeqCst);
-                ctx.loops.fetch_sub(1, Ordering::SeqCst);
+                ctx.accepting.fetch_sub(count - index, Ordering::SeqCst);
+                ctx.loops.fetch_sub(count - index, Ordering::SeqCst);
                 return Err(error);
             }
+        }
+        #[cfg(test)]
+        if index + 1 < count && ctx.shared.slow_loops.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(200));
         }
     }
     Ok(())

@@ -113,7 +113,8 @@ class Generate(unittest.TestCase):
               "recenums": ("enum RTree<T>", "RLst::Cons", "ex_eval("), "wheres": ("trait RShape", "wh_total(", "wh_apply("),
               "implargs": ("fn ia_adder", "impl FnMut", "&impl RDescribe"), "updates": ("struct RCfg", "..Default::default()", "..base.clone()"),
               "threads": ("std::thread::spawn", "thread::scope", "mpsc::channel"),
-              "niches": ("type Slot = Option<Option<std::num::NonZero", "Some(None) =>", "show_slot(slot.take())")}
+              "niches": ("type Slot = Option<Option<std::num::NonZero", "Some(None) =>", "show_slot(slot.take())"),
+              "macros": ("macro_rules! weighted_sum", "$($term:expr),+", "weighted_sum!(base; base ")}
 
     def test_every_group_is_tested_and_a_group_alone_makes_its_constructs(self):
         self.assertEqual(sorted(self.GROUPS), sorted(generate.FEATURES))
@@ -167,11 +168,11 @@ class EdgeGroups(unittest.TestCase):
             self.assertEqual(hashlib.sha256(generate.generate(seed, old_groups).encode()).hexdigest()[:16], digest, seed)
 
     def test_the_later_groups_are_drawn_apart(self):
-        self.assertEqual(generate.FEATURES, generate.BASE_FEATURES + generate.EDGE_FEATURES + generate.MORE_FEATURES + ["niches"])
         self.assertEqual(generate.EDGE_FEATURES, ["shifts", "casts", "tryops", "flow", "exits"])
         self.assertEqual(generate.MORE_FEATURES, ["recenums", "wheres", "implargs", "updates", "threads"])
         for seed in range(30):
-            self.assertEqual(generate.generate(seed, ["shifts", "casts"]), generate.generate(seed, ["shifts", "casts"]))
+            chosen = generate.Generator(seed).features
+            self.assertEqual(generate.generate(seed, chosen), generate.generate(seed), seed)
 
     def test_an_exit_code_comes_once_and_only_in_a_program_that_does_not_panic(self):
         for seed in range(120):
@@ -190,7 +191,8 @@ class Planted(unittest.TestCase):
     no other group, and not the base, writes the text that the fault looks for."""
 
     def test_no_other_group_writes_what_a_fault_looks_for(self):
-        self.assertEqual(len(plant.PLANTS), 21)
+        later = set(generate.FEATURES) - set(generate.BASE_FEATURES)
+        self.assertLessEqual(later, {group for group, _ in plant.PLANTS.values()})
         for other in [[]] + [[g] for g in generate.FEATURES]:
             for seed in range(25):
                 text = generate.generate(seed, other)

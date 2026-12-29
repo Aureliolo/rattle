@@ -305,6 +305,9 @@ struct Shared {
     fail_accepts: std::sync::atomic::AtomicU32,
     #[cfg(test)]
     fail_code: std::sync::atomic::AtomicI32,
+    /// Test seam: the event loops of the async mode start this long after one another.
+    #[cfg(test)]
+    slow_loops: AtomicBool,
     /// Test seam: no thread can be started for a switched connection of the async mode.
     #[cfg(test)]
     fail_switches: AtomicBool,
@@ -475,6 +478,8 @@ impl<T: Transport> Server<T> {
             fail_accepts: std::sync::atomic::AtomicU32::new(0),
             #[cfg(test)]
             fail_code: std::sync::atomic::AtomicI32::new(0),
+            #[cfg(test)]
+            slow_loops: AtomicBool::new(false),
             #[cfg(test)]
             fail_switches: AtomicBool::new(false),
         };

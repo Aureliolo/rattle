@@ -170,7 +170,10 @@ files:
   - {"path": "antt/tools/nesting-floor/floor.py", "change": "edited", "why": "Self-test signal stand-ins disable core dumps (`RLIMIT_CORE` and Linux `PR_SET_DUMPABLE`) so piped crash handlers such as Apport do not delay `SIGABRT`/`SIGSEGV` past the 1-second timeout; the case of a signal without a name is left out, saying so, where there is no signal 40 (macOS)"}
   - {"path": "antt/tools/paste-back/paste_back.py", "change": "edited", "why": "Same as above; bounds and checks on what it reads: regular files, sizes, edit ranges, mounts behind links, copies of linked folders"}
   - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "Its self-test passes on macOS; Scratch folders are emptied and written only where they were checked; no write goes through a link; Texts are read from regular files only, up to a limit"}
+  - {"path": "antt/tools/par-tests/par_tests.py", "change": "edited", "why": "A repeated name in the list of ignored tests cannot stand in for a missing test (#23)"}
   - {"path": "antt/tools/par-tests/par_tests.py", "change": "edited", "why": "Reject empty paths for `--ignored` and `--without` before running tests (#146)"}
+  - {"path": "antt/tools/par-tests/par_tests.py", "change": "edited", "why": "`run --passed FOLDER`, off unless given and used by no gate, starts the programs that failed first, and none that passed before while all that it hangs on is the same (#456)"}
+  - {"path": "antt/docs/layout.md", "change": "edited", "why": "Describe `par_tests.py run --passed` (#456)"}
   - {"path": "x86-model/x86-examples/nginx/run.sh", "change": "edited", "why": "Stop the server only if the pid that the guest wrote is a process of this run (#97)"}
   - {"path": "x86-model/x86-examples/doom/run.sh", "change": "edited", "why": "Keep the guest's frame names whole and out of `mv`'s options, and replace its links rather than follow them (#97)"}
   - {"path": "x86-model/x86-run/host.c", "change": "edited", "why": "A forked runner drops the timers it copied, and `signal` is atomic, since `watch` reads it while the runner sets it (#136)"}
@@ -734,6 +737,8 @@ files:
   - {"path": "rattle/tests/programs/linux/unclaimed/src/main.rt", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it makes raw Linux system calls with every kind of parameter."}
   - {"path": "rattle/tests/programs/variants.sh", "change": "edited", "why": "A `contract_mutations` check: six planted bugs in the lending, shapes and impl_trait programs that the prover must refuse"}
   - {"path": "rattle/tests/programs/variants.sh", "change": "edited", "why": "The arena client that the `tied` variants move to another thread boxes `second` since #786"}
+  - {"path": "rattle/tests/programs/variants.sh", "change": "edited", "why": "Run the Vec and library caller faults by default, not just the example named vec (#17)"}
+  - {"path": "rattle/tests/programs/library_variants.sh", "change": "edited", "why": "Share the library build across the four small clients and expect allocator-generic Vec indexing names (#17)"}
   - {"path": "rattle/library/core/proofs/Invariants/Panicking.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Numbers/Operators/Indices.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/examples/chunks/README.md", "change": "edited", "why": "Document the chunk specs, proofs, test limits and unproved termination of `between`"}
@@ -2032,6 +2037,11 @@ files:
   - {"path": "rattle/library/core/tests/closures/src/main.rt", "change": "edited", "why": "Check generator order, empty slices and returned loans in fill_with callers (#17)"}
   - {"path": "rattle/library/third_party/rust/alloc/src/vec/growing.rt", "change": "edited", "why": "into_flattened panics with Rust's words"}
   - {"path": "rattle/library/third_party/rust/core/src/slice/sort/unstable.rt", "change": "edited", "why": "select_nth_unstable panics with Rust's words"}
+  - {"path": "rattle/library/alloc/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants of `Vec::into_flattened` (#17)"}
+  - {"path": "rattle/library/alloc/proofs/Invariants/Vec.antt", "change": "edited", "why": "Track the rows and elements left to flatten (#17)"}
+  - {"path": "rattle/library/alloc/proofs/Vec/Within.antt", "change": "edited", "why": "Prove the order and length after moving one array (#17)"}
+  - {"path": "rattle/library/std/tests/collections/flattened/src/main.rt", "change": "edited", "why": "Check what a caller can prove after flattening arrays (#17)"}
+  - {"path": "rattle/library/third_party/rust/alloc/src/vec/growing.rt", "change": "edited", "why": "`into_flattened` panics with Rust's words and specifies the elements in order and the length (#17)"}
   - {"path": "antt/crates/antt-elab/src/session/kernel.rs", "change": "edited", "why": "A host's extension under one of AnTT's names is not bound (record row N3)"}
   - {"path": "antt/crates/antt-elab/src/tests/carried/by_need.rs", "change": "edited", "why": "Its stand-in for nat says that it comes with AnTT (record row N3)"}
   - {"path": "antt/docs/native-extensions.md", "change": "edited", "why": "Record row N3 is shut"}
@@ -2114,3 +2124,7 @@ files:
   - {"path": "rattle/compiler/elaborate/specs/Internal/Parts.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
   - {"path": "rattle/compiler/elaborate/specs/Internal/Tasks.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
   - {"path": "rattle/compiler/elaborate/tests/cases/lib.rt", "change": "edited", "why": "A closure with an `if let` captures only what its pattern binds"}
+  - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "Include body-local closure and async-block impls in `closure_types` (#1040)"}
+  - {"path": "rattle/compiler/proving/prover/src/layouts/closures.rt", "change": "edited", "why": "Record typing headers for body-local closure impls alongside closure types (#1040)"}
+  - {"path": "rattle/compiler/proving/prover/src/layouts.rt", "change": "edited", "why": "Emit `impl_header` when importing a body-local closure impl from a dependency (#1040)"}
+  - {"path": "rattle/tests/prover/futures.sh", "change": "edited", "why": "Test proving a crate over an `async fn` with `Fn`/`FnMut`/`FnOnce` bounds in a dependency (#1040)"}
