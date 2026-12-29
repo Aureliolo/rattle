@@ -1790,6 +1790,20 @@ mod places {
     }
 
     #[test]
+    fn a_waiting_thread_ends_after_a_connection_that_left_it_unfit() {
+        let full = pool(ACCEPTORS);
+        let other = Arc::clone(&full);
+        let waiter = std::thread::spawn(move || other.come_back(&RUNNING));
+        until("no thread waits", || full.places().waiting == 1);
+        let since = Instant::now();
+        // As a handler that panicked leaves it.
+        full.serve(Box::new(|| crate::TAINTED.set(true)), &RUNNING, &|_| panic!("a thread was started")).unwrap();
+        assert_eq!(waiter.join().unwrap(), Next::Leave);
+        assert!(since.elapsed() < THREAD_IDLE / 2, "it waited again: {:?}", since.elapsed());
+        assert_eq!(counts(&full), (ACCEPTORS, 0));
+    }
+
+    #[test]
     fn a_thread_that_nobody_needs_ends_after_the_idle_time() {
         let full = pool(ACCEPTORS);
         let (tell, told) = std::sync::mpsc::channel();

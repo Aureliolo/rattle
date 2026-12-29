@@ -8428,6 +8428,9 @@ CONTROLS = [
      "        if TAINTED.replace(false) {\n            return Next::Leave;\n        }\n", "",
      ("a_thread_whose_handler_panicked_is_not_used_again", "a_thread_that_a_101_gave_to_the_program_is_not_used_again")),
     ("server", "server/src/lib.rs",
+     "                if TAINTED.replace(false) {\n                    return Next::Leave;\n                }\n", "",
+     "places::a_waiting_thread_ends_after_a_connection_that_left_it_unfit"),
+    ("server", "server/src/lib.rs",
      "let mut until = Instant::now() + THREAD_IDLE;", "let mut until = Instant::now() + THREAD_IDLE * 3600;",
      ("places::a_thread_that_nobody_needs_ends_after_the_idle_time", "?connections_one_after_another_share_threads_and_the_threads_end_when_idle")),
     ("server", "server/src/lib.rs",
@@ -9072,7 +9075,7 @@ CONTROLS = [
      'places::after_a_stop_no_thread_takes_a_place'),
     # --- the thread that a connection is handed to is not counted as waiting any more
     ('server', 'server/src/lib.rs', '                places.waiting -= 1;\n                places.jobs.push_back(job);\n', '                places.jobs.push_back(job);\n',
-     ('places::a_thread_that_waits_is_given_the_connection_and_none_is_started', 'connections_one_after_another_share_threads_and_the_threads_end_when_idle')),
+     ('places::a_thread_that_waits_is_given_the_connection_and_none_is_started', '?connections_one_after_another_share_threads_and_the_threads_end_when_idle')),
     ('server', 'server/src/lib.rs',
      '                if let Handle::Task(gate) = &conn.handle {\n                    gate.nudge();\n                }\n', '                let _ = conn;\n',
      # With one idle or draining connection the stop can come before its task waits again; it then sees the stop unwoken.
