@@ -1948,14 +1948,17 @@ fn connections_one_after_another_share_threads_and_the_threads_end_when_idle() {
 #[test]
 fn a_connection_is_closed_when_it_has_ended_not_when_its_thread_has_a_new_place() {
     let (address, _, _) = thread_server();
-    // Both places in `accept` are taken by the time that most of these end, so their threads wait for one.
+    // Two threads get into `accept`: the one that accepts the first of these then serves it itself.
+    which_thread(address, "/id");
+    std::thread::sleep(Duration::from_millis(300));
     let mut open: Vec<TcpStream> = (0..6).map(|_| TcpStream::connect(address).unwrap()).collect();
     for stream in &mut open {
         stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         stream.write_all(b"GET /id HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
         read_answer(stream);
     }
-    for stream in &mut open {
+    // (The first one last: both places in `accept` are taken again by then, so its thread waits for one.)
+    for stream in open.iter_mut().rev() {
         // The client is done, and the server has nothing more to say: it closes at once.
         stream.shutdown(std::net::Shutdown::Write).unwrap();
         let since = Instant::now();
