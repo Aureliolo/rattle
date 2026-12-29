@@ -2129,3 +2129,8 @@ files:
   - {"path": "rattle/compiler/proving/prover/src/layouts/closures.rt", "change": "edited", "why": "Record typing headers for body-local closure impls alongside closure types (#1040)"}
   - {"path": "rattle/compiler/proving/prover/src/layouts.rt", "change": "edited", "why": "Emit `impl_header` when importing a body-local closure impl from a dependency (#1040)"}
   - {"path": "rattle/tests/prover/futures.sh", "change": "edited", "why": "Test proving a crate over an `async fn` with `Fn`/`FnMut`/`FnOnce` bounds in a dependency (#1040)"}
+  - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "In the Rust dialect, `format_args!` is written with constructors where it can be, so that a `let` keeps its temporaries"}
+  - {"path": "rattle/third_party/rust/compiler/syntax/expand/src/built_in/template.rt", "change": "edited", "why": "What a hole written with constructors needs: its wrapper type, and whether it has options"}
+  - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "Adds `ByDisplay`, and gives the other wrappers their bounds, so that `format_args!` can build them without a call"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say that the Rust dialect keeps the temporaries of `format_args!`"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say which temporaries of `format_args!` a `let` still drops early"}
