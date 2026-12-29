@@ -21,6 +21,7 @@ pub mod Main42Run
 pub mod Main42Theorem
 pub mod Main42Mac
 pub mod Main42Programs
+pub mod Main42Short
 pub mod Block
 pub mod Seq
 pub mod SumCode
