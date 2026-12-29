@@ -345,7 +345,7 @@ def required_jobs(plan, event, draft=False):
     a, s = plan["antt"], plan["stack"]
     if a["run"]:
         jobs += ["stage1-rust"]
-    # The merge queue's landing gate runs every test of antt, so the queue skips the pull request's shards.
+    # The merge queue's landing gate runs the tests of antt but the longest, which the night runs, so the queue skips the pull request's shards.
     if a["fast"] and event != "merge_group":
         jobs += ["antt-fast"]
     if a["slow"] and event != "merge_group":

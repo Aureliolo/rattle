@@ -1722,7 +1722,7 @@ mod places {
         (places.accepting, places.waiting)
     }
 
-    fn until(what: &str, done: impl Fn() -> bool) {
+    pub(super) fn until(what: &str, done: impl Fn() -> bool) {
         let since = Instant::now();
         while !done() {
             assert!(since.elapsed() < Duration::from_secs(5), "{what}");
@@ -1848,7 +1848,7 @@ mod places {
 }
 
 /// A server whose handlers say which thread ran them: `/id`, `/panic` (which names its thread first) and `/switch`.
-fn thread_server() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
+fn thread_server() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>, crate::Stopper) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1863,8 +1863,10 @@ fn thread_server() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
             let on_switch = Arc::clone(&on_switch);
             Response::new(101).header("Upgrade", "x").unwrap().switching(move |_, _| on_switch.lock().unwrap().push(format!("{:?}", std::thread::current().id())))
         }) as Handler);
-    std::thread::spawn(move || serve(listener, router));
-    (address, seen)
+    let server = crate::Server::new(listener).unwrap();
+    let stopper = server.stopper();
+    std::thread::spawn(move || server.serve(router));
+    (address, seen, stopper)
 }
 
 fn which_thread(address: SocketAddr, path: &str) -> String {
@@ -1895,9 +1897,14 @@ fn which_thread(address: SocketAddr, path: &str) -> String {
 
 #[test]
 fn connections_one_after_another_share_threads_and_the_threads_end_when_idle() {
-    let (address, _) = thread_server();
-    let used: std::collections::HashSet<String> = (0..300).map(|_| which_thread(address, "/id")).collect();
-    // One at a time, so a thread is always there to take the next (a few more if the machine is slow).
+    let (address, _, stopper) = thread_server();
+    let mut used = std::collections::HashSet::new();
+    for _ in 0..300 {
+        used.insert(which_thread(address, "/id"));
+        // After the client reads the answer, the server may still be draining
+        // the connection. Wait for both places in accept before opening the next.
+        places::until("one thread in accept", || stopper.0.pool.places().accepting == ACCEPTORS);
+    }
     assert!(used.len() <= 10, "300 connections one after another were served by {} threads", used.len());
     // Twenty at once take twenty threads. After a second without need of them, all but those in `accept` have ended.
     let mut open: Vec<TcpStream> = (0..20).map(|_| TcpStream::connect(address).unwrap()).collect();
@@ -1917,7 +1924,7 @@ fn connections_one_after_another_share_threads_and_the_threads_end_when_idle() {
 
 #[test]
 fn a_connection_is_closed_when_it_has_ended_not_when_its_thread_has_a_new_place() {
-    let (address, _) = thread_server();
+    let (address, _, _) = thread_server();
     // Both places in `accept` are taken by the time that most of these end, so their threads wait for one.
     let mut open: Vec<TcpStream> = (0..6).map(|_| TcpStream::connect(address).unwrap()).collect();
     for stream in &mut open {
@@ -1937,7 +1944,7 @@ fn a_connection_is_closed_when_it_has_ended_not_when_its_thread_has_a_new_place(
 #[cfg(panic = "unwind")]
 #[test]
 fn a_thread_whose_handler_panicked_is_not_used_again() {
-    let (address, seen) = thread_server();
+    let (address, seen, _) = thread_server();
     which_thread(address, "/panic");
     let panicked = seen.lock().unwrap()[0].clone();
     for _ in 0..20 {
@@ -1947,7 +1954,7 @@ fn a_thread_whose_handler_panicked_is_not_used_again() {
 
 #[test]
 fn a_thread_that_a_101_gave_to_the_program_is_not_used_again() {
-    let (address, seen) = thread_server();
+    let (address, seen, _) = thread_server();
     let mut stream = TcpStream::connect(address).unwrap();
     stream.write_all(b"GET /switch HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n").unwrap();
     let since = Instant::now();

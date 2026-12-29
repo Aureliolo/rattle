@@ -160,6 +160,14 @@ class Values(unittest.TestCase):
         self.assertEqual(types.facts("a", "i32", -3), [("a", "(pos 0 -ℤ pos 3)")])
         self.assertEqual(types.facts("x.now", "[u32]", [1, 2]), [("x.now", "(1 ∷ 2 ∷ [])")])
 
+    def test_result_inputs_pin_the_variant_and_its_payload(self):
+        facts = self.types.facts
+        self.assertEqual(facts("x.old", "Result<u8, i16>", ("Err", 1)), [("x.old", "(Err (pos 1))")])
+        self.assertEqual(facts("x", "Option<Result<u8, bool>>", ("Some", ("Ok", 2))), [("x", "(Some (Ok (2)))")])
+        self.assertEqual(facts("x", "Result<u8, ()>", ("Err", ())), [("x", "(Err (tt))")])
+        with self.assertRaises(cargo_rattle._StNoValues):
+            facts("x", "Result<Pair, u8>", ("Ok", self.types.values("Pair")[0]))
+
     def test_a_clause_that_is_false_drops_a_candidate_and_an_unknown_one_does_not(self):
         f = read_one("pub fn f(a: u32) -> u32\n    requires { a < 3 }\n    ensures { specs.odd result } { a }", "f")
         self.assertTrue(cargo_rattle._st_hopeless(f, "requires", {"a": 5}))
@@ -485,6 +493,59 @@ def real_compiler():
 
 @unittest.skipUnless(real_compiler(), "no compiler package with a proof kit in $RATTLE_COMPILER")
 class RealCompiler(unittest.TestCase):
+    def test_loose_only_on_a_particular_result_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            (package / "src").mkdir()
+            shutil.copy(CASES / "Rattle.json", package)
+            shutil.copytree(CASES / "proofs", package / "proofs")
+            (package / "src/lib.rt").write_text('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn missing_error(status: Result<u8, i16>) -> u8
+    requires { status ≡ Err (pos 1) }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
+pub fn missing_ok(status: &Result<u8, u8>) -> u8
+    requires { status.now ≡ Ok 2 }
+    ensures { result ≤ 1 }
+{ 1 }
+
+#[total]
+pub fn ack(status: Result<(), u8>) -> u8
+    requires { status ≡ Ok tt }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
+pub fn fixed(status: Result<u8, u8>) -> u8
+    requires { status ≡ Ok 1 }
+    ensures { result ≡ 1 }
+{ 1 }
+
+#[total]
+pub fn impossible(status: Result<u8, u8>) -> u8
+    requires { status ≡ Err 1 }
+    requires { status ≡ Ok 1 }
+    ensures { result ≤ 1 }
+{ 0 }
+''', encoding="utf-8")
+            run = subprocess.run([sys.executable, str(TOOL), "strength", "--message-format", "json", "--deny-loose",
+                                  "--compiler", real_compiler()], cwd=package, capture_output=True, text=True,
+                                 encoding="utf-8", timeout=1800, check=False)
+            self.assertEqual(run.returncode, 101, run.stderr)
+            found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
+            self.assertEqual({f: e["verdict"] for f, e in found.items()},
+                             {"missing_error": "loose", "missing_ok": "loose", "ack": "loose",
+                              "fixed": "fixed", "impossible": "open"}, found)
+            for name, status in (("missing_error", "Err(1)"), ("missing_ok", "Ok(2)"), ("ack", "Ok(())")):
+                w = found[name]["witness"]
+                self.assertEqual(w["inputs"], "status = " + status)
+                self.assertEqual({w["first"], w["second"]}, {"result = 0", "result = 1"})
+            self.assertIsNone(found["impossible"]["witness"])
+
     def test_a_mutable_slice_can_change_contents_but_not_length(self):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
@@ -540,6 +601,75 @@ pub fn array(items: &mut [u8; 2])
                 else:
                     for key in ("first", "second"):
                         self.assertRegex(w[key], r"^items becomes \[\d+, \d+\]$")
+
+    def test_examples_need_proofs_in_both_directions_at_the_same_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            (package / "src").mkdir()
+            shutil.copy(CASES / "Rattle.json", package)
+            shutil.copytree(CASES / "proofs", package / "proofs")
+            (package / "src/lib.rt").write_text('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn window(x: u8) -> u8
+    requires { x ≡ 5 }
+    ensures { x ≤ result }
+    ensures { result ≤ 7 }
+{ x }
+
+#[total]
+pub fn either() -> u8
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
+pub fn any(x: u8) -> u8
+    ensures { result ≤ 255 }
+{ x }
+
+#[total]
+pub fn exact(x: u8) -> u8
+    requires { x ≡ 2 }
+    ensures { result ≡ x }
+{ x }
+
+#[total]
+pub fn empty_at_zero(x: u8) -> u8
+    ensures { x ≡ 1 }
+    ensures { result ≡ 2 }
+{ 2 }
+
+#[total]
+pub fn answer() -> u8
+    ensures { result ≡ 42 }
+{ 42 }
+
+#[total]
+pub fn impossible(x: u8) -> u8
+    requires { x ≡ 0 }
+    requires { x ≡ 1 }
+    ensures { result ≡ x }
+{ x }
+''', encoding="utf-8")
+            run = subprocess.run([sys.executable, str(TOOL), "strength", "--examples", "--message-format", "json",
+                                  "--deny-loose", "--compiler", real_compiler()], cwd=package, capture_output=True,
+                                 text=True, encoding="utf-8", timeout=1800, check=False)
+            self.assertEqual(run.returncode, 101, run.stderr)
+            found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
+            window = found["window"]["examples"]
+            self.assertEqual(window["inputs"], "x = 5")
+            self.assertCountEqual(window["allowed"], [5, 6, 7])
+            self.assertNotIn(window["excluded"], [None, 5, 6, 7])
+            self.assertCountEqual(found["either"]["examples"]["allowed"], [0, 1])
+            self.assertIsNone(found["any"]["examples"]["excluded"])
+            self.assertEqual(found["exact"]["verdict"], "fixed")
+            exact = found["exact"]["examples"]
+            self.assertEqual((exact["inputs"], exact["allowed"]), ("x = 2", [2]))
+            self.assertNotIn(exact["excluded"], [None, 2])
+            self.assertEqual(found["empty_at_zero"]["examples"], {"inputs": "x = 0", "allowed": [], "excluded": None})
+            self.assertEqual(found["answer"]["examples"]["allowed"], [42])
+            self.assertEqual(found["impossible"]["verdict"], "open")
+            self.assertIsNone(found["impossible"]["examples"])
 
     def test_more_lax_contracts_than_the_compiler_prints_errors(self):
         with tempfile.TemporaryDirectory() as tmp:

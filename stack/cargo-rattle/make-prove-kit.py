@@ -106,6 +106,26 @@ def check_compiler(root, compiler):
             % (compiler, ran))
 
 
+def check_cache_off(root):
+    """A kit for a release holds only results that were made now. A disk or remote cache can hand it a kept one, and nothing
+    here tells the two apart. This only catches a cache that is still switched on in the two rc files it reads at packing
+    time (rattle/user.bazelrc and common.bazelrc); a cache in ~/.bazelrc, in rattle/.bazelrc or on the command line is out of
+    its sight, and a kit turned off after the build is accepted with kept results in it. The clean build without a cache is
+    the real condition: make the kit after `bazel clean` with no disk or remote cache (turn tools/cache.py off if you turned it on)."""
+    for name in ("user.bazelrc", "common.bazelrc"):
+        path = os.path.join(root, name)
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("#"):
+                    continue
+                if "--disk_cache" in line or "--remote_cache" in line:
+                    die("%s sets a cache: %s\nMake the kit of a release after `bazel clean` with no disk or remote cache "
+                        "(turn tools/cache.py off if you turned it on)." % (name, line))
+
+
 def check_fresh(root, steps, allow_newer):
     """No result is older than a text that its step read: a source edited since Bazel built is not in them."""
     for step in steps:
@@ -251,6 +271,7 @@ def main():
     root, out = os.path.abspath(args.execroot), os.path.abspath(args.out)
     if os.path.exists(out):
         die("%s is there already" % out)
+    check_cache_off(root)
     query = Query(args.aquery)
     steps = order([step_of(query, a) for a in query.actions])
     print("%d steps" % len(steps))

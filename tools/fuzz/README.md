@@ -104,6 +104,8 @@ same list a seed gives the same program again. `generate.py` has the list, `FEAT
 | `updates` | struct update syntax: `..Default::default()`, `..base.clone()`, `..base` that moves fields and leaves the others usable, nested updates, updates in a loop |
 | `threads` | `thread::spawn` and `join` in a fixed order, `thread::scope` over chunks, `Arc<Mutex>` and `AtomicU64` with threads that are joined before the value is read, `mpsc::channel` with a producer that is joined first, `thread::Builder` with a name |
 | `niches` | Pass nested `Option<NonZero…>`s through calls, `replace` and `take`. Print the difference between `None`, `Some(None)` and a present integer, without assuming a layout. |
+| `macros` | `macro_rules!` with an `ident` and a repetition of `expr` arguments. The caller and the macro bind the same name. A weighted sum shows which binding each argument sees and whether each expression stays one operand. |
+| `cleanup` | Move two fields out of a tuple and build another tuple with two `?` expressions. Run both early exits and the successful path. Each destructor prints the id of its value, including the fields left behind. |
 
 The groups after `captures` draw separately: with these groups left out (`generate(seed, BASE_FEATURES)`) a seed
 makes the program that it made before they were added (`test_fuzz.py`, `BEFORE_THE_EDGE_GROUPS`). A program may end with any status from 0 to 127 (`process::exit`);
@@ -111,7 +113,7 @@ makes the program that it made before they were added (`test_fuzz.py`, `BEFORE_T
 
 ## Planted faults, a smaller program, a night
 
-To measure the twenty planted faults over the same seed budget as a night, use `first_seed` and `seeds` from its `result.json`.
+To measure the planted faults over the same seed budget as a night, use `first_seed` and `seeds` from its `result.json`.
 For example, for a budget of 4096 programs starting at zero, run
 
     python3 tools/fuzz/plant.py --start 0 --seeds 4096
@@ -123,7 +125,10 @@ counts. A failed build, timeout or abnormal termination stops the measurement. T
 faults. It says nothing about how many faults a Rattle release has.
 
 - `plant.py` covers shifts, casts, `?`, ranges, exit codes, panic messages, recursion, generics, returned closures, struct updates,
-  threads and the outer tag of a nested `Option`. The other nine faults narrow an `f64` initializer, capture a value late, omit a destructor, swap the operands of
+  threads and the outer tag of a nested `Option`. Two macro faults capture the caller's name or turn
+  `b * (a + n)` into `b * a + n`. Two cleanup faults lose a temporary on early return or swap the
+  destruction order of two operands. The other nine faults narrow an `f64` initializer, capture a value late,
+  omit a destructor, swap the operands of
   a tuple match, reverse evaluation order, ignore a slice offset, cut a string at a zero byte, truncate a constant and lose a
   store through a reborrow. `test_fuzz.py` also runs each fault with only its group enabled and checks the base and every
   other group separately for accidental matches.

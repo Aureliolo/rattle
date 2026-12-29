@@ -70,7 +70,7 @@ For more practice, [Proofs All the Way Down](https://proofsallthewaydown.com/) b
 
 <br>
 
-In PowerShell, with Python 3.11 or newer. Programs build and run on Windows, but nothing is proved there yet.
+In PowerShell, with Python 3.11 or newer. Programs build and run on Windows, and no proof covers them yet. With a package that has a proof kit, `cargo-rattle prove` [proves the program for Linux](rattle/docs/windows.md#cargo-rattle-prove-on-windows).
 
 ```powershell
 irm https://rattlefoundation.org/install.ps1 | iex

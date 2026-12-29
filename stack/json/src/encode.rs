@@ -12,7 +12,7 @@ use std::fmt::Write;
 const EXACT: f64 = 9_007_199_254_740_992.0;
 
 pub fn encode(value: &Value) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(128);
     write(value, &mut out);
     out
 }

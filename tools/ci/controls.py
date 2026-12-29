@@ -252,6 +252,36 @@ CONTROLS = [
      "test_bazel_select.FullRun", "test_a_target_left_out_of_a_full_run_makes_the_first_proof_shard_red_after_it_has_run"),
     (CI + "bazel_select.py", '"all": bool(everything),', '"all": False,',
      "test_bazel_select.FullRun", "test_select_all_says_that_it_is_a_full_run_and_the_summary_says_that_nothing_takes_the_rest"),
+    # The night leaves out one part of AnTT's long tests.
+    (".github/workflows/nightly.yml", "          - part: names-2\n            limit: 80\n", "",
+     "test_antt_long", "test_the_night_runs_every_part"),
+    # A red part of AnTT's long tests leaves the night green.
+    (".github/workflows/nightly.yml", "select, tests, antt-long, proofs,", "select, tests, proofs,",
+     "test_antt_long", "test_a_red_part_makes_the_night_red"),
+    # The long tests start beside the proofs, and the night takes more jobs than its plan.
+    (".github/workflows/nightly.yml", "    needs: [changed, proofs]\n", "    needs: changed\n",
+     "test_antt_long", "test_it_starts_after_the_proofs_also_when_they_failed"),
+    # A test name that matches nothing counts as passed: the harness says "ok. 0 passed".
+    (CI + "antt_long.py", "    if ran == 0 or name and ran != 1:\n", "    if name and ran > 1:\n",
+     "test_antt_long", ("test_a_name_that_ran_nothing_is_a_failure", "test_one_failure_fails_the_part_and_the_rest_still_runs")),
+    # The last name of the list is in no part.
+    (CI + "antt_long.py", 'PARTS.index("names-1")::2]', 'PARTS.index("names-1"):-1:2]',
+     "test_antt_long", "test_the_parts_together_run_each_test_of_the_real_lists_once"),
+    # A word of LANDING_SKIP that is not package:target is passed over.
+    (CI + "antt_long.py", "    if odd or len(set(words)) != len(words):\n", "    if False:\n",
+     "test_antt_long", "test_no_word_of_the_programs_is_dropped_unseen"),
+    # The variables of the build differ from those of cache.yml, so the cache of main is never read.
+    (".github/workflows/nightly.yml", "      CARGO_TERM_COLOR: always\n", "",
+     "test_antt_long", "test_it_reads_the_build_cache_that_main_writes"),
+    # A list that was not found counts as an empty one.
+    (CI + "antt_long.py", "    if ALONE not in programs or len(programs) < 2 or len(names) < 2:\n", "    if False:\n",
+     "test_antt_long", "test_a_list_that_cannot_be_read_stops_the_run"),
+    # The exit status of a program without the test harness is not looked at.
+    (CI + "antt_long.py", "    if status != 0:\n        return f\"ended", "    if status != 0 and harness:\n        return f\"ended",
+     "test_antt_long", "test_a_program_without_the_harness_goes_by_its_status"),
+    # A failed test is told, and the part ends green.
+    (CI + "antt_long.py", "            bad += 1\n", "",
+     "test_antt_long", "test_one_failure_fails_the_part_and_the_rest_still_runs"),
     # The report of the night does not wait for the planted bugs.
     (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean]", "proofs, lean]",
      "test_stack_scope", "test_a_red_part_makes_the_night_red"),
@@ -459,6 +489,14 @@ CONTROLS = [
     # A cache entry is restored from another path than the one it was saved from.
     (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
      "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),
+    # --- tools/cache.py: the folder is private, the rc names it expanded, and off tells the truth
+    ("tools/cache.py", "folder.chmod(0o700)", "", "test_cache", "test_the_folder_is_private"),
+    ("tools/cache.py", 'f"build --disk_cache={folder}"', 'f"build --disk_cache={FOLDER}"', "test_cache",
+     "test_the_rc_names_the_folder_expanded"),
+    ("tools/cache.py", 'if own := OWN.search(text):\n                    print(f"{tree}: a line still sets a cache: {own.group().strip()!r}; the cache is on until that line is out", file=sys.stderr)\n                    status = 1',
+     "pass", "test_cache", "test_off_says_so_when_a_line_still_sets_a_cache"),
+    ("tools/cache.py", "{'on' if OWN.search(read(rc)) else 'off'}", "{'on' if BLOCK.search(read(rc)) else 'off'}",
+     "test_cache", "test_off_says_so_when_a_line_still_sets_a_cache"),
     # bazel test is used for a workspace that holds no test.
     (CI + "bazel_select.py", "    if own is not None:\n        return float(own)\n", "",
      "test_bazel_select", ("test_the_time_of_a_target_itself_wins_over_its_package", "test_the_slowest_tests_never_meet_in_one_shard",
@@ -993,6 +1031,50 @@ CONTROLS = [
      "test_compare_prove_kits", "test_a_kit_of_more_than_one_run_is_no_answer"),
     ("stack/cargo-rattle/compare-prove-kits.py", "        return None if same else ", "        return None if True else ",
      "test_compare_prove_kits", "test_a_folder_that_is_no_whole_kit_is_no_answer"),
+    # --- `prove` on Windows is about the program for Linux: a yes that does not say so is taken for the .exe
+    ("stack/cargo-rattle/cargo-rattle", '            print("note: %s" % NOT_THE_EXE, file=sys.stderr)\n', '            pass\n',
+     "test_prove", "test_the_text_says_which_program_it_is_about"),
+    ("stack/cargo-rattle/cargo-rattle", '        line["target"] = PROOF_TARGET', '        pass',
+     "test_prove_json", ("test_a_proof_ends_with_one_line_that_says_proved", "test_the_example_of_the_page_is_what_prove_prints_for_its_text")),
+    ("stack/cargo-rattle/cargo-rattle", ' if IS_WINDOWS and proved else ""', ' if False else ""',
+     "test_status", "test_on_windows_the_end_of_a_build_says_which_program_was_proved"),
+    ("stack/cargo-rattle/cargo-rattle", "            count += _for_the_target()\n", "",
+     "test_check_watch", "test_each_line_on_a_proof_names_its_target_on_windows"),
+    ("stack/cargo-rattle/cargo-rattle", "% (_for_the_target(), seconds), None)]", "% (\"\", seconds), None)]",
+     "test_doctor", "test_a_proof_names_its_target_on_windows"),
+    # --- `--run-values` on Windows runs the program for Windows, and said of its answer that it is the one of the program that is proved
+    ("stack/cargo-rattle/cargo-rattle", '            other = ran["target"] != PROOF_TARGET', '            other = False',
+     "test_broken_by", "test_on_windows_a_run_is_said_to_be_of_another_program_than_the_proof"),
+    # --- a disk that ignores case opens Geo.rt for `mod geo;`, and the program for Linux has no such module
+    ("stack/cargo-rattle/cargo-rattle", "            if asked not in listed:\n", "            if False:\n",
+     "test_prove_strays", ("test_a_file_that_the_compiler_finds_by_another_name_is_refused", "test_a_file_that_only_the_tests_ask_for_is_looked_at_too",
+                           "test_the_names_are_compared_in_a_target_folder_elsewhere_too")),
+    ("stack/cargo-rattle/cargo-rattle", '                if self.takes_other_names():\n                    die("the compiler gave no list', '                if False:\n                    die("the compiler gave no list',
+     "test_prove_strays", "test_where_names_can_differ_there_is_no_proof_without_the_list_of_files"),
+    ("stack/cargo-rattle/cargo-rattle", " or not all(type(path) is str for path in read)", "",
+     "test_prove_strays", "test_where_names_can_differ_there_is_no_proof_without_the_list_of_files"),
+    ("stack/cargo-rattle/cargo-rattle", "        if problem := _another_name(crate):\n", "        if False:\n",
+     "test_prove_strays", ("test_the_disk_of_the_sources_is_asked_and_not_that_of_the_target_folder", "test_the_disk_that_the_path_begins_on_is_asked_too",
+                           "test_on_windows_the_paths_are_looked_at_on_each_disk")),
+    # --- `status` found `proofs` by that name once it was `Proofs`, and still counted the proof
+    ("stack/cargo-rattle/cargo-rattle", "            if problem := _another_name(crates[b]):\n", "            if False:\n",
+     "test_status", "test_a_folder_that_linux_does_not_find_any_more_is_unproved"),
+    # --- a `--recheck` with a read-only kit left read-only copies, and each later `prove` failed until a `clean`
+    ("stack/cargo-rattle/cargo-rattle", "            shutil.copyfile(os.path.join(base, name), there / name)\n", "            shutil.copyfile(os.path.join(base, name), there / name)\n            shutil.copymode(os.path.join(base, name), there / name)\n",
+     "test_prove_recheck", "test_a_copy_of_what_is_read_only_can_be_written_and_removed"),
+    # --- without a kit, `prove` on Windows named the package for Linux, whose compiler does not run there
+    ("stack/cargo-rattle/cargo-rattle", '            if IS_WINDOWS:\n                die("this compiler package for Windows', '            if False:\n                die("this compiler package for Windows',
+     "test_prove", "test_a_package_without_a_kit_is_refused"),
+    # --- `clean` on Windows let go of its lock before it had removed the files, and a `prove` that began then lost them
+    ("stack/cargo-rattle/cargo-rattle", "os.O_CREAT if IS_WINDOWS and target.is_dir() else 0", "0",
+     "test_prove_two_runs", "test_on_windows_a_proof_that_begins_while_clean_works_is_refused"),
+    # --- `status` on Windows showed the functions of NAME.windows.rt in place of those that the proof read
+    ("stack/cargo-rattle/cargo-rattle", "    scan.windows = windows\n", "    scan.windows = IS_WINDOWS\n",
+     "test_status", ("test_status_names_unproved_target_files_even_with_a_fresh_verdict",
+                     "test_the_twin_for_windows_is_read_where_the_compiler_takes_it")),
+    # --- `prove --fill` that still runs is told of as one that was killed
+    ("stack/cargo-rattle/cargo-rattle", "            if _process_runs(pid):\n", "            if False:\n",
+     "test_fill", "test_a_run_that_still_goes_is_no_killed_one"),
     # --- `prove --fill` that is stopped: proofs/ back, no trial left running, and what a killed run left is named
     ("stack/cargo-rattle/cargo-rattle", "    with _stop_unwinds():", "    with contextlib.nullcontext():",
      "test_fill", "test_a_signal_in_the_proof_after_the_search_puts_every_byte_back"),
@@ -1132,7 +1214,8 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:\n        return "error", "Toolchain"', '    except RuntimeError as e:\n        return "error", "Toolchain"',
      'test_doctor_real', 'test_the_toolchain_line_when_the_folder_is_gone'),
     ("stack/cargo-rattle/cargo-rattle", '        return ("error", "Proof kit", unprefixed(str(e)),', '        return ("warning", "Proof kit", unprefixed(str(e)),',
-     'test_doctor test_doctor_real', ('test_kit_missing', 'test_a_kit_made_for_another_compiler_is_an_error', 'test_a_kit_with_garbage_in_it')),
+     'test_doctor test_doctor_real', ('test_kit_missing', 'test_a_kit_made_for_another_compiler_is_an_error', 'test_a_kit_with_garbage_in_it',
+                                      'test_a_windows_package_whose_kit_is_a_link_that_leads_nowhere_is_broken')),
     ("stack/cargo-rattle/cargo-rattle", '    if not (done.stdout + done.stderr).strip():\n        return "error", "Compiler runs", "exit 0, but it printed nothing", again\n', '',
      'test_doctor_real', 'test_a_compiler_that_prints_nothing'),
     ("stack/cargo-rattle/cargo-rattle", '        if remedy and status != "ok":\n            lines.append', '        if remedy and status in ("error", "warning"):\n            lines.append',
@@ -1147,8 +1230,8 @@ CONTROLS = [
      'test_doctor_real', ('test_a_limit_of_the_container_counts', 'test_the_file_cache_of_a_container_is_not_used_memory')),
     ("stack/cargo-rattle/cargo-rattle", '            if status == 0 and args[0] == "run" and "42" not in out:', '            if False:',
      'test_doctor_real', 'test_a_program_that_prints_garbage_is_no_pass'),
-    ("stack/cargo-rattle/cargo-rattle", '        if IS_WINDOWS:\n            return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]', '        if False:\n            return []',
-     'test_doctor_real', 'test_on_windows_the_proof_is_left_out'),
+    ("stack/cargo-rattle/cargo-rattle", '        if _windows_without_kit(compiler):\n            return [build,', '        if IS_WINDOWS:\n            return [build,',
+     'test_doctor_real', 'test_on_windows_the_proof_is_left_out_only_where_there_is_no_kit'),
     ("stack/cargo-rattle/cargo-rattle", '        fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else\n               "run `cargo rattle new hello` and `cargo rattle prove`', '        fix = (_LOW_MEMORY if status in (-9, 137) else\n               "run `cargo rattle new hello` and `cargo rattle prove`',
      'test_doctor_real', 'test_a_killed_proof_is_a_lack_of_memory'),
     ("stack/cargo-rattle/cargo-rattle", '            os.killpg(proc.pid, 9)  # it has a process group of its own (start_new_session)', '            pass',
@@ -1157,8 +1240,8 @@ CONTROLS = [
      'test_doctor_real', 'test_each_error_and_warning_has_a_remedy'),
     ("stack/cargo-rattle/cargo-rattle", '    working = compiler is not None and all(', '    working = compiler is not None or all(',
      'test_doctor_real', 'test_a_broken_compiler_gets_no_trial'),
-    ("stack/cargo-rattle/cargo-rattle", '    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n', '    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n',
-     'test_doctor_real', 'test_windows_says_where_proofs_run_even_without_a_compiler'),
+    ("stack/cargo-rattle/cargo-rattle", '    if _windows_without_kit(compiler):\n        return "skip", "Proof kit"', '    if False:\n        return "skip", "Proof kit"',
+     'test_doctor', 'test_a_windows_package_without_a_kit_skips'),
     # --- stack/cargo-rattle: `cargo rattle check` and `cargo rattle watch`
     ('stack/cargo-rattle/cargo-rattle', '        if mode == "check":\n            print(not_checked_note(), file=sys.stderr)\n        sys.exit(FAILED)', '        sys.exit(FAILED)',
      'test_check_watch', 'test_a_failed_check_ends_with_that_line_too_and_exits_101'),
@@ -1179,7 +1262,7 @@ CONTROLS = [
      'test_check_watch', ('test_a_broken_manifest_is_shown_and_the_session_goes_on', 'test_a_new_dependency_in_rattle_json_is_checked_and_then_watched')),
     ('stack/cargo-rattle/cargo-rattle', 'self.color = want == "always" or (want == "auto" and self.clear and "NO_COLOR" not in os.environ)', 'self.color = want == "always" or (want == "auto" and "NO_COLOR" not in os.environ)',
      'test_check_watch', ('test_without_a_terminal_there_are_no_colors_and_no_clearing', 'test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal')),
-    ('stack/cargo-rattle/cargo-rattle', '            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)', '            pass',
+    ('stack/cargo-rattle/cargo-rattle', '        _lock_now(file)\n    except OSError as e:\n        file.close()', '        pass\n    except OSError as e:\n        file.close()',
      'test_check_watch', ('test_a_second_watch_in_the_same_package_is_refused_and_a_first_that_ended_leaves_no_lock', 'test_a_file_system_without_locks_is_not_said_to_have_another_watch')),
     ('stack/cargo-rattle/cargo-rattle', 'room = max(0, self.height() - 1 - len(head) - len(foot) - 2)', 'room = 10 ** 6',
      'test_check_watch', 'test_the_screen_is_never_higher_than_the_terminal'),
@@ -1280,7 +1363,7 @@ CONTROLS = [
     ('stack/cargo-rattle/cargo-rattle', '            left = self.number(left) + right if op == "+" else max(self.number(left) - right, 0)  # ℕ stops at 0', '            left = self.number(left) + right if op == "+" else self.number(left) - right',
      'test_broken_by', 'test_arithmetic_stops_at_zero_and_binds_as_written'),
     ('stack/cargo-rattle/cargo-rattle', '        if goal["name"] != "returns" and not goal["name"].startswith("returns-"):\n            return None\n', '',
-     'test_broken_by', ('test_a_clause_that_holds_for_the_run_says_that_the_values_are_no_run_of_the_program', 'test_a_goal_has_its_values_by_name_and_the_line_that_human_prints', 'test_a_line_stands_under_the_place_of_the_function_and_the_compilers_text_is_kept', 'test_a_loop_goal_is_never_run', 'test_if_a_fits_line_said_counterexample_the_test_for_the_word_would_see_it', 'test_the_values_are_the_users_names_in_the_order_of_the_parameters')),
+     'test_broken_by', ('test_a_clause_that_holds_for_the_run_says_that_the_values_are_no_run_of_the_program', 'test_on_windows_a_run_is_said_to_be_of_another_program_than_the_proof', 'test_a_goal_has_its_values_by_name_and_the_line_that_human_prints', 'test_a_line_stands_under_the_place_of_the_function_and_the_compilers_text_is_kept', 'test_a_loop_goal_is_never_run', 'test_if_a_fits_line_said_counterexample_the_test_for_the_word_would_see_it', 'test_the_values_are_the_users_names_in_the_order_of_the_parameters')),
     ('stack/cargo-rattle/cargo-rattle', '                if clause is None or _bb_holds(clause, env) is not True:\n                    return None', '                if False:\n                    return None',
      'test_broken_by', 'test_nothing_is_run_where_the_requires_is_not_known_to_hold'),
     ('stack/cargo-rattle/cargo-rattle', '            if not low <= number <= high:\n                return None\n', '',
@@ -1298,7 +1381,7 @@ CONTROLS = [
     ('stack/cargo-rattle/cargo-rattle', '        if entry["caveat"]:\n            text += " (%s)" % entry["caveat"]', '        if False:\n            pass',
      'test_broken_by', 'test_what_the_tactic_left_out_is_said_in_the_line'),
     ('stack/cargo-rattle/cargo-rattle', '            elif ran["holds"] is True:', '            elif ran["holds"] is None:',
-     'test_broken_by', ('test_a_clause_that_cannot_be_computed_is_not_called_false', 'test_a_clause_that_holds_for_the_run_says_that_the_values_are_no_run_of_the_program', 'test_if_a_clause_always_held_a_wrong_run_would_be_called_right')),
+     'test_broken_by', ('test_a_clause_that_cannot_be_computed_is_not_called_false', 'test_a_clause_that_holds_for_the_run_says_that_the_values_are_no_run_of_the_program', 'test_on_windows_a_run_is_said_to_be_of_another_program_than_the_proof', 'test_if_a_clause_always_held_a_wrong_run_would_be_called_right')),
     ('stack/cargo-rattle/cargo-rattle', '    if len(parts) == 2 and parts[0].startswith("loop-") and not parts[1].endswith("-initial"):', '    if len(parts) == 2 and parts[0].startswith("loop-"):',
      'test_broken_by', 'test_names_that_have_no_name_of_the_users_are_dropped'),
     ('stack/cargo-rattle/cargo-rattle', '    checked = next(filter(None, (_bb_checked(note, groups) for note in notes)), None)', '    checked = None',
@@ -1863,9 +1946,16 @@ CONTROLS = [
     # the rows of the twenty parts land on one file, and one part is all that the week reads
     (".github/workflows/nightly-packages.yml", 'path: ${{ runner.temp }}/rows-${{ matrix.index }}.jsonl\n', 'path: ${{ runner.temp }}/rows.jsonl\n',
      "test_free_packages", "test_the_rows_of_every_part_reach_the_report_under_a_name_of_their_own"),
-    # a part with no package starts Docker for nothing
+    # a part with no package starts Docker for nothing, even when resuming a completed run
     ("tools/packages/crater.py", "    if not entries:", "    if False:",
-     "test_crater", "test_a_part_with_no_package_starts_no_container_and_leaves_an_empty_file"),
+     "test_crater", ("test_a_part_with_no_package_starts_no_container_and_leaves_an_empty_file",
+                     "test_resumption_refuses_an_old_version_without_changing_the_results")),
+    # an old result is taken as the verdict on a new version
+    ("tools/packages/crater.py", 'expected.get(name) != row["version"]', "False",
+     "test_crater.DockerTests", "test_resumption_refuses_an_old_version_without_changing_the_results"),
+    # a package update is counted as a change of verdict on the same program
+    ("tools/packages/crater.py", 'if x["version"] != y["version"]:', "if False:",
+     "test_crater.CompareTests", "test_different_versions_are_named_even_when_they_both_pass"),
     # --- the stream into a volume is the same on every system, and an unpacking that failed is no volume
     ("tools/packages/crater.py", "format=tarfile.GNU_FORMAT", "format=tarfile.PAX_FORMAT", "test_crater",
      "test_the_package_goes_in_through_a_pipe_and_no_host_path_is_mounted"),
@@ -1882,7 +1972,7 @@ CONTROLS = [
      "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them",
                           "test_the_last_line_keeps_the_three_kinds_of_less_apart")),
     # --- prove waits for ever for the reader of a pipe that lies in the place of its lock file
-    ("stack/cargo-rattle/cargo-rattle", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)",
+    ("stack/cargo-rattle/cargo-rattle", "\n                                 | getattr(os, \"O_NONBLOCK\", 0), 0o644)", ", 0o644)",
      "test_prove_lock_pipe", "test_prove_does_not_wait_for_a_pipe_in_the_place_of_its_lock"),
     # --- the toolchain that a project names becomes the default of every other
     ("stack/cargo-rattle/cargo-rattle", "may_be_default=args.name is not None and not args.no_default)", "may_be_default=not args.no_default)",
@@ -1956,7 +2046,8 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "        self.check_lock()  # the last look: all that the record says was read before it\n", "",
      "test_prove_two_runs", "test_a_run_whose_lock_was_removed_says_no_even_if_it_is_alone"),
     ("stack/cargo-rattle/cargo-rattle", "    if not all(map(_lock_alone, held)):\n", "    if False:\n",
-     "test_prove_two_runs", ("test_clean_takes_no_folder_from_a_proof", "test_a_run_that_rests_on_the_second_lock_keeps_another_run_out")),
+     "test_prove_two_runs", ("test_clean_takes_no_folder_from_a_proof",
+                              "test_on_windows_a_proof_that_begins_while_clean_works_is_refused", "test_a_run_that_rests_on_the_second_lock_keeps_another_run_out")),
     ("stack/cargo-rattle/cargo-rattle", "        self.check_own()\n", "        pass\n",
      "test_prove_two_runs", ("test_a_run_whose_lock_was_removed_says_no_even_if_it_is_alone", "test_a_run_whose_theorem_an_older_one_has_written_over_says_no",
       "test_a_run_with_a_file_of_an_older_one_in_its_folder_says_no")),
@@ -1968,7 +2059,7 @@ CONTROLS = [
     # --- only a lock that somebody else holds is told as one: any other error of the lock is told as what it is
     ("stack/cargo-rattle/cargo-rattle", "            except BlockingIOError:\n                self.lock.close()\n", "            except OSError:\n                self.lock.close()\n",
      "test_prove_two_runs", "test_a_target_folder_that_cannot_be_locked_is_not_said_to_be_in_use"),
-    ("stack/cargo-rattle/cargo-rattle", "        if not isinstance(e, PermissionError if os.name == \"nt\" else BlockingIOError):", "        if False:",
+    ("stack/cargo-rattle/cargo-rattle", "        if not isinstance(e, BlockingIOError):", "        if False:",
      "test_check_watch", "test_a_file_system_without_locks_is_not_said_to_have_another_watch"),
     # --- where the numbers of a file name are not those of the open file, the run rests on the second lock, and without one it says how to go on
     ("stack/cargo-rattle/cargo-rattle", "                self.names_unreliable = True\n                return\n", "                return\n",
@@ -2273,9 +2364,20 @@ CONTROLS = [
      '          if [ "$state" = green ] && [ "$PINNED" != true ]; then\n            echo "no compiler pinned: nothing ran, leaving any open issue untouched"\n            exit 0\n          fi\n',
      "",
      "test_nightly_bench_workflow", "test_unpinned_run_skips_without_closing_open_issue"),
+    # The remedy uses the ordinary share for a library step, or rounds only after applying the share.
+    (CI + "step_memory.py", "math.ceil(peak) * percent", "math.ceil(peak) * RESERVED_PERCENT",
+     "test_step_memory.Judging", "test_the_same_peak_passes_with_the_suggested_reservation"),
+    (CI + "step_memory.py", "math.ceil(peak) * percent", "peak * percent",
+     "test_step_memory.Judging", "test_the_same_peak_passes_with_the_suggested_reservation"),
+    # A step above its figure does not fail the run.
+    (CI + "step_memory.py", "1 if wrong else 0", "0",
+     "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
+    # The watcher never looks, so no started step is measured and the run cannot see it is above its figure.
+    (CI + "step_memory.py", "self.look()", "pass",
+     "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
+COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "antt/tools/par-tests", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
         "rattle/compiler/backend/abi/tables/listings/BUILD.bazel", "rattle/compiler/cli/source-hash/BUILD.bazel", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "tools/sync", "tools/hooks", "docs/templates"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
 
 

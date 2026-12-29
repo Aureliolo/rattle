@@ -16,7 +16,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle build            build the package with its dependencies (no proofs)
                                 (--lib --shared: also a shared object of a library)
   cargo rattle run [-- ARGS]    build the program and run it
-  cargo rattle prove            prove the package with the compiler package's proof kit (Linux only)
+  cargo rattle prove            prove the package for x86_64-linux with the compiler package's proof kit
   cargo rattle antt-lsp         edit handwritten proofs with the crate's generated modules (Linux only)
   cargo rattle check            check the package and make no program
   cargo rattle try [FOLDER]     how much of a Cargo project builds with Rattle, and what stops the rest
@@ -82,6 +82,7 @@ import builtins
 import copy as copy_module
 import contextlib
 import errno
+import functools
 import hashlib
 import io
 import json
@@ -2322,7 +2323,7 @@ def _write_checksum(folder, package_sha256):
              for p in folder.rglob("*") if p.is_file()}
     (folder / CHECKSUM_FILE).write_text(
         json.dumps({"files": files, "package": package_sha256}, sort_keys=True,
-                   separators=(",", ":")), encoding="utf-8")
+                   separators=(",", ":")), encoding="utf-8", newline="\n")
 
 
 def _same_files(a, b):
@@ -5587,7 +5588,7 @@ def run_package_tests(args):
 def _ignored_of(project, target):
     """{test name: (should_panic?, expected, reason)} for the ignored tests of `target`."""
     where = {}
-    for fn in _scan_crate(target.crate, project.folder).functions:
+    for fn in _scan_crate(target.crate, project.folder, IS_WINDOWS).functions:
         file = Path(fn.file)
         where["::".join(fn.path[1:])] = (file if file.is_absolute() else project.folder / file, fn.line)
     return {t[1]: (_ignored_attributes(*where[t[1]]) if t[1] in where else (False, b"", None))
@@ -6056,7 +6057,7 @@ def run_doc_test(test, compiler, crates, folder, index, features=None):
         return "ignored", "test_harness is not supported (Rattle's harness is a Bazel rule)"
     extension = crates[test.crate][0].suffix
     example = folder / ("example%d%s" % (index, extension))
-    example.write_text(wrap_example(test.code), encoding="utf-8")
+    example.write_text(wrap_example(test.code), encoding="utf-8", newline="\n")
     program = folder / ("example%d.bin" % index)
     command = build_command(compiler, crates, test, example, program, features=features)
     try:
@@ -8324,7 +8325,7 @@ def _compiler_facts(exe, std, project=None):
                 if os.path.lexists(tmp):
                     tmp.unlink()
                 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                     f.write(json.dumps({"format": COMPILER_FACTS_FORMAT, "keys": keys, "facts": facts},
                                        sort_keys=True))
                 os.replace(tmp, file)
@@ -8536,6 +8537,7 @@ class Package:
         self.name, self.version, self.folder, self.source = name, version, folder, source
         self.features = features or {}
         self.dep_specs = dep_specs or {}
+        self.written = None  # (folder, path) of a `path` entry, as it is written
 
 
 class Project:
@@ -8865,6 +8867,7 @@ def _package_entry(project, name, entry, args):
     dep_specs = _read_package_deps(manifest, file, is_root=False)
     features = _read_package_features(manifest, file, dep_specs)
     package = Package(name, entry["version"], folder, source, features=features, dep_specs=dep_specs)
+    package.written = (project.folder, str(entry["path"])) if "path" in entry else None
     project.packages.insert(len(project.packages) - 1, package)
     _read_crates(project, package, manifest, file)
     return package
@@ -9970,6 +9973,8 @@ class Build:
 STATUS_FORMAT = 1
 # The theorem step has one target, independent of the host and the build target.
 PROOF_TARGET = "x86_64-linux"
+NOT_THE_EXE = ("this proof is about the program for %s, on Windows too. No proof covers a program for Windows (`.exe`), also not "
+               "one that `cargo rattle build` makes of the same package" % PROOF_TARGET)
 # Module replacements in driver/src/modules.rt, including the two ARM64 ports.
 _OTHER_TARGET_FILES = (".windows.rt", ".arm64-macos.rt", ".aarch64-linux.rt")
 
@@ -9981,7 +9986,7 @@ _MARKS = ("total", "never_panics")
 _LOOKS_TRUSTED = re.compile(r"^(trusted|verified|proved|proven|assume\w*|axiom\w*|external_body|"
                             r"unchecked|skip_proof|verifier\b.*)$")
 _STATUS_SCANS = "foreign functions are found here by reading the source, which can miss some"
-_PROVE_ASKS = "; `cargo rattle prove` asks the compiler"  # said where `prove` runs
+_PROVE_ASKS = "; `cargo rattle prove` asks the compiler"
 _NOT_FOREIGN = ("Rattle",)  # `extern "Rattle"` is defined in Rattle, by another crate
 _RESTS_ON = ("the compiler, the proof checker and the standard library's contracts "
                  "(rattle/docs/THREAT_MODEL.md)")
@@ -10072,6 +10077,7 @@ class _Scan:
 
     def __init__(self, crate):
         self.crate, self.functions, self.macros, self.problems = crate, [], 0, []
+        self.windows = False  # whether `NAME.windows.rt` takes the place of NAME.rt
         self.macros_with_extern = 0  # those that hold the word `extern`, and so may write a foreign function
         self.files = 0
         self.item_calls = 0  # macro calls where an item stands, also by a path: they may write `#[test]` functions
@@ -10094,7 +10100,7 @@ def _makes_a_test(body):
     return body[last:] == ["test"]
 
 
-def _module_file(folder, name):
+def _module_file(folder, name, windows):
     """(file, why): the file of `mod NAME;` in a module whose children are in FOLDER, as the compiler
     finds it (`children_of` in driver/src/modules/paths.rt, `file_in` in driver/src/modules.rt): the
     children of a module are always in the folder with its name, and only the crate's root has them
@@ -10111,7 +10117,7 @@ def _module_file(folder, name):
         if place.name in names and not place.is_symlink() and place.is_file():
             found.append(place)
     twin = folder / (name + ".windows.rt")  # for Windows the compiler takes it in place of NAME.rt
-    if IS_WINDOWS and twin.is_file() and not twin.is_symlink() and all(f == folder / (name + ".rt") for f in found):
+    if windows and twin.is_file() and not twin.is_symlink() and all(f == folder / (name + ".rt") for f in found):
         found = [twin]
     if len(found) > 1:
         return None, "has two files, which the compiler refuses, so none is read: %s" % (" and ".join(
@@ -10302,8 +10308,10 @@ def _not_followed(text, followed, is_rs, lexemes):
     return found
 
 
-def _scan_crate(crate, root_folder):
+def _scan_crate(crate, root_folder, windows=False):
+    """The scan of CRATE as the compiler reads it for PROOF_TARGET, or with WINDOWS for a program for Windows."""
     scan = _Scan(crate)
+    scan.windows = windows
     seen, files = set(), set()
 
     def read(file, folder, path, defaults, in_test=False, trail=(), doubt=()):
@@ -10516,7 +10524,7 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                               trail + (name,), doubt + here)
                 else:
                     found, why = (None, "has a `#[path]`, which this scan does not follow") if moved else (
-                        (None, "its folder is not known") if folder is None else _module_file(folder, bare))
+                        (None, "its folder is not known") if folder is None else _module_file(folder, bare, scan.windows))
                     if found is None:
                         scan.problems.append("%s:%d: %s" % (rel, lexemes[i][1], "`mod %s;` %s" % (name, why)
                                                           if why else "no file for `mod %s;`" % name))
@@ -10580,6 +10588,75 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
 
 def _shown(path, folder):
     return path.relative_to(folder).as_posix() if _under(path, folder) else path.as_posix()
+
+
+def _as_linux_finds(folder, written):
+    """Where Linux gets from FOLDER by the path WRITTEN, or None where it finds nothing. It takes a name as it is on the disk, follows a
+    link before the `..` behind it, and has only `/` between the parts. In a link on Windows a backslash is such a `/`: git writes it so there."""
+    here, lost = Path(os.path.realpath(folder)), 0  # LOST: how many parts below HERE are not there
+    parts, links = written.split("/")[::-1], 0
+    while parts:
+        part = parts.pop()
+        if part in ("", "."):
+            continue
+        if part == ".." and lost:  # it takes back a part that is not there, as `resolve` does
+            lost -= 1
+            continue
+        if part == "..":
+            here = here.parent
+            continue
+        there = here / part
+        try:
+            found = not lost and part in os.listdir(here)
+        except PermissionError:  # it can be opened by name all the same
+            found = is_link(there) or Path(os.path.realpath(there)).name == part
+        except OSError:  # it is a file
+            found = False
+        if not found:
+            lost += 1
+        elif there.is_symlink() and not os.path.isabs(target := os.readlink(there)):  # what it says is a path as any other
+            links += 1
+            if links > 40:
+                return None
+            parts += (target.replace("\\", "/") if os.name == "nt" else target).split("/")[::-1]
+        else:
+            here = Path(os.path.realpath(there))
+    return None if lost else here
+
+
+def _under_another_name(folder, written):
+    """Whether the path WRITTEN leads from FOLDER to something here, and Linux gets by it to nothing or to another place. A whole path
+    (`/home/me/dep`, `C:/dep`) is of one computer, and nothing is said of it."""
+    there = Path(os.path.realpath(Path(folder) / written))
+    if written.startswith("/") or Path(written).is_absolute() or not there.exists():
+        return False
+    return _as_linux_finds(folder, written) != there
+
+
+def _ignores_case(path):
+    """Whether the disk opens PATH, which is there, by its name in other letters too."""
+    other = path.name.swapcase()
+    try:
+        return other != path.name and os.path.samefile(path, path.with_name(other))
+    except OSError:
+        return False
+
+
+def _another_name(crate):
+    """What is wrong with the first of the paths by which `prove` finds CRATE and the folders of its sources, if this system gets there by it and
+    Linux, for which the proof is, does not. None if there is no such path."""
+    here = crate.package.folder
+    disks = [here] + ([crate.package.written[0]] if crate.package.written else [])
+    if not (IS_WINDOWS or any(_ignores_case(folder / MANIFEST) for folder in disks)):
+        return None
+    paths = [crate.package.written] if crate.package.written else []
+    paths += [(here, MANIFEST)] + ([(here, _shown(crate.folder, here))] if _under(crate.folder, here) else [])
+    paths += [(crate.folder, _shown(crate.root, crate.folder))] + [(crate.folder, part) for part in _input_folders(crate.program_of is not None)]
+    for folder, written in paths:
+        if _under_another_name(folder, written):
+            return ("`%s` from %s leads to %s here, and Linux, for which `prove` proves, does not get there by it: write it as it is on the "
+                    "disk, with `/` between the folders" % (written, folder, os.path.realpath(Path(folder) / written)))
+    return None
 
 
 def _under(file, folder):
@@ -10681,7 +10758,7 @@ def _keep_record(project, record):
         text = json.dumps({"project": key, "sha256": _seal_of(key, record), "record": record},
                           indent=1, sort_keys=True)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         os.replace(tmp, file)
     except OSError as e:
@@ -10698,6 +10775,7 @@ def _outer_lock(project, target, make):
     It lies in the user's folder, so it is still there when somebody removes `target` while a proof runs, and nothing
     here removes it. The folder above TARGET is in its name by its inode too: two containers that share a home folder
     may have two projects at one path."""
+    # Windows removes no file that is open, so there the lock in the target folder stays as long as the proof runs.
     folder = None if IS_WINDOWS else _record_folder(project, make=make, leaf=PROVE_LOCK_LEAF)[0]
     if folder is None:
         return None
@@ -10705,10 +10783,25 @@ def _outer_lock(project, target, make):
         place = os.path.realpath(target)
         above = os.stat(os.path.dirname(place))
         name = hashlib.sha256(json.dumps([place, above.st_dev, above.st_ino]).encode("utf-8")).hexdigest()[:40]
-        flags = os.O_RDWR | os.O_NOFOLLOW | (os.O_CREAT if make else 0)
-        return os.fdopen(os.open(str(folder / name), flags, 0o600), "r+")
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | (os.O_CREAT if make else 0)
+        return os.fdopen(os.open(str(folder / name), flags, 0o600), "rb+")
     except OSError:
         return None
+
+
+def _lock_now(file):
+    """Takes the system's own lock of FILE, an open one, until it is closed or its process ends. BlockingIOError: another
+    command holds it. Any other OSError: this file system has no such locks."""
+    if os.name != "nt":
+        import fcntl
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    import msvcrt
+    file.seek(0)
+    try:
+        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+    except PermissionError as e:  # what Windows says of a lock that is held
+        raise BlockingIOError(e.errno, e.strerror) from e
 
 
 def _lock_alone(file):
@@ -10717,11 +10810,10 @@ def _lock_alone(file):
     if file is None:
         return True
     try:
-        import fcntl
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock_now(file)
     except BlockingIOError:
         return False
-    except (ImportError, OSError):
+    except OSError:
         pass
     return True
 
@@ -10739,12 +10831,17 @@ def _forget_record(project):
 _SUM = re.compile(r"[0-9a-f]{64}")
 
 
+def _input_folders(program):
+    """The folders of a crate that a proof reads: of a program that shares its folder with a library (PROGRAM) only the sources."""
+    return ("src",) if program else ("src", "specs", "lemmas", "proofs")
+
+
 def _proof_input_files(name, folder, program=False):
     """{"NAME:REL": path}: the files of a crate in FOLDER that a proof reads (what `snapshot` copies):
     the sources, specs, lemmas and proofs. Links and other files are not read, so they are not here.
     A program that shares its folder with a library (`program`) reads the sources only."""
     found = {}
-    for part in (("src",) if program else ("src", "specs", "lemmas", "proofs")):
+    for part in _input_folders(program):
         base = Path(folder) / part
         if base.is_symlink() or not base.is_dir():
             continue
@@ -11005,6 +11102,9 @@ def status_report(project, target, everything=False, compiler=None):
         # A record with no `axioms` was made before `prove` read the key: it proved without any.
         if (entry.get("axioms") or {b: [] for b in below}) != _axioms_of_closure(crates, below):
             return "the axioms of `%s` differ from those that were proved" % name
+        for b in below:  # the sums below are of the files that this system finds by those names
+            if problem := _another_name(crates[b]):
+                return problem
         files = {}
         for b in below:
             files.update(_proof_input_files(b, crates[b].folder, crates[b].program_of is not None))
@@ -11044,9 +11144,7 @@ def status_report(project, target, everything=False, compiler=None):
         # the logic's axioms that a crate below this one accepts (its own, or a dependency's): a verdict
         # that took them in is "proved up to" them, never plain `proved`
         logic_axioms = sorted({ax for b in below for ax in _crate_axioms(crates[b])})
-        if IS_WINDOWS:  # `prove` refuses here, so no reason may send the reader to it
-            state, why = "unproved", "not proved here: proofs need Linux (nothing models Windows)"
-        elif blocked(name):
+        if blocked(name):
             state, why = "unproved", blocked(name)
         elif name in covered:
             why = "covered by the verdict of %s" % ", ".join("`%s`" % p for p in sorted(covered[name]))
@@ -11134,9 +11232,11 @@ def status_lines(report):
     s = report["summary"]
     total = sum(s[k] for k in ("proved", "proved-up-to", "unproved", "no-contract", "foreign", "not-compiled"))
     proved = s["proved"] + s["proved-up-to"]
-    first = ("note: of %d function%s: %d proved by `cargo rattle prove`, %d with a contract that no "
+    # The lines stand below a program for this system, and on Windows that isn't the one that was proved.
+    which = " (the program for %s, not this one for Windows)" % report["proof_target"] if IS_WINDOWS and proved else ""
+    first = ("note: of %d function%s: %d proved by `cargo rattle prove`%s, %d with a contract that no "
              "proof covers, %d with no contract, %d foreign"
-             % (total, "" if total == 1 else "s", proved, s["unproved"] + s["not-compiled"],
+             % (total, "" if total == 1 else "s", proved, which, s["unproved"] + s["not-compiled"],
                 s["no-contract"], s["foreign"]))
     foreign = report["assumptions"]
     second = ("note: assumed and not proved: %s, and %s"
@@ -11201,7 +11301,7 @@ def status_text(report):
         out.append("this list of what is assumed may be too short: %d place%s in the source (a macro that holds `extern`, "
                    "or code that was not read; `--all` shows those of dependencies)"
                    % (report["assumptions_may_lack"], "" if report["assumptions_may_lack"] == 1 else "s"))
-    out.append(_STATUS_SCANS + ("" if IS_WINDOWS else _PROVE_ASKS))
+    out.append(_STATUS_SCANS + _PROVE_ASKS)
     if report.get("reused_steps"):
         out.append("the last proof took the results of %d step%s from an earlier run: for a verdict that others "
                    "rely on, run `cargo rattle prove --no-cache`"
@@ -11612,11 +11712,8 @@ _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.mall
 
 
 def _hash_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 22), b""):
-            h.update(block)
-    return h.hexdigest()
+    with open(path, "rb", buffering=0) as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 # --- the seal of the proof kit
@@ -11717,7 +11814,7 @@ class _KitSeal:
             if os.path.lexists(tmp):
                 tmp.unlink()
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                 f.write(json.dumps(data, sort_keys=True))
             os.replace(tmp, self.path)
         except OSError:
@@ -11789,10 +11886,24 @@ def _default_threads():
 _TWO_STEPS_MEMORY = 7 * 1024**3
 
 
+def _windows_memory_left():
+    """[the free memory, what can still be committed] in bytes, or [] if Windows doesn't say."""
+    import ctypes
+
+    class Status(ctypes.Structure):  # MEMORYSTATUSEX
+        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total", ctypes.c_uint64), ("free", ctypes.c_uint64),
+                    ("most", ctypes.c_uint64), ("to_commit", ctypes.c_uint64), ("addresses", ctypes.c_uint64 * 3)]
+    status = Status(length=ctypes.sizeof(Status))
+    if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(status)):
+        return []
+    return [status.free, status.to_commit]
+
+
 def _memory_left():
     """The bytes that can still be had: what Linux says is available, and no more than the control group (a
-    container) leaves. None where neither can be read."""
-    left = []
+    container) leaves. On Windows, where a program must commit what it may use, what is free and what can still
+    be committed. None where neither can be read."""
+    left = _windows_memory_left() if IS_WINDOWS else []
     try:
         with open("/proc/meminfo", "rb") as f:
             left += [int(line.split()[1]) * 1024 for line in f if line.startswith(b"MemAvailable:")]
@@ -11841,6 +11952,100 @@ def _die_with_parent():
     return set_in_child
 
 
+class _WindowsJob:
+    """Processes that Windows stops together: those that are put in, and what they start from then on. (Only what another
+    process starts for them is outside, as a service does.) It stops them at the latest when this process ends, however it
+    ends. An OSError if Windows refuses."""
+
+    def __init__(self, memory=None):
+        """MEMORY: how many bytes each of the processes may have."""
+        import ctypes
+        from ctypes import wintypes
+
+        class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+            _fields_ = [("times", ctypes.c_int64 * 2), ("flags", wintypes.DWORD), ("sizes", ctypes.c_size_t * 2),
+                        ("processes", wintypes.DWORD), ("affinity", ctypes.c_size_t), ("classes", wintypes.DWORD * 2),
+                        ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name in ("CreateJobObjectW", "GetCurrentProcess", "OpenProcess"):
+            getattr(self.kernel, name).restype = wintypes.HANDLE
+        extended_limits, kill_on_close, process_memory = 9, 0x2000, 0x100  # the names of Windows begin with JOB_OBJECT_LIMIT_
+        most = min(memory or 0, ctypes.c_size_t(-1).value)  # a Python of 32 bits has no number for 4 GB
+        limits = Limits(flags=kill_on_close | (process_memory if memory else 0), memory=(most, 0, 0, 0))
+        self.job = wintypes.HANDLE(self.done(self.kernel.CreateJobObjectW(None, None)))
+        try:
+            self.done(self.kernel.SetInformationJobObject(self.job, extended_limits, ctypes.byref(limits), ctypes.sizeof(limits)))
+        except OSError:
+            self.__exit__()
+            raise
+
+    @staticmethod
+    def done(answer):
+        if not answer:
+            import ctypes
+            raise ctypes.WinError(ctypes.get_last_error())
+        return answer
+
+    def add_this_process(self):
+        from ctypes import wintypes
+        self.done(self.kernel.AssignProcessToJobObject(self.job, wintypes.HANDLE(self.kernel.GetCurrentProcess())))
+
+    def start(self, proc):
+        """Puts in PROC, made with `_CREATE_SUSPENDED`, and only then lets it run: so nothing that it starts is outside."""
+        import ctypes
+        process = ctypes.c_void_p(int(proc._handle))
+        self.done(self.kernel.AssignProcessToJobObject(self.job, process))
+        status = ctypes.WinDLL("ntdll").NtResumeProcess(process)
+        if status:
+            raise OSError("Windows does not let the program run: status 0x%08X" % (status & 0xFFFFFFFF))
+
+    def __enter__(self):
+        return self
+
+    def numbers(self, room=1):
+        """The numbers of the processes in the job. ROOM: for how many of them to ask at first."""
+        import ctypes
+        from ctypes import wintypes
+
+        class Listed(ctypes.Structure):  # JOBOBJECT_BASIC_PROCESS_ID_LIST
+            _fields_ = [("all", wintypes.DWORD), ("here", wintypes.DWORD), ("ids", ctypes.c_size_t * room)]
+
+        process_ids, more_data = 3, 234  # JobObjectBasicProcessIdList, ERROR_MORE_DATA
+        listed = Listed()
+        if (not self.kernel.QueryInformationJobObject(self.job, process_ids, ctypes.byref(listed), ctypes.sizeof(listed), None)
+                and ctypes.get_last_error() == more_data):
+            return self.numbers(8 * room)
+        return listed.ids[:listed.here]
+
+    def __exit__(self, *_):
+        """Stops what is in the job and waits for its end: up to then a process keeps its files and its folder open."""
+        from ctypes import wintypes
+        synchronize = 0x100000
+        left = [self.kernel.OpenProcess(synchronize, False, wintypes.DWORD(number)) for number in self.numbers()]
+        self.kernel.TerminateJobObject(self.job, 1)
+        for process in map(wintypes.HANDLE, filter(None, left)):
+            self.kernel.WaitForSingleObject(process, 5000)
+            self.kernel.CloseHandle(process)
+        self.kernel.CloseHandle(self.job)
+
+
+_CREATE_SUSPENDED = 4
+
+
+@functools.lru_cache(maxsize=None)  # one job for the whole life of this process
+def _children_end_with_us():
+    """What `_die_with_parent` does on Linux, for Windows: this process, and so all that it starts from here on, is in a job
+    that nobody else has open. Windows closes it when this process ends, however it ends, and stops what is left in it."""
+    if os.name != "nt":
+        return
+    try:
+        _WindowsJob().add_this_process()  # never closed by us: that would end this process too
+    except OSError as e:
+        die("the steps of a proof cannot be made to end with this command, and without that they could write into the files "
+            "of the next one: %s" % e.strerror)
+
+
 _WINDOWS_COMMAND = 32767  # what a command line may have on Windows, in units of UTF-16 and with the NUL at its end
 
 
@@ -11874,6 +12079,7 @@ def _prove_exec(command, cwd, env, what):
 
 def _prove_wait(command, cwd, env, what):
     """Run COMMAND to its end, for `_prove_exec`."""
+    _children_end_with_us()
     try:
         proc = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
@@ -11957,6 +12163,9 @@ class Kit:
         folder = compiler.exe.parent / KIT_FOLDER
         file = folder / "KIT.json"
         if folder.is_symlink() or not file.is_file():
+            if IS_WINDOWS:
+                die("this compiler package for Windows has no proof kit (%s is missing), so it cannot prove anything: %s, or prove on Linux"
+                    % (file, _NO_KIT_FIX))
             die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
                 "The Linux package of a release, `%s`, brings the kit in its folder `%s/`: "
                 "use the `cargo-rattle` and the `rattle` of that package (%s has the one-line install)"
@@ -12480,7 +12689,7 @@ class ProveCache:
                     raise OSError("a file changed while it was being kept")
             seal = {"format": PROVE_CACHE_FORMAT, "crate": crate, "step": step, "context": context,
                     "files": {rel: [found[rel].st_size, sums[rel]] for rel in sorted(found)}}
-            (tmp / _PROVE_CACHE_SEAL).write_text(json.dumps(seal, sort_keys=True), encoding="utf-8")
+            (tmp / _PROVE_CACHE_SEAL).write_text(json.dumps(seal, sort_keys=True), encoding="utf-8", newline="\n")
             if os.path.lexists(old):
                 shutil.rmtree(old)
             if os.path.lexists(entry):
@@ -12691,7 +12900,7 @@ class KeptResults:
                 data = {"format": KEPT_FORMAT, "crate": name, "foreign": foreign[0], "foreign_in_tests": foreign[1],
                         "files": {file: self.job.made[str(path)] for file, path in needed.items()}}
                 (tmp / _KEPT_FILE).write_text(json.dumps({"result": data, "sha256": _seal_of(key, data)},
-                                                         indent=1, sort_keys=True), encoding="utf-8")
+                                                         indent=1, sort_keys=True), encoding="utf-8", newline="\n")
                 if damaged and os.path.lexists(entry):
                     os.rename(entry, old)
                 os.rename(tmp, entry)
@@ -12710,12 +12919,22 @@ class KeptResults:
         self.job.say("Kept", "the results of %d librar%s in %s" % (kept, "y" if kept == 1 else "ies", self.dest))
 
 
+def _copy_to_write(source, dest):
+    """Copies the folder SOURCE to DEST, where each file can be written and removed, also if it is read-only in SOURCE. `copytree` gives a copy the
+    flag at once, so a `prove` that is killed meanwhile would leave files that the next one cannot remove."""
+    def stop(error):  # else `walk` passes over a folder that it cannot read
+        raise error
+    for base, _, names in os.walk(source, onerror=stop, followlinks=True):
+        there = Path(dest) / os.path.relpath(base, source)
+        there.mkdir()
+        for name in names:
+            shutil.copyfile(os.path.join(base, name), there / name)
+
+
 class Prove:
     walk_inputs = staticmethod(os.walk)
 
     def __init__(self, args):
-        if IS_WINDOWS:  # first, so that no one is asked for a package or a compiler to no end
-            die("`prove` is for Linux only: nothing models Windows, so nothing there is proved")
         self.args = args
         self.quiet = getattr(args, "quiet", False)
         self.verbose = getattr(args, "verbose", False)
@@ -13113,7 +13332,7 @@ class Prove:
                     probe_text, paste_text = _unfold_snippet(accumulated_lib, answer, needs, spec)
                     if probe_text is None:
                         break
-                    probe_lib.write_text(probe_text, encoding="utf-8")
+                    probe_lib.write_text(probe_text, encoding="utf-8", newline="\n")
                     probe_argv = _unfold_probe_argv(argv, self.path(probe_lib), probe_out)
                     command = [str(self.compiler.exe)] + probe_argv
                     status, out_text, err_text = _prove_exec(
@@ -13171,7 +13390,10 @@ class Prove:
         bin_dir.mkdir(parents=True)
         source = self.kit.p("source")
         for name in sorted(os.listdir(source)):
-            os.symlink(source / name, work / name)
+            if IS_WINDOWS:  # where most accounts may not make a link
+                _copy_to_write(source / name, work / name)
+            else:
+                os.symlink(source / name, work / name)
         for name in ("logic.hashes", "linux_logic.hashes"):
             (bin_dir / "bazel").mkdir(exist_ok=True)
             shutil.copyfile(self.kit.p(name), bin_dir / "bazel" / name)
@@ -13228,6 +13450,34 @@ class Prove:
             if (src / (kind + ".rt")).exists() and (src / (kind + ".rs")).exists():
                 die("the crate `%s` has both src/%s.rt and src/%s.rs: remove one" % (crate.name, kind, kind))
 
+    def takes_other_names(self):
+        """Whether the compiler can find a file of the copies by a name that Linux, for which the proof is, finds nothing by."""
+        return IS_WINDOWS or _ignores_case(self.out)
+
+    @staticmethod
+    def files_read(lines, root):
+        """Each file that the compiler read for the crate with the root file ROOT, by the name that it asked for: the first of the LINES
+        of its `contract-list` says it, after macros and `cfg`. The folder of the root is there with `/`, however it was given.
+        One file is missing in it: that of a `mod` which a macro writes, if the file's own `#![cfg]` leaves it out."""
+        try:
+            read = [file["path"] for file in lines[0]["files"]] + lines[0]["included_files"]
+        except (KeyError, TypeError) as e:
+            raise ValueError("a list without the files") from e
+        if Path(root).as_posix() not in read or not all(type(path) is str for path in read):
+            raise ValueError("a list without the root file")
+        return read
+
+    def refuse_other_names(self, crate, read):
+        """Ends the run if a file of READ, which `files_read` gave for the copy CRATE, has another name on the disk, as Geo.rt that Windows
+        opens for `mod geo;`."""
+        listed = {Path(self.path(Path(path))).as_posix() for path in self.made}
+        for asked in read:
+            if asked not in listed:
+                there, copy = Path(os.path.realpath(self.project.folder / asked)), Path(os.path.realpath(crate.folder))
+                die("the crate `%s` asks for `%s`, and on the disk that is `%s`. Linux, for which `prove` proves, finds nothing by the "
+                    "first name: write it as it is on the disk" % (crate.name, asked.removeprefix(Path(self.path(crate.folder)).as_posix() + "/"),
+                                                                 there.relative_to(copy).as_posix() if _under(there, copy) else there))
+
     def snapshot(self, crate):
         """The crate as the steps see it: a copy of what rattle_library names (src/, and the .antt files of
         specs/, lemmas/ and proofs/) in target/prove/in/NAME, which the steps read, and which nothing
@@ -13243,6 +13493,8 @@ class Prove:
             walk = walk / part
             if walk.is_symlink():
                 die("%s is a symbolic link, which a crate cannot have" % walk)
+        if problem := _another_name(crate):
+            die(problem)
         target = self.out / "in" / crate.name
         files = total = 0
         folded = {}  # each file's path in lowercase, for two that a disk which ignores case would make one
@@ -13299,7 +13551,7 @@ class Prove:
             # The proofs of the folder are the library's. The program gets the default tactic, which can only
             # find proofs (the checker still checks each one), and no spec: it is proved, and has no contract.
             (target / "proofs").mkdir(parents=True, exist_ok=True)
-            (target / "proofs" / "Lib.antt").write_text(DEFAULT_TACTIC + "\n", encoding="utf-8")
+            (target / "proofs" / "Lib.antt").write_text(DEFAULT_TACTIC + "\n", encoding="utf-8", newline="\n")
         view = copy_module.copy(crate)
         view.folder = target
         view.root = target / crate.root.relative_to(crate.folder)
@@ -13559,7 +13811,8 @@ class Prove:
     def list_foreign(self, item, words, root):
         """The foreign functions that the compiler finds in the crate of ITEM, by its step `contract-list`. A scan of
         the source can read it otherwise than the compiler does, so the compiler is asked. No theorem reads the list:
-        where there is none, the proof stands and says that its list may be too short."""
+        where there is none, the proof stands and says that its list may be too short. But where a file can have been found that
+        Linux would not find, only the list tells, and there is no proof without it."""
         crate = item["crate"]
         name, library = crate.name, item["library"]
         found, self.kept.foreign[name], listed = [], None, []
@@ -13576,6 +13829,7 @@ class Prove:
                 lines = _contract_lines(out.read_text(encoding="utf-8")) if status == 0 else []
                 if not lines or lines[-1]["reason"] != "contracts-finished":
                     raise ValueError("no whole list")
+                read = self.files_read(lines, root) if self.takes_other_names() else []
                 more = [line["path"] for line in lines if line["reason"] == "function"
                         and line["implementation"] == "foreign"]
                 self.compiler_foreign += more
@@ -13583,11 +13837,15 @@ class Prove:
                 # with `--tests`, the list repeats every function: take from it only what the other lacks
                 listed += [line for line in lines if not tests or line.get("test_only")]
             except (OSError, ValueError, KeyError, StepTimedOut, SystemExit):
+                if self.takes_other_names():
+                    die("the compiler gave no list of the files that it read for `%s`. This system finds a file by names that Linux, for "
+                        "which `prove` proves, finds nothing by, so without the list nothing is proved: run it again" % name)
                 self.foreign_unlisted.append(name)
                 return
             finally:  # read, and no part of the proof
                 with contextlib.suppress(OSError):
                     out.unlink()
+            self.refuse_other_names(crate, read)
         plain, in_tests = found[0], found[1] if len(found) > 1 else []
         known = set(plain)
         self.kept.foreign[name] = [plain, [path for path in in_tests if path not in known]]
@@ -13703,30 +13961,28 @@ class Prove:
 
     def take_lock(self):
         """Two commands in one target folder would delete each other's steps and read each other's files."""
-        try:
-            import fcntl
-        except ImportError:  # no `prove` runs where there is none (Windows has nothing to prove with)
-            return
         self.target.mkdir(parents=True, exist_ok=True)
         for tries in range(1, _LOCK_TRIES + 1):
             # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
             try:
-                handle = os.open(str(self.target / "prove.lock"),
-                                 os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # nor wait for a pipe's reader
+                if IS_WINDOWS and is_link(self.target / "prove.lock"):  # (it has no O_NOFOLLOW, and `holds_lock` sees one made since)
+                    raise OSError(errno.ELOOP, "it is a link")
+                handle = os.open(str(self.target / "prove.lock"), os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                                 | getattr(os, "O_NONBLOCK", 0), 0o644)  # nor wait for a pipe's reader
             except OSError as e:
                 die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
             if not stat.S_ISREG(os.fstat(handle).st_mode):
                 os.close(handle)
                 die("%s is not a plain file" % (self.target / "prove.lock"))
-            self.lock = os.fdopen(handle, "w")
+            self.lock = os.fdopen(handle, "wb")
             self.outer_lock = _outer_lock(self.project, self.target, make=True)
             try:
-                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _lock_now(self.lock)
                 if not _lock_alone(self.outer_lock):
                     raise BlockingIOError
             except BlockingIOError:
                 self.lock.close()
-                die("another `cargo rattle prove` is running with %s as its target folder: wait for it, or "
+                die("another `cargo rattle prove` is running with %s as its target folder (or a `clean` of it): wait for it, or "
                     "name another folder with --target-dir" % self.target)
             except OSError as e:
                 self.lock.close()
@@ -13944,7 +14200,7 @@ class Prove:
             record["taken"] = sorted(self.kept.taken)  # the crates whose steps did not run (`--proved`)
         self.check_lock()  # the last look: all that the record says was read before it
         tmp = self.out / (RECORD_FILE + ".tmp")
-        tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
         os.replace(tmp, self.out / RECORD_FILE)
         why = _keep_record(self.project, record)  # this one counts for `status`; the copy above is to read
         if why:
@@ -13954,8 +14210,10 @@ class Prove:
     def finish(self, order, results):
         what = "rechecked from its texts" if self.recheck_dir else "taken from the proof kit, which was checked when it was made"
         names = ", ".join("`%s`" % n for n in order)
-        say("Proved", "%s (%d steps, %.1fs) for %s" % (
-            names, self.ran, time.monotonic() - self.started, PROOF_TARGET), False)
+        say("Proved", "%s (%d steps, %.1fs) for %s%s" % (
+            names, self.ran, time.monotonic() - self.started, PROOF_TARGET, ", not for Windows" if IS_WINDOWS else ""), False)
+        if IS_WINDOWS:
+            print("note: %s" % NOT_THE_EXE, file=sys.stderr)
         if self.cache is not None:
             for note in self.cache.notes:
                 say("Note", note, self.quiet)
@@ -13967,7 +14225,7 @@ class Prove:
         if self.json is not None:
             self.checked_list = self.checked_functions(order)
         for r in results:
-            say("Made", "the proved program %s" % self.path(r), False)
+            say("Made", "the proved program %s%s" % (self.path(r), ", which runs on Linux" if IS_WINDOWS else ""), False)
         active_feats = ["%s: %s" % (n, ", ".join(self.project.crate_features(n)))
                         for n in order if self.project.crate_features(n)]
         if active_feats:
@@ -14289,6 +14547,7 @@ class JsonReport:
                contract_warnings=None, contract_lint_skipped=False, unconfined=None, without_contract=None, checked=None):
         line = {"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
                 "goals": self.goals, "errors": self.errors, "message": message}
+        line["target"] = PROOF_TARGET  # also on Windows: the verdict is never about a `.exe`
         if axioms:  # the logic axioms that the proof accepted (see `status`)
             line["axioms"] = sorted(axioms)
         if assumed:  # `proved` is up to these: their contracts are axioms (see `status`)
@@ -14360,6 +14619,8 @@ _BB_CAVEAT = (("It left out", "the tactic left out facts that these values may b
 _BB_RUNS_MOST = 4          # builds of a probe in one `prove`
 _BB_BUILD_SECONDS = 180
 _BB_RUN_SECONDS = 10
+_BB_MEMORY = 4 << 30       # bytes that each process of a probe may have
+_BB_OUTPUT = 1 << 20       # bytes that a probe may print
 _BB_INTS = {"u8": (0, 2**8 - 1), "u16": (0, 2**16 - 1), "u32": (0, 2**32 - 1), "u64": (0, 2**64 - 1),
             "usize": (0, 2**64 - 1), "i8": (-2**7, 2**7 - 1), "i16": (-2**15, 2**15 - 1),
             "i32": (-2**31, 2**31 - 1), "i64": (-2**63, 2**63 - 1), "isize": (-2**63, 2**63 - 1)}
@@ -14748,24 +15009,47 @@ def _bb_exec(command, seconds):
     if os.name == "posix":
         kwargs["start_new_session"] = True
         kwargs["preexec_fn"] = _bb_limits(seconds)
+    else:
+        kwargs["creationflags"] = _CREATE_SUSPENDED
+    _children_end_with_us()  # also between its start and its own job
     try:
         with tempfile.TemporaryFile() as out:
-            proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **kwargs)
-            try:
-                code = proc.wait(timeout=seconds)
-            except subprocess.TimeoutExpired:
-                _bb_end(proc)
-                return None, "took more than %d seconds" % seconds
-            except BaseException:
-                _bb_end(proc)
-                raise
-            _bb_end(proc, wait=False)  # what the program started and left behind
-            if os.name == "posix" and code in (-24, -25):  # ended by our own limit (time, size): that says nothing
+            with _WindowsJob(memory=_BB_MEMORY) if os.name == "nt" else contextlib.nullcontext() as job:
+                proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **kwargs)
+                try:
+                    if job is not None:
+                        job.start(proc)
+                    code = proc.wait(timeout=seconds) if job is None else _bb_wait(proc, out, seconds)
+                except subprocess.TimeoutExpired:
+                    _bb_end(proc)
+                    return None, "took more than %d seconds" % seconds
+                except BaseException:
+                    _bb_end(proc)
+                    raise
+                _bb_end(proc, wait=code is None)  # and what the program started and left behind
+            if code is None or (os.name == "posix" and code in (-24, -25)):  # ended by our own limit (time, size): that says nothing
                 return None, "stopped by a limit"
             out.seek(0)
-            return code, out.read(1 << 20).decode("utf-8", "replace")
+            return code, out.read(_BB_OUTPUT).decode("utf-8", "replace")
     except OSError as e:
         return None, str(e)
+
+
+def _bb_wait(proc, out, seconds):
+    """The status of PROC, or None if it prints more to the file OUT than a probe may. Windows has no such limit for a process, so
+    somebody has to look while it runs."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            code = proc.wait(timeout=0.01)
+        except subprocess.TimeoutExpired:
+            code = None
+        if os.fstat(out.fileno()).st_size > _BB_OUTPUT:
+            return None
+        if code is not None:
+            return code
+        if time.monotonic() > end:
+            raise subprocess.TimeoutExpired(proc.args, seconds)
 
 
 def _bb_limits(seconds):
@@ -14776,7 +15060,7 @@ def _bb_limits(seconds):
         return None
 
     def apply():
-        for name, value in (("RLIMIT_AS", 4 << 30), ("RLIMIT_FSIZE", 1 << 20), ("RLIMIT_CPU", seconds + 5)):
+        for name, value in (("RLIMIT_AS", _BB_MEMORY), ("RLIMIT_FSIZE", _BB_OUTPUT), ("RLIMIT_CPU", seconds + 5)):
             if hasattr(resource, name):
                 try:
                     resource.setrlimit(getattr(resource, name), (value, value))
@@ -14921,7 +15205,7 @@ class BrokenBy:
         returned, after = outcome["returned"], outcome["after"]
         shown_args = ", ".join(("true" if call[p] else "false") if k == "bool" else str(call[p]) for p, k, _ in params)
         names = [p for p, k, is_mut in params if is_mut]
-        record = {"call": "%s(%s)" % (name, shown_args), "outcome": outcome["how"], "returned": returned,
+        record = {"target": compiler_names()[2], "call": "%s(%s)" % (name, shown_args), "outcome": outcome["how"], "returned": returned,
                   "after": ["%s = %s" % pair for pair in zip(names, after)], "clause": None, "holds": None,
                   "expected": None, "numbers": None}
         clause = _bb_clause(goal["message"])
@@ -14952,7 +15236,7 @@ class BrokenBy:
                 self.crates = {n: (root, deps) for n, root, deps in doc_crates(self.folder)}
             except (OSError, ValueError, SystemExit):
                 self.crates = {}
-        if not (self.compiler / "rattle").is_file() or not (self.compiler / "std").is_dir():
+        if not (self.compiler / compiler_names()[0]).is_file() or not (self.compiler / "std").is_dir():
             return None
         if crate not in self.crates:
             return None
@@ -14963,7 +15247,7 @@ class BrokenBy:
         try:
             suffix = self.crates[crate][0].suffix
             example = work / ("probe" + suffix)
-            example.write_text(_bb_program(crate, sig, call), encoding="utf-8")
+            example.write_text(_bb_program(crate, sig, call), encoding="utf-8", newline="\n")
             program = work / "probe.bin"
             command = app_command(self.compiler, self.crates, [crate], example, program)
             status, text = self.exec(command, _BB_BUILD_SECONDS)
@@ -14989,7 +15273,8 @@ class BrokenBy:
         where = "`%s` (%s)" % (entry["function"], entry["place"])
         ran = entry["ran"]
         if ran is not None:
-            head = "broken by: %s, %s: I ran %s" % (where, entry["what"], ran["call"])
+            other = ran["target"] != PROOF_TARGET  # what ran is not the program that the proof is about
+            head = "broken by: %s, %s: I ran %s%s" % (where, entry["what"], ran["call"], " as a program for Windows" if other else "")
             if ran["outcome"] != "returned":
                 return "%s, and it %s." % (head, "panics" if ran["outcome"] == "panicked" else "ends with a failure")
             got = "it returns %s" % ran["returned"] if ran["returned"] is not None else \
@@ -14999,9 +15284,10 @@ class BrokenBy:
             elif ran["holds"] is False:
                 tail = ", and the clause `%s` is false for that (%s)" % (ran["clause"], ran["numbers"])
             elif ran["holds"] is True:
-                tail = (", and the clause `%s` holds for that (%s). So the values are no run of this program: something "
+                tail = (", and the clause `%s` holds for that (%s). %s: something "
                         "that the code never does is missing from the facts, such as an invariant or a `requires`"
-                        % (ran["clause"], ran["numbers"]))
+                        % (ran["clause"], ran["numbers"], "The proof is about the program for %s. If that one does the same, the values are "
+                           "no run of it" % PROOF_TARGET if other else "So the values are no run of this program"))
             else:
                 tail = ", and I cannot compute the clause here: compare it yourself"
             return "%s: %s%s." % (head, got, tail)
@@ -15458,6 +15744,7 @@ def _prove_fill(args, job):
                 if getattr(args, flag, False)]
     if getattr(args, "step_limit", None) is not None:
         options += ["--step-limit", str(args.step_limit)]
+    _children_end_with_us()  # and with them each trial
     try:
         module = types.ModuleType("fill")
         module.__file__ = str(source)
@@ -15540,10 +15827,32 @@ def _fill_record(folder, new):
         pass  # without the record the proof is the same, only a killed run is not told of
 
 
+def _process_runs(pid):
+    """Whether there is a process with this number."""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+    if pid >= 1 << 32:
+        return False  # no process of Windows has such a number
+    import ctypes  # `os.kill` would end it, or send it a Ctrl+C
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE: no more than to wait for its end
+    if not handle:
+        return ctypes.GetLastError() == 5  # ERROR_ACCESS_DENIED: it is there, and somebody else's
+    try:
+        return kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0) != 0
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def _fill_leftovers(folder):
     """Say which files of proofs/ are guesses that a killed `prove --fill` left there and nobody has changed."""
     record = Path(folder) / _FILL_PENDING
-    if not sys.platform.startswith("linux"):  # `prove` is for Linux, and elsewhere `os.kill` can't ask for a process
+    if not (sys.platform.startswith("linux") or os.name == "nt"):  # elsewhere nobody has tried this
         return
     try:
         if is_link(record.parent) or is_link(record) or not record.is_file():
@@ -15552,11 +15861,8 @@ def _fill_leftovers(folder):
             first, *rest = f.read(4096).decode("ascii").splitlines()
         pid, sums = int(first), {name: digest for digest, _, name in (line.partition(" ") for line in rest)}
         if pid > 0:
-            try:
-                os.kill(pid, 0)
-                return  # that run is still going
-            except ProcessLookupError:
-                pass
+            if _process_runs(pid):
+                return
         left = []
         for name in ("Invariants.antt", "Lib.antt"):
             path = Path(folder) / "proofs" / name
@@ -16197,6 +16503,23 @@ def _st_constructors(functions):
 _ST_MOST_FIELDS = 32  # of a struct that `strength` makes values of
 
 
+def _st_numbers(f):
+    for _, clause in f.clauses:
+        for match in re.finditer(r"(?<![\w.^])\d{1,20}(?![\w.^])", clause):
+            yield int(match[0])
+
+
+def _st_integers(kind, numbers):
+    signed = kind in _ST_SINTS
+    bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
+    low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
+    wanted = [0, 1] + ([-1] if signed else []) + [2]
+    for n in numbers:
+        wanted += [n, n - 1, n + 1]
+    wanted += [high, low]
+    return list(dict.fromkeys(v for v in wanted if low <= v <= high))[:10]
+
+
 class _StTypes:
     def __init__(self, structs, numbers, consts=None, closed=(), defs=None, models=(), enums=None, ctors=None):
         self.structs, self.numbers, self.consts = structs, numbers, consts or {}
@@ -16297,14 +16620,7 @@ class _StTypes:
         if depth > 3:
             raise _StNoValues(kind)
         if kind in _ST_UINTS or kind in _ST_SINTS:
-            signed = kind in _ST_SINTS
-            bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
-            low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
-            wanted = [0, 1] + ([-1] if signed else []) + [2]
-            for n in self.numbers:
-                wanted += [n, n - 1, n + 1]
-            wanted += [high, low]
-            return list(dict.fromkeys(v for v in wanted if low <= v <= high))[:10]
+            return _st_integers(kind, self.numbers)
         if kind == "bool":
             return [False, True]
         if kind in ("", "()"):
@@ -16435,7 +16751,7 @@ class _StTypes:
         kind = re.sub(r"^&\s*(?:'\w+\s+)?", "", kind)
         if isinstance(value, dict) and "made" in value:
             return [(None, text) for text in self.said(path, value)]
-        if re.match(r"^Result\s*<", kind) or kind in self.enums:
+        if kind in self.enums:
             raise _StNoValues(kind)
         if kind in _ST_UINTS:
             return [(path, str(value))]
@@ -16470,9 +16786,16 @@ class _StTypes:
     def term(self, kind, value):
         if isinstance(value, dict) and "made" in value:
             raise _StNoValues(kind)
+        if kind == "()":
+            return "tt"
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
             return "None" if value == ("None",) else "(Some %s)" % self.term(option.group(1), value[1])
+        result = re.match(r"^Result\s*<(.+)>$", kind)
+        if result:
+            tag, payload = value
+            inner = _st_type_args(result.group(1))[tag == "Err"]
+            return f"({tag} ({self.term(inner, payload)}))"
         listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+?)(?:;\s*\w+)?\])$", kind)
         if listed:
             each = listed.group(1) or listed.group(2)
@@ -16589,8 +16912,8 @@ class _StHelpers:
         return self.function(name, f.generics, params, returns, where,
                              self.clauses(("requires",), extra + ensures), body)
 
-    def inputs(self, name, values):
-        """A caller with literal inputs: it is proved only if they meet every `requires`."""
+    def inputs(self, name, values, exclude=None):
+        """A literal call: prove its `requires` and, if asked, that its result cannot be `exclude`."""
         body, args = [], []
         for n, ((p, kind, how), v) in enumerate(zip(self.f.params, values)):
             kind = self.concrete(kind)
@@ -16600,6 +16923,9 @@ class _StHelpers:
             args.append({"own": "", "ref": "&", "mut": "&mut "}[how] + "a%d" % n)
         returns = self.concrete(self.f.returns) if self.returnable() else ""
         body.append("let r = %s;" % self.call(args))
+        if exclude is not None:
+            body.append(f"let other = {self.types.code(returns, exclude)};")
+            body.append("prove! { r ≡ other → ⊥ };")
         if returns:
             body.append("r")
         return self.function(name, "", [], returns, "", [], body)
@@ -16872,6 +17198,7 @@ class _Strength(Prove):
 class _StVerdict:
     def __init__(self, f, verdict, why="", witness=None, seconds=None):
         self.f, self.verdict, self.why, self.witness, self.seconds = f, verdict, why, witness, seconds
+        self.examples = None
 
 
 def _st_canary(path, size):
@@ -16919,7 +17246,7 @@ def _st_pairs(helpers, trials, proved, apart):
             yield (values, a, b), evidence + [apart[key][0]]
 
 
-def _st_one_crate(job, name, functions, types):
+def _st_one_crate(job, name, functions, types, examples=False):
     """The verdicts for these functions of one crate."""
     item = job.items[name]
     root = item["crate"].root
@@ -17064,13 +17391,15 @@ def _st_one_crate(job, name, functions, types):
 
     sent.update((h[0], h) for h in second)
     proved, failed, _ = job.judge(name, canary + second) if second else (set(), {}, {})
+    fixed_inputs = {} if examples else None
     for f in needs_input:
         if f not in out:
-            ok = next(("strength_%d_in%d" % (f.number, n) for n in range(len(asked[f]))
-                       if "strength_%d_in%d" % (f.number, n) in proved), None)
-            if ok:
-                rests[f] = ["strength_%d_det" % f.number, ok]
-            out[f] = (_StVerdict(f, "fixed") if ok else
+            ok = next((n for n in range(len(asked[f])) if "strength_%d_in%d" % (f.number, n) in proved), None)
+            if ok is not None:
+                rests[f] = [f"strength_{f.number}_det", f"strength_{f.number}_in{ok}"]
+                if examples:
+                    fixed_inputs[f] = asked[f][ok]
+            out[f] = (_StVerdict(f, "fixed") if ok is not None else
                       _StVerdict(f, "open", "proved equal under its `requires`, but no input that meets them was found "
                                  "(they may contradict each other)"))
 
@@ -17112,12 +17441,82 @@ def _st_one_crate(job, name, functions, types):
         for f in sure:  # which of them it is
             if len(sure) == 1 or not job.passes(name, [sent[h] for h in rests[f]]):
                 out[f] = _StVerdict(f, "open", "a trial proof of just the helpers of this answer doesn't succeed")
+    if examples:
+        _st_examples(job, name, canary, made, out, fixed_inputs)
     return [out[f] for f in functions]
+
+
+def _st_inputs(f, values):
+    return ", ".join("%s = %s" % (p, _st_show(x)) for (p, _, _), x in zip(f.params, values))
+
+
+def _st_examples(job, name, canary, made, out, fixed_inputs):
+    """One call, up to three allowed results and one excluded. A failed proof counts for neither."""
+    def integer(kind):
+        return kind in _ST_UINTS or kind in _ST_SINTS
+
+    trials, helpers = {}, []
+    for f, make in made.items():
+        verdict = out[f]
+        if verdict.verdict == "open" or f.texts("spec") or f.texts("always") or not integer(f.returns):
+            continue
+        if any(how == "mut" or not (integer(k) or k == "bool") for _, k, how in f.params):
+            continue
+        if verdict.witness:
+            values, first, second = verdict.witness
+            allowed = sorted((first[0], second[0]))
+        else:
+            # A fixed result with preconditions already has a checked caller. Otherwise try zeros.
+            values = fixed_inputs.get(f)
+            if values is None:
+                values = tuple(False if k == "bool" else 0 for _, k, _ in f.params)
+            allowed = []
+        verdict.examples = {"inputs": _st_inputs(f, values), "allowed": allowed, "excluded": None}
+        trials[f] = []
+        # Numbers from unrelated functions must not crowd this contract out of the bounded search.
+        numbers = list(dict.fromkeys(_st_numbers(f)))[:6]
+        for n, x in enumerate(_st_integers(f.returns, numbers)):
+            if x in allowed:
+                continue
+            yes, no = (f"strength_{f.number}_{tag}{n}" for tag in ("allow", "exclude"))
+            if not _st_hopeless(f, "ensures", _st_env(f, values, (x, ()))):
+                helpers.append((yes, f.path, f.at, make.twin(yes, values, (x, ())), f.prefix + yes))
+            helpers.append((no, f.path, f.at, make.inputs(no, values, exclude=x), f.prefix + no))
+            trials[f].append((x, yes, no))
+    if not helpers:
+        return
+    proved, _, goals = job.judge(name, canary + helpers)
+    if "strength_canary_det" not in goals:
+        return
+    # Keep these optional checks separate: a missing example must not change the verdict.
+    choices = set()
+    for attempts in trials.values():
+        for index in (1, 2):
+            for attempt in attempts:
+                if attempt[index] in proved:
+                    choices.add(attempt[index])
+                    break
+    chosen = [h for h in helpers if h[0] in choices]
+    if not chosen:
+        return
+    _, _, refused = job.judge(name, canary + [_st_control(h) for h in chosen])
+    checked = [h for h in chosen if h[0] + "_c" in refused]
+    if not checked or not job.passes(name, checked):
+        return
+    passed = {h[0] for h in checked}
+    for f, attempts in trials.items():
+        examples = out[f].examples
+        examples["allowed"].extend(x for x, yes, _ in attempts if yes in passed)
+        # The postconditions may contradict each other on just this input. In that case
+        # a caller can rule out every result. Show an exclusion only alongside a witness.
+        if examples["allowed"]:
+            examples["allowed"].sort()
+            examples["excluded"] = next((x for x, _, no in attempts if no in passed), None)
 
 
 def _st_witness(v):
     values, a, b = v.witness
-    inputs = ", ".join("%s = %s" % (p, _st_show(x)) for (p, _, _), x in zip(v.f.params, values))
+    inputs = _st_inputs(v.f, values)
     mutable = [p for p, _, how in v.f.params if how == "mut"]
 
     def say_one(outcome):
@@ -17186,8 +17585,7 @@ def _st_run(args, work):
             functions += more
         for f in functions:
             f.number, number = number, number + 1
-            for _, clause in f.clauses:
-                numbers += [int(x) for x in re.findall(r"(?<![\w.^])\d{1,20}(?![\w.^])", clause)]
+            numbers.extend(_st_numbers(f))
         ctors = _st_constructors(functions)
         if args.function:
             functions = [f for f in functions if f.name in args.function or f.title in args.function]
@@ -17211,10 +17609,10 @@ def _st_run(args, work):
             if args.each:
                 for f in functions:
                     at = time.monotonic()
-                    verdicts += [(name, v) for v in _st_one_crate(job, name, [f], types)]
+                    verdicts += [(name, v) for v in _st_one_crate(job, name, [f], types, args.examples)]
                     verdicts[-1][1].seconds = time.monotonic() - at
             else:
-                verdicts += [(name, v) for v in _st_one_crate(job, name, functions, types)]
+                verdicts += [(name, v) for v in _st_one_crate(job, name, functions, types, args.examples)]
         job.write(name, [])
         if any(name in job.items[other]["deps"] for other in order):
             status, text = job.check_crate(name, False)
@@ -17238,15 +17636,24 @@ def _st_report(args, job, verdicts, passed_over, seconds):
             entry = {"crate": name, "function": f.title, "place": place, "verdict": v.verdict, "why": v.why or None,
                      "witness": _st_witness(v) if v.witness else None, "on_purpose": f.reason,
                      "total": not partial, "seconds": v.seconds and round(v.seconds, 2)}
+            if args.examples:
+                entry["examples"] = v.examples
             print(json.dumps(entry, ensure_ascii=True))
             continue
         print("%-6s %s  %s:%s%s%s" % (v.verdict, f.title, name, place,
                                        "  (not #[total]: nothing on a panic or no end)" if partial and v.verdict != "open" else "",
                                        "  %.1fs" % v.seconds if v.seconds is not None else ""))
-        if v.witness:
+        if v.examples:
+            e = v.examples
+            print("       " + (e["inputs"] or "no inputs"))
+            print("       allowed results found: " + (", ".join(map(str, e["allowed"])) or "none"))
+            print("       ruled out: " + (str(e["excluded"]) if e["excluded"] is not None else "none found"))
+        elif v.witness:
             w = _st_witness(v)
             print("       %s\n       keeps the contract: %s\n       keeps it too:       %s"
                   % (w["inputs"] or "no inputs", w["first"], w["second"]))
+        elif args.examples:
+            print("       no examples found")
         if v.witness and any(isinstance(x, dict) and "made" in x for x in v.witness[0]):
             print("       (an input made by a public constructor, whose `ensures` is taken at its word: "
                   "`prove` checks it)")
@@ -17308,9 +17715,14 @@ _RUN_LIMIT = 10.0  # seconds that `watch --run` lets the program run
 _WATCH_STATUS = re.compile(r"^\s+(Compiling|Checking|Finished|Running|Proving|Linking|Fresh)\b")
 
 
+def _for_the_target():
+    """What stands after a word that something is proved. On Windows `build` makes another program than the one that the proof is about."""
+    return " for %s, not for Windows" % PROOF_TARGET if IS_WINDOWS else ""
+
+
 def not_checked_note():
     """The last line of every check: what it was, and which command proves."""
-    return NOT_CHECKED + "; `cargo rattle prove` proves them%s." % (", on Linux only" if IS_WINDOWS else "")
+    return NOT_CHECKED + "; `cargo rattle prove` proves them%s." % (" for " + PROOF_TARGET if IS_WINDOWS else "")
 
 
 class CheckResult:
@@ -18264,8 +18676,6 @@ class Watch:
         """Between two looks: start the proof when you have been quiet, and show what a command that ran beside us ended with."""
         if self.prove_at is not None and self.clock() >= self.prove_at and self.result and self.result.ok:
             self.prove_at = None
-            if IS_WINDOWS:
-                return
             phase = self.phases["prove"] = _Phase("prove", self._command("prove", "--message-format", "json"),
                                                   self.folder, 3600).start()
             self.proof = {"state": "proving"}
@@ -18407,6 +18817,7 @@ class Watch:
             elif s.get("assumed") or s.get("assumed_may_lack"):
                 count += ", up to assumptions (%sforeign functions: `cargo rattle status`)" % (
                     "" if s.get("assumed") else "there may be ")
+            count += _for_the_target()
             return p("good", "proof  PROVED") + "  %s%s" % (count, "  %.1f s" % s["seconds"] if s.get("seconds") else "")
         if state == "refused":
             return p("bad", "proof  NOT PROVED") + "  `cargo rattle prove` said %s (%d goal%s, %d error%s); run it to read them" % (
@@ -18419,11 +18830,11 @@ class Watch:
                     text += "  changed since the proof: %s%s" % (", ".join(names[:5]), " and %d more" % (len(names) - 5) if len(names) > 5 else "")
                 else:
                     text += "  %s" % (_plain(s.get("why") or "") or "the files changed since the proof")
-            elif s["unproved"] and (IS_WINDOWS or not s.get("why") or s["why"].startswith(NOT_PROVED_HERE)):
+            elif s["unproved"] and (not s.get("why") or s["why"].startswith(NOT_PROVED_HERE)):
                 one = s["unproved"] == 1
                 text += "  %d function%s a contract that no proof covers; `cargo rattle prove` proves %s%s" % (
                     s["unproved"], " states" if one else "s state", "it" if one else "them",
-                    " (Linux only)" if IS_WINDOWS else "")
+                    " for " + PROOF_TARGET if IS_WINDOWS else "")
             else:  # `prove` may have said yes and still not cover this, a library alone for one: what `status` says
                 text += "  " + (_plain(s.get("why") or "") or "`cargo rattle status` says what is open")
             return text
@@ -18529,16 +18940,10 @@ def watch_lock(args):
         die("%s is not a plain file" % path)
     file = os.fdopen(handle, "r+b")
     try:
-        if os.name == "nt":
-            import msvcrt
-            file.seek(0)
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock_now(file)
     except OSError as e:
         file.close()
-        if not isinstance(e, PermissionError if os.name == "nt" else BlockingIOError):  # what each says of a lock that is held
+        if not isinstance(e, BlockingIOError):
             die("%s cannot be locked: %s: name a folder on a local disk with --target-dir" % (path, e.strerror or e))
         die("another `cargo rattle watch` is running in this package: stop it first (Ctrl+C), or give this one "
             "its own folder with --target-dir")
@@ -18570,7 +18975,7 @@ def watch_flags(p):
                    "(stopped after %d seconds, or by your next save)" % _RUN_LIMIT)
     p.add_argument("--test", action="store_true", help="after a check with no error, run `cargo rattle test`")
     p.add_argument("--prove", action="store_true", help="after a check with no error and %d quiet seconds, run "
-                   "`cargo rattle prove` beside the watch (Linux only); a save stops it" % _PROVE_AFTER)
+                   "`cargo rattle prove` beside the watch; a save stops it" % _PROVE_AFTER)
     p.add_argument("--prove-after", type=float, metavar="SECONDS", help=argparse.SUPPRESS)
     p.add_argument("--errors", type=int, metavar="N", default=_WATCH_ERRORS,
                    help="show N errors in full (default: %(default)s); the others are counted")
@@ -18882,9 +19287,11 @@ def cmd_clean(args):
     # What is above the folder to remove must not be a link: the delete would go where it leads. The
     # folder itself may be one, and then only the link is removed.
     guard(project, doomed.parent)
+    lock = target / "prove.lock"
+    had_lock = os.path.lexists(lock)
     held = [] if args.release else _locks_of_a_proof(project, target)
     if not all(map(_lock_alone, held)):
-        die("a `cargo rattle prove` is running with %s as its target folder: wait for it, or stop it" % target)
+        die("a `cargo rattle prove` is running with %s as its target folder (or another `clean` of it): wait for it, or stop it" % target)
     if not os.path.lexists(doomed):
         if not args.release:
             _forget_proof_cache(project)
@@ -18899,26 +19306,64 @@ def cmd_clean(args):
     else:
         drop_links_below(doomed)  # a link inside is removed itself, and nothing is read or deleted through it
         for path in doomed.rglob("*"):
-            if path.is_file():
+            if path.is_file() and (had_lock or path != lock):
                 files += 1
                 size += path.stat().st_size
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(doomed, onexc=_make_writable)
+        if IS_WINDOWS and any(held):
+            _remove_but_the_lock(doomed, lock)
         else:
-            shutil.rmtree(doomed, onerror=_make_writable)
+            _remove_folder(doomed)
     if not args.release:
         _forget_proof_cache(project)
+    if IS_WINDOWS and any(held):  # Windows removes no file that Python has open, so the lock goes last, when nothing else is there
+        for file in filter(None, held):
+            file.close()
+        try:
+            os.chmod(lock, 0o666)  # Windows removes no file that is only to be read
+            lock.unlink()
+            doomed.rmdir()
+        except OSError:
+            print("note: %s stays: another command works in it by now" % doomed, file=sys.stderr)
     say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
 
 
+def _remove_folder(folder):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=_make_writable)
+    else:
+        shutil.rmtree(folder, onerror=_make_writable)
+
+
+def _remove_but_the_lock(folder, lock):
+    """Removes all that is in FOLDER, but not the file LOCK."""
+    for path in folder.iterdir():
+        if path.is_dir() and not is_link(path):
+            _remove_folder(path)
+        elif path != lock:
+            try:
+                path.unlink()
+            except PermissionError as e:
+                _make_writable(os.unlink, path, e)
+
+
 def _locks_of_a_proof(project, target):
-    """The files that a `prove` with the target folder TARGET locks, opened, as far as there are any."""
+    """The files that a `prove` with the target folder TARGET locks, opened, as far as there are any. Windows has no second
+    lock outside of TARGET. So the one in it is made there, or a `prove` that starts later would not meet this command."""
     held = [_outer_lock(project, target, make=False)]
     try:
-        if not IS_WINDOWS and not is_link(target):
-            held.append(os.fdopen(os.open(str(target / "prove.lock"), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK), "r+"))
-    except OSError:
+        if not is_link(target) and not is_link(target / "prove.lock"):
+            make = os.O_CREAT if IS_WINDOWS and target.is_dir() else 0
+            how = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            try:
+                file = os.open(str(target / "prove.lock"), os.O_RDWR | make | how, 0o644)
+            except PermissionError:  # a file that is only to be read has the lock of a proof all the same
+                file = os.open(str(target / "prove.lock"), os.O_RDONLY | how)
+            held.append(os.fdopen(file, "rb"))
+    except FileNotFoundError:
         pass
+    except OSError as e:
+        if IS_WINDOWS:  # where no other lock can tell of a proof
+            die("%s cannot be opened (%s), so a `cargo rattle prove` may be running: stop it, or remove the file" % (target / "prove.lock", e.strerror or e))
     return held
 
 
@@ -19010,9 +19455,7 @@ def _doctor_check_arch():
 
 
 _INSTALL_URL = "https://rattlefoundation.org/install/"
-# Proofs run on Linux only. rattle/docs/FIRST-PROOF.md says the same about WSL 2: it has not been tried.
-_WSL_FIX = ("proofs need Linux: unpack the Linux compiler package from %s on a Linux computer and run "
-            "cargo rattle there; whether it works inside WSL 2 has not been tried" % _INSTALL_URL)
+_NO_KIT_FIX = "get a compiler package with a `prove` folder from %s" % _INSTALL_URL
 _FOLDER_FIX = "run this from a folder that exists and that you can read, and check that your home folder is there"
 _DOCTOR_SECONDS = 180  # one step of the trial package; a step that takes longer is a hang
 _MIN_FREE_MEMORY = 1536 << 20  # the proof of the smallest package peaks at about 1.15 GiB
@@ -19078,21 +19521,26 @@ def _doctor_check_stdlib(compiler):
     return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
 
 
+def _windows_without_kit(compiler):
+    """Whether COMPILER is a package for Windows as they were up to preview 4: without a proof kit, and nothing is wrong with it."""
+    return IS_WINDOWS and not os.path.lexists(compiler.exe.parent / "prove")
+
+
 def _doctor_check_prove_kit(compiler, quick=False):
     """The proof kit (prove/KIT.json) beside the compiler, read as `prove` reads it: every file
     there, with its size and hash, and the kit made for this very compiler. `prove` may take a kit by the size and
     times that an earlier full check sealed (see `_KitSeal`). `doctor` is the place that asks what is in the files
     now, so it reads and hashes every file (about 2.4 s for the 10,838 files of a package, with 4 processors). Only
     `--quick` takes the seal, and then it says so, and does not say that the files were read."""
-    if IS_WINDOWS:
-        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX
     if compiler is None:
         return "skip", "Proof kit", "no compiler", None
+    if _windows_without_kit(compiler):
+        return "skip", "Proof kit", "this compiler package for Windows has none, so it proves nothing", _NO_KIT_FIX
     try:
         kit = Kit.load(compiler, sealed=quick)
     except SystemExit as e:  # die() has the reason: a file missing, another compiler, a changed file
         return ("error", "Proof kit", unprefixed(str(e)),
-                "use the cargo-rattle and the rattle of one Linux package from %s" % _INSTALL_URL)
+                "use the cargo-rattle and the rattle of one package from %s" % _INSTALL_URL)
     except OSError as e:
         return "error", "Proof kit", str(e), "unpack the package again from %s" % _INSTALL_URL
     if kit.by_seal:
@@ -19293,7 +19741,7 @@ _LOW_MEMORY = ("the system stopped it for lack of memory (the proof of the small
 
 
 def _doctor_trial(compiler):
-    """A new package, made in a temporary folder, built, run and (on Linux) proved with `compiler`:
+    """A new package, made in a temporary folder, built, run and (with a proof kit) proved with `compiler`:
     the one way to know that all of it works together. Returns the results of `Trial build` and
     `Trial proof`."""
     skipped = ("skip", "Trial proof", "no working trial build", None)
@@ -19318,11 +19766,12 @@ def _doctor_trial(compiler):
                        % args[0])
                 return [("error", "Trial build", "%s: %s" % (what, said), fix), skipped]
         build = ("ok", "Trial build", "a new package built and ran", None)
-        if IS_WINDOWS:
-            return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]
+        if _windows_without_kit(compiler):
+            return [build, ("skip", "Trial proof", "no proof kit (see Proof kit)", None)]
         status, said, _, seconds = _doctor_step(["prove"], package, compiler)
         if status == 0:
-            return [build, ("ok", "Trial proof", "a new package was proved in %.0f s" % seconds, None)]
+            return [build, ("ok", "Trial proof", "a new package was proved%s in %.0f s"
+                            % (_for_the_target(), seconds), None)]
         fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else
                "run `cargo rattle new hello` and `cargo rattle prove` yourself to read the whole message")
         return [build, ("error", "Trial proof", "%s: %s" % ("prove failed" if status else "prove", said), fix)]
@@ -19493,18 +19942,25 @@ def _name_guess(name):
     return re.sub(r"[^a-z0-9_-]", "", text.lower().replace(" ", "-"))
 
 
-def package_name_problem(name):
-    """Why `name` is not a package name, or None."""
+def _reserved_crate_name(name):
     cname = crate_name_for(name)
     if cname in _WINDOWS_DEVICES:
         return "`%s` is the name of a device of Windows" % name
-    if _NAME_OK.match(name) and cname not in _DOC_LIBRARIES:
-        return None
     if cname in _DOC_LIBRARIES:
         return "`%s` is a crate of the standard library" % name
+    # The compiler's command line refuses the first four. The resolver reserves
+    # the path `use` for an object's list of versions.
+    if cname in ("crate", "extern", "self", "super", "use"):
+        return "`%s` is reserved by the compiler" % name
+    return None
+
+
+def package_name_problem(name):
+    """Why `name` is not a package name, or None."""
+    if _NAME_OK.match(name):
+        return _reserved_crate_name(name)
     guess = _name_guess(name)
-    hint = (" (try `%s`)" % guess
-            if _NAME_OK.match(guess) and crate_name_for(guess) not in _DOC_LIBRARIES else "")
+    hint = " (try `%s`)" % guess if _NAME_OK.match(guess) and not _reserved_crate_name(guess) else ""
     return ("`%s` is not a package name: use lowercase letters, digits, underscores and "
             "dashes, starting with a letter%s" % (name, hint))
 
@@ -22702,7 +23158,7 @@ def install_toolchain(name, source, sha256, force, size=None, sha512=None, recor
             folder = unpack_toolchain(archive, work / "new")
         (folder / TOOLCHAIN_RECORD).write_text(json.dumps(
             {**(record or {}), "format_version": TOOLCHAIN_FORMAT_VERSION, "sha256": sha256,
-             "source": source}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+             "source": source}, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         if force and os.path.lexists(dest):  # the old one goes with `work`
             os.rename(dest, work / "old")
         try:
@@ -23722,11 +24178,12 @@ def main():
     p.set_defaults(fn=cmd_antt_lsp, no_values=True, quiet=True, offline=True)
 
     p = sub.add_parser(
-        "prove", help="prove the package: its contracts, with the compiler package's proof kit (Linux only)",
+        "prove", help="prove the package for x86_64-linux: its contracts, with the compiler package's proof kit",
         description="Check the contracts and proofs of the package and of the crates it needs, in "
                     "the right order, with the steps that the Bazel rules run, and the standard "
                     "library's results from the proof kit (the `prove/` folder of the compiler "
-                    "package). Every file of the kit is checked against its KIT.json first. A "
+                    "package). The proof is about the program for x86_64-linux, also on Windows. "
+                    "Every file of the kit is checked against its KIT.json first. A "
                     "program also gets a verdict, and is written to target/prove. Nothing is "
                     "said to be proved unless every step ran and passed.")
     build_flags(p)
@@ -23772,7 +24229,7 @@ def main():
     p.set_defaults(fn=cmd_prove)
 
     p = sub.add_parser(
-        "strength", help="say for each public function whether its contract fixes the result (Linux only)",
+        "strength", help="say for each public function whether its contract fixes the result",
         description="A proof says that the code keeps its contract, and a contract that says too little is "
                     "kept by wrong code too. For each public function this asks, in a copy of the package, whether "
                     "two calls with the same inputs must give the same result: fixed (they must), loose (with a "
@@ -23785,6 +24242,8 @@ def main():
                    help="only this function (or TYPE::NAME); may be given again")
     p.add_argument("--list", action="store_true", help="only list the functions that would be asked about")
     p.add_argument("--each", action="store_true", help="ask about one function at a time and time each (slower)")
+    p.add_argument("--examples", action="store_true",
+                   help="try to show three allowed integer results and one ruled out for the same input")
     p.add_argument("--deny-loose", action="store_true",
                    help="end with status 101 if a function is loose and is not marked so")
     p.add_argument("--message-format", choices=("human", "json"), default="human",

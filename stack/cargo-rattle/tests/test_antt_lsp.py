@@ -210,6 +210,7 @@ signal.pause()
         self.start("--compiler", str(compiler), "--crate", "app", "--startup-timeout", str(seconds),
                    env=dict(os.environ, TMPDIR=str(self.root)))
         self.uri = (self.root / "proofs/Lib.antt").as_uri()
+        self.opened_at = time.monotonic()
         self.send("textDocument/didOpen", {"textDocument": {"uri": self.uri, "version": 1, "text": "mod proofs"}})
         if replay == 2:
             other = (self.root / "proofs/Other.antt").as_uri()
@@ -247,8 +248,12 @@ signal.pause()
         self.ended(143)
 
     def test_deadline_and_retry_with_a_full_socket(self):
-        first = self.launch("theorem", seconds=1)
+        # The deadline includes starting the worker. On a busy machine one
+        # second can expire before the retry writes its pid to the pipe.
+        seconds = 3
+        first = self.launch("theorem", seconds=seconds)
         self.assertIn("--startup-timeout", str(self.read(5)))
+        self.assertGreaterEqual(time.monotonic() - self.opened_at, seconds)
         self.assertNotEqual(first, self.started())
         self.assertIn("--startup-timeout", str(self.read(5)))
         self.send("textDocument/didSave", {"textDocument": {"uri": self.uri}})

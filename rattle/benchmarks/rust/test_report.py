@@ -7,7 +7,7 @@
 
 Standard library only. No measurement is made; every number below is invented.
 """
-import copy, os, subprocess, sys, unittest
+import os, subprocess, sys, unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -123,6 +123,30 @@ class Page(unittest.TestCase):
         self.assertIn("2.0 (v3 + LTO)", text)
         self.assertIn(f"all {len(RUST_RUN)} Rust builds", text)
         self.assertNotIn("three Rust columns", text)
+
+    def test_a_missing_time_cannot_hide_a_loss_or_remove_a_rust_build(self):
+        for variant in RUST_RUN + ["rattle-O3"]:
+            r = make(["sieve", "sort"])
+            set_run(r, "sieve", "rattle-O3", 1.5)
+            set_run(r, "sort", "rust-release-fat", 0.5)
+            key = variant + "/sieve"
+            del r["run"][key]
+            for render in (page, report.text_tables):
+                with self.subTest(key=key, render=render.__name__), self.assertRaisesRegex(SystemExit, key):
+                    render(r)
+
+    def test_a_whole_program_missing_from_the_run_is_named(self):
+        for selection in ({"program_lines": {"sort": 19, "sieve": 33}}, {"args": {"only": "sort,sieve"}}):
+            r = make(["sort"])
+            r.update(selection)
+            with self.subTest(selection=selection), self.assertRaisesRegex(SystemExit, "sieve"):
+                report.text_tables(r)
+
+    def test_a_new_program_among_known_ones_cannot_drop_out_of_the_totals(self):
+        r = make(["sort", "larger_sort"])
+        for render in (page, report.text_tables):
+            with self.subTest(render=render.__name__), self.assertRaisesRegex(SystemExit, "larger_sort"):
+                render(r)
 
     def test_one_limit_for_no_difference(self):
         r = make()

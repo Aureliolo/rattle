@@ -177,9 +177,12 @@ class Everything(list):
         return True
 
 
-@unittest.skipUnless(COMPILER and sys.platform.startswith("linux"),
-                     "needs a compiler package in $RATTLE_COMPILER, on Linux")
+@unittest.skipUnless(COMPILER and sys.platform.startswith(("linux", "win32")),
+                     "needs a compiler package with a proof kit in $RATTLE_COMPILER")
 class Real(Base):  # not ProveBase, which puts a stand-in in the place of the compiler
+    """The outputs were made on Linux. Windows has to give the same: also there the proof is about the program for Linux."""
+    windows = os.name == "nt"
+
     def test_the_compiler_gives_the_outputs(self):
         for name, wanted in (("proved", 0), ("refused", 101)):
             folder = self.work / ("real-" + name)
