@@ -21,7 +21,7 @@ use antt_tree::syntax::{DeclId, DeclKind, Tm as Written, TmId};
 use antt_tree::{Finding, Place};
 use antt_values::data::spine;
 use antt_values::hash::{Map, Set};
-use antt_values::{Entry, Machine, Node, Open, Tag, Tm, Val, View};
+use antt_values::{ConId, Entry, Machine, Node, Open, Tag, Tm, Val, View};
 use std::rc::Rc;
 
 /// The work for which the values of `let`s are written out to be compared.
@@ -79,8 +79,10 @@ pub struct State {
     pub apart: Set<u32>,
     /// by leaf: the leaf around it; where the body was read, and against what
     read_in: Vec<(u32, Option<(Cx, Goal)>)>,
-    /// by leaf: the levels of its match's variables, each with its place in the patterns
+    /// by leaf: the levels of its match's variables, each with its column and the path from there
     stands: Map<u32, Vec<(u32, PatPlace<K>)>>,
+    /// by leaf under a written motive: the constructor whose fields those columns are
+    case_of: Map<u32, ConId>,
     /// by leaf of a copied clause: what stands at each place that the copies tell apart, over so many entries
     covered: Map<u32, Vec<(Tm, u32, PatPlace<K>)>>,
     /// what a call, a form or a constant became at a leaf
@@ -246,8 +248,8 @@ impl El<'_, '_> {
                 let all = Vec::from_iter(all.iter().map(&mut by_names));
                 all.windows(2).any(|it| it[0].is_none() || it[0] != it[1])
             });
-            let differ = differ && !self.come_of_one_term(&all, shared, &mut unnamed);
-            if let (Written::Call(call), true) = (self.tree[e], differ && self.calls_a_tactic(e)) {
+            let differ = differ && self.calls_a_tactic(e) && !self.come_of_one_term(&all, shared);
+            if let (Written::Call(call), true) = (self.tree[e], differ) {
                 let tactic = Thing::Item(self.tree[call].tactic);
                 return Err(
                     NotYetSupported::CallInATypeGivesTwoTerms { tactic }.at(self.tree.at(e))
@@ -259,7 +261,8 @@ impl El<'_, '_> {
 
     /// The term with a number for each variable that all readings give it: as it stands (0), with the values of `let`s for their names
     /// (1), or with names for such values (2). A variable that the text does not name goes by its place (`unnamed`: those met so far).
-    /// `stands`: is given what each name and each place has here, in the same numbers.
+    /// `stands`: is given what each name and each place has here, in the same numbers; then a place is one in the matched value, also
+    /// under a written motive.
     fn by_names(
         &mut self,
         (cx, tm): (Cx, Tm),
@@ -296,7 +299,7 @@ impl El<'_, '_> {
         let places = match self.m.moved_off(bare, cx.depth(), &plain) {
             Some(it) if how < 2 && stands.is_none() => return Some(it),
             Some(_) if stands.is_none() => Vec::new(),
-            _ => self.places_of_the_unnamed(cx, unnamed),
+            _ => self.places_of_the_unnamed(cx, unnamed, stands.is_some()),
         };
         let put = |m: &mut Machine, l| match name(l) {
             Some(x) => Some(m.out().var(x)),
@@ -355,16 +358,11 @@ impl El<'_, '_> {
 
     /// Whether one term over the names of the text and the places in its patterns gives all readings: wherever two of them part, one
     /// name or one place has in each reading what that reading has there.
-    fn come_of_one_term(
-        &mut self,
-        all: &[(Cx, Tm)],
-        shared: u32,
-        unnamed: &mut Vec<InPatterns>,
-    ) -> bool {
-        let (mut readings, mut stands) = (Vec::new(), Vec::new());
+    fn come_of_one_term(&mut self, all: &[(Cx, Tm)], shared: u32) -> bool {
+        let (mut readings, mut stands, mut unnamed) = (Vec::new(), Vec::new(), Vec::new());
         for &it in all {
             let mut here = Map::default();
-            let Some(tm) = self.by_names(it, shared, 1, unnamed, Some(&mut here)) else {
+            let Some(tm) = self.by_names(it, shared, 1, &mut unnamed, Some(&mut here)) else {
                 return false;
             };
             readings.push(tm);
@@ -381,10 +379,11 @@ impl El<'_, '_> {
         let rows = Vec::from_iter(rows.map(|at| each(&at)));
         let (mut todo, mut met) = (vec![(readings, 0)], Set::default());
         while let Some((here, under)) = todo.pop() {
-            self.m.meter.probe();
+            self.m.deeper();
             if here.iter().all(|&it| it == here[0]) || !met.insert((here.clone(), under)) {
                 continue;
             }
+            self.m.meter.walk((rows.len() * here.len()) as u64);
             let mut stands_here = |row: &Vec<Tm>| {
                 let mut both = row.iter().zip(&here);
                 both.all(|(&value, &it)| self.m.shift(value, under) == it)
@@ -396,9 +395,9 @@ impl El<'_, '_> {
             let kids = Vec::from_iter(here.iter().map(|&it| Vec::from_iter(terms.kids(it))));
             let alike = |k: usize| {
                 let binds = |k: usize| kids[k].iter().map(|it| it.1);
-                terms.alike_but_children(here[0], here[k]) && binds(0).eq(binds(k))
+                terms.same_former(here[0], here[k]) && binds(0).eq(binds(k))
             };
-            if kids[0].is_empty() || !(1..here.len()).all(alike) {
+            if !(1..here.len()).all(alike) {
                 return false;
             }
             for (k, &(_, more)) in kids[0].iter().enumerate() {
@@ -408,12 +407,20 @@ impl El<'_, '_> {
         true
     }
 
-    /// The variables of the matches around, each with the number in `unnamed` of its place in their patterns.
-    fn places_of_the_unnamed(&self, cx: Cx, unnamed: &mut Vec<InPatterns>) -> Vec<(u32, u32)> {
-        let mut places = Vec::new();
+    /// The variables of the matches around, each with the number in `unnamed` of its place in their patterns. `in_the_value`: under a
+    /// written motive that is a place in the matched value, and not the field's column.
+    fn places_of_the_unnamed(
+        &self,
+        cx: Cx,
+        unnamed: &mut Vec<InPatterns>,
+        in_the_value: bool,
+    ) -> Vec<(u32, u32)> {
+        let (state, mut places) = (&self.matches.again, Vec::new());
         for (around, leaf) in self.leaves_around(cx).into_iter().enumerate() {
-            for (l, place) in self.matches.again.stands.get(&leaf).into_iter().flatten() {
-                places.push((*l, number_of(unnamed, around, place)));
+            let case_of = state.case_of.get(&leaf).filter(|_| in_the_value);
+            for (l, place) in state.stands.get(&leaf).into_iter().flatten() {
+                let place = case_of.map_or_else(|| place.clone(), |&c| place.beneath(c));
+                places.push((*l, number_of(unnamed, around, &place)));
             }
         }
         places
@@ -440,8 +447,15 @@ impl El<'_, '_> {
         leaves
     }
 
-    /// Notes where the variables of a match stand in its patterns at this leaf.
-    pub fn note_the_places(&mut self, cx: Cx, label: &Label<K>, level: impl Fn(&Self, X) -> u32) {
+    /// Notes where the variables of a match stand in its patterns at this leaf. `case_of`: under a written motive, the constructor whose
+    /// fields the columns are.
+    pub fn note_the_places(
+        &mut self,
+        cx: Cx,
+        label: &Label<K>,
+        case_of: Option<ConId>,
+        level: impl Fn(&Self, X) -> u32,
+    ) {
         let mut stands = Vec::new();
         let columns = label.columns.iter().enumerate();
         let mut todo = Vec::<(PatPlace<K>, Slot)>::from_iter(
@@ -460,6 +474,10 @@ impl El<'_, '_> {
         }
         let leaf = self.ambient(cx).leaf;
         self.matches.again.stands.insert(leaf, stands);
+        self.matches
+            .again
+            .case_of
+            .extend(case_of.map(|c| (leaf, c)));
     }
 
     /// Notes what this copy of a clause has at the places that tell it from the others, over `depth` entries.

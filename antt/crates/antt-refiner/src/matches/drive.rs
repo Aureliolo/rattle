@@ -1072,15 +1072,10 @@ impl Judge<'_, '_, '_> {
 
     /// What stands at each place at which a copied clause takes one case of several.
     fn covered(&mut self, leaf: &Leaf<K>) -> Ask<Vec<(Tm, PatPlace<K>)>> {
-        let (label, mut all) = (&leaf.nodes.label, Vec::new());
+        let mut all = Vec::new();
         for (place, _) in &leaf.covers {
-            let column = label.columns.get(place.column).copied();
-            let mut steps = place.path.iter();
-            let slot = steps.try_fold(column, |slot, &step| {
-                slot.map(|it| label.row(it).parts.at(step))
-            });
-            if let Some(slot) = slot.flatten() {
-                let (now, _) = label.row(slot).held.read(self, &label.trail)?;
+            if let Some(slot) = leaf.slot_at(place) {
+                let (now, _) = leaf.nodes.label.read(self, slot)?;
                 all.push((self.el.quote(self.cx, now.val), place.clone()));
             }
         }
@@ -1303,7 +1298,8 @@ impl Judge<'_, '_, '_> {
         cx = self.el.in_a_copy(cx);
         cx = self.el.a_new_leaf(cx);
         let level = |el: &El, x: X| el.matches.store.binders[x.0 as usize].level;
-        self.el.note_the_places(cx, &leaf.nodes.label, level);
+        let its_con = leaf.case_of.map(|it| it.0);
+        (self.el).note_the_places(cx, &leaf.nodes.label, its_con, level);
         if self.el.tree.calls() > 0 && !leaf.covers.is_empty() {
             let covered = self.covered(&leaf)?;
             self.el.note_the_covered(cx, self.cx.depth(), covered);
