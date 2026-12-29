@@ -1123,7 +1123,8 @@ files:
   - {"path": "rattle/library/core/src/lang/rust/slices.rt", "change": "edited", "why": "`strip_circumfix` (#881); Contracts for the Rust dialect's methods of slices: what `strip_prefix` leaves, the bounds of `binary_search`, and that sorting and selecting keep the elements (#235); `strip_circumfix` says what it returns (#17)"}
   - {"path": "rattle/library/core/src/num.rt", "change": "edited", "why": "`bool`'s `ok_or` and `ok_or_else` (#881)"}
   - {"path": "rattle/library/core/src/num/nonzero/unsigned.rt", "change": "edited", "why": "the lowest and highest one, and `bit_width` (#881)"}
-  - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the unsigned one-isolation proofs for every width and the return proof for RefCell::replace_with (#17)"}
+  - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the unsigned one-isolation proofs for every width and the return proofs for RefCell::replace_with and array::repeat (#17)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Array/Answers.antt", "change": "edited", "why": "Prove that array::repeat keeps the original for the last position (#17)"}
   - {"path": "rattle/library/core/proofs/Shared/RefCell.antt", "change": "edited", "why": "Connect the callback's final loan to the value that replace_with returns (#17)"}
   - {"path": "rattle/library/core/proofs/Numbers/Integers.antt", "change": "edited", "why": "exports the new `Ones` proof module"}
   - {"path": "rattle/library/core/specs/Lemmas/Numbers/Integers/Bits.antt", "change": "edited", "why": "the bit-position and wrapping-shift lemmas used by the one-isolation proofs"}
@@ -1555,7 +1556,7 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/slice/copies.rt", "change": "edited", "why": "`concat` and `join` of parts that own their elements"}
   - {"path": "rattle/library/third_party/rust/std/src/sync/once.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds; `wait`, `wait_force` and `call_once_force` (#881)"}
   - {"path": "rattle/library/core/proofs/Sequences/Slice/ByWords/Words.antt", "change": "edited", "why": "`read_lanes` cuts its slice by `split_at`, which a `const fn` can call"}
-  - {"path": "rattle/library/core/src/array.rt", "change": "edited", "why": "More methods are `const`, as in Rust; `ensures` for `array::from_mut` (#17)"}
+  - {"path": "rattle/library/core/src/array.rt", "change": "edited", "why": "More methods are `const`, as in Rust; `ensures` for `array::from_mut` and `array::repeat` (#17)"}
   - {"path": "rattle/library/core/src/cell/plain_cell.rt", "change": "edited", "why": "More methods are const, as in Rust; keep the update callback's postcondition (#17); More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/array/traits.rt", "change": "edited", "why": "Give and document the array Index and IndexMut contracts for selection, writeback and panics (#448)"}
   - {"path": "rattle/library/core/tests/sequences/array_items/src/lib.rt", "change": "edited", "why": "Callers that distinguish the original elements of an array from their clones (#17)"}

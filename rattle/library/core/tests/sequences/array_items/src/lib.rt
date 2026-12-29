@@ -60,3 +60,39 @@ pub fn cleared(items: &mut [u8; 2])
     *first = *second;
     *second = 0;
 }
+
+#[partial]
+pub fn zero<T: Clone + Drop>(input: T) -> [T; 0]
+    ensures { result ≡ [] }
+{
+    core::array::repeat(input)
+}
+
+#[partial]
+pub fn one<T: Clone + Drop>(input: T) -> T
+    ensures { result ≡ input }
+{
+    let [only] = core::array::repeat(input);
+    only
+}
+
+#[derive(Drop)]
+struct Tag {
+    id: u8,
+}
+
+impl Clone for Tag {
+    ghost is_clone = { λ _ copy. copy.id ≡ 0 };
+
+    fn clone(&self) -> Tag {
+        Tag { id: 0 }
+    }
+}
+
+#[partial]
+pub fn tagged(id: u8) -> (u8, u8, u8)
+    ensures { result ≡ (0, 0, id) }
+{
+    let [a, b, c] = core::array::repeat(Tag { id });
+    (a.id, b.id, c.id)
+}
