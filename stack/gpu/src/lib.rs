@@ -32,11 +32,25 @@ mod tests;
 
 pub use cublas::{Blas, f32_to_f16_bits};
 pub use memory::{Buffer, Element, Pinned};
-pub use stream::{Event, Scope, Stream};
+pub use stream::{Capture, Event, Graph, Scope, Stream};
 
 use driver::{Api, Handle};
 use gpu_core::{Arg, ArgError, Launch, LaunchError};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::sync::{RwLock, RwLockReadGuard};
+
+/// Serializes context-wide synchronizing driver calls on other threads against an active `Stream::capture`.
+pub(crate) static CAPTURE: RwLock<()> = RwLock::new(());
+
+/// Holds the shared side of `CAPTURE` unless this thread is already inside `Stream::capture` (so a disallowed call
+/// inside a capture closure returns a CUDA error instead of deadlocking).
+pub(crate) fn outside_capture() -> Option<RwLockReadGuard<'static, ()>> {
+    if stream::is_capturing() {
+        None
+    } else {
+        Some(CAPTURE.read().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -50,7 +64,7 @@ pub enum Error {
     Driver { call: &'static str, code: i32 },
     /// A call of cuBLAS failed, with its `cublasStatus_t`.
     Cublas { call: &'static str, code: i32 },
-    /// A buffer was given to the cuBLAS of another `Gpu`.
+    /// A buffer, module, pinned slice or graph was given to another `Gpu`.
     OtherGpu,
     /// The driver refused a module, with what its compiler said.
     Module(String),
@@ -72,7 +86,7 @@ impl std::fmt::Display for Error {
             Error::OldDriver(name) => write!(f, "the CUDA driver lacks `{name}`"),
             Error::Driver { call, code } => write!(f, "{call} failed with CUDA error {code}"),
             Error::Cublas { call, code } => write!(f, "{call} failed with cuBLAS status {code}"),
-            Error::OtherGpu => f.write_str("the buffer belongs to another GPU"),
+            Error::OtherGpu => f.write_str("the resource belongs to another GPU"),
             Error::Module(log) => write!(f, "the driver refuses the module: {log}"),
             Error::NoKernel(name) => write!(f, "the module has no kernel `{name}` that takes only numbers"),
             Error::Arguments(error) => error.fmt(f),
@@ -140,6 +154,7 @@ impl Gpu {
 
     /// Waits for all that has been launched or copied.
     pub fn synchronize(&self) -> Result<(), Error> {
+        let _capture = outside_capture();
         self.enter()?;
         // SAFETY: there is a current context.
         result("cuCtxSynchronize", unsafe { (self.api.context_synchronize)() })
@@ -180,7 +195,7 @@ impl Drop for Gpu {
 }
 
 pub struct Module<'g> {
-    gpu: &'g Gpu,
+    pub(crate) gpu: &'g Gpu,
     handle: Handle,
     /// Kept for the kernels' parameters.
     ptx: String,
@@ -243,6 +258,7 @@ impl Module<'_> {
 
 impl Drop for Module<'_> {
     fn drop(&mut self) {
+        let _capture = outside_capture();
         if self.gpu.enter().is_ok() {
             // SAFETY: the module was loaded once, and nothing of it is kept.
             unsafe { (self.gpu.api.module_unload)(self.handle) };

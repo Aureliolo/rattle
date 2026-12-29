@@ -80,6 +80,7 @@ impl<T: Element> Buffer<'_, T> {
 
 impl<T: Element> Drop for Buffer<'_, T> {
     fn drop(&mut self) {
+        let _capture = crate::outside_capture();
         if self.address != 0 && self.gpu.enter().is_ok() {
             // SAFETY: the address is from `cuMemAlloc_v2`, and is freed once.
             unsafe { (self.gpu.api.memory_free)(self.address) };
@@ -89,7 +90,7 @@ impl<T: Element> Drop for Buffer<'_, T> {
 
 /// Numbers in pages of the host that the system doesn't move, so the device can copy them by itself.
 pub struct Pinned<'g, T: Element> {
-    gpu: &'g Gpu,
+    pub(crate) gpu: &'g Gpu,
     start: *mut T,
     length: usize,
 }
@@ -118,6 +119,7 @@ impl<T: Element> std::ops::DerefMut for Pinned<'_, T> {
 
 impl<T: Element> Drop for Pinned<'_, T> {
     fn drop(&mut self) {
+        let _capture = crate::outside_capture();
         if !self.start.is_null() && self.gpu.enter().is_ok() {
             // SAFETY: the pointer is from `cuMemHostAlloc`, and is freed once.
             unsafe { (self.gpu.api.host_free)(self.start.cast()) };
