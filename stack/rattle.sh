@@ -51,12 +51,12 @@ cd "$(dirname "$0")"
 
 # The library does not build. Its dependents are not built either, and are not listed.
 KNOWN_LIBRARY=(
-  "ui_state|a function item is not Any under Rattle, which Tree::render asks for"
   "lsp|Rattle's std has no std::os::unix::process::CommandExt"
 )
 
 # The library builds, but its tests do not.
 KNOWN_TESTS_DO_NOT_BUILD=(
+  "ui_state|Rattle asks for a sized type in Mapped<User, str> in tests/mapped.rs"
   "foreign|it has no tests, and Rattle's test-list refuses that"
 )
 
@@ -84,6 +84,7 @@ KNOWN_TEST_FAILS=(
   "server::tests::a_failure_in_the_first_piece_gives_a_clean_500_not_a_cut_200|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "server::tests::switch::a_101_hands_the_socket_over_with_the_bytes_read_past_the_request|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "ui_live::tests::a_handler_that_panics_ends_only_its_session|a panic aborts the process under Rattle, so catch_unwind catches nothing"
+  "ui_live::tests::a_state_that_panics_while_it_is_dropped_ends_no_other_connection|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "metrics::tests::a_check_that_panics_fails_alone_and_runs_again_next_time|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "metrics::tests::requests_are_counted_and_timed_by_method_route_pattern_and_status|a panic aborts the process under Rattle, so catch_unwind catches nothing"
 )
@@ -238,6 +239,9 @@ copied_test_root() {
   if [ "$folder" = tls ]; then
     mkdir -p "$out/roots/tls/crypto"
     cp -R "$here/crypto/tls" "$out/roots/tls/crypto/"
+  elif [ "$folder" = ui-web ]; then
+    # lib.rs reads ui.js beside itself. Its tests read hydrate.js one folder above src/.
+    cp "$here/ui-web/src/ui.js" "$out/roots/ui-web/"
   fi
   awk -v dir="$folder/src" '/^(pub(\(crate\))? )?mod [a-z0-9_]+;/ { name = $NF; sub(";", "", name)
     printf "#[path = \"%s/%s.rs\"]\n", dir, name } { print }' "$here/$folder/src/lib.rs" > "$root"
@@ -249,7 +253,7 @@ run_crate() {
   local folder=$1 name=$2 deps=$3 id test expected text status reason passed=0 failed=0
   local log=$out/log/$name root=$here/$folder/src/lib.rs
   [ "$folder" != http ] || root=$here/http/test_root.rs
-  case $folder in crypto|tls|deploy) root=$(copied_test_root "$folder") ;; esac
+  case $folder in crypto|tls|deploy|ui-web) root=$(copied_test_root "$folder") ;; esac
   [ "$(cat "$out/log/$name.lib")" = ok ] || { echo "no library" > "$log.tests"; return; }
   if ! build_crate "$name" "$root" "$out/tests" --tests > "$log.tests.log" 2>&1; then
     echo "failed to build" > "$log.tests"; first_error "$log.tests.log" >> "$log.tests"; return
