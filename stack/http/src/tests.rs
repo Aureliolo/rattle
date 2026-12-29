@@ -4,7 +4,7 @@
 use crate::chunked::{Decoder, Error, Limits, MAX_CHUNK_LINE, MAX_EXCESS};
 use crate::head::{self, Cut};
 use crate::request::{blank_line_from, parse, parse_by_lines, Framing, Parsed, Refused, Request, MAX_HEAD, MAX_HEADERS};
-use crate::response::{chunk, reason, BadHeader, Response, LAST_CHUNK};
+use crate::response::{append_chunk, chunk, reason, BadHeader, Response, LAST_CHUNK};
 use crate::router::{percent_decode, Found, Router};
 
 fn done(input: &str) -> (Request, usize) {
@@ -1033,17 +1033,21 @@ fn streamed_responses_are_chunked_or_until_close_and_never_have_a_length() {
         assert_eq!(Response::new(200).header(name, "chunked"), Err(BadHeader(name.to_string())));
     }
     // Pieces come out in order, once, and an empty one is no chunk.
-    let mut out = Vec::new();
+    let mut out = streamed.to_head_bytes();
+    let start = out.len();
     while let Some(Ok(piece)) = streamed.next_piece() {
-        out.extend(chunk(&piece));
+        append_chunk(&mut out, &piece);
     }
     out.extend_from_slice(LAST_CHUNK);
+    assert_eq!(&out[..start], b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+    let out = &out[start..];
     assert_eq!(out, b"2\r\nab\r\n1\r\nc\r\n0\r\n\r\n");
+    assert!(chunk(b"").is_empty());
     assert!(streamed.next_piece().is_none());
     assert_eq!(chunk(b"0123456789"), b"a\r\n0123456789\r\n");
     assert!(chunk(&[7; 17]).starts_with(b"11\r\n"));
     // What the writer produces, the decoder reads back.
-    assert_eq!(decode(&out, limits()).map(|r| r.0), Ok(b"abc".to_vec()));
+    assert_eq!(decode(out, limits()).map(|r| r.0), Ok(b"abc".to_vec()));
     assert!(Response::text(200, "x").next_piece().is_none());
 }
 
