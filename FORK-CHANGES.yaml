@@ -2158,3 +2158,7 @@ files:
   - {"path": "rattle/library/core/proofs/Sequences/Search.antt", "change": "edited", "why": "Answer the `are_equal-ends` and `are_equal-allowed` goals of `starts_with` and `ends_with` (#452)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Answers.antt", "change": "edited", "why": "The needs record of `PartialEq for Vec` (#452)"}
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the needs record of `PartialEq for Vec` (#452)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/unconditional.rt", "change": "edited", "why": "Look up a clone law as for a call through the same members"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/examples/closures/src/lib.rt", "change": "edited", "why": "Test a callback passed by reference and by value with a direct and an inherited FnMut bound"}
+  - {"path": "rattle/compiler/proving/statements/src/traits/exact_clones.rt", "change": "edited", "why": "Use the shared lookup for an ExactClone law"}
+  - {"path": "rattle/compiler/proving/statements/src/traits/unconditional.rt", "change": "edited", "why": "Use the first route to a bound’s members to find its Unconditional or ExactClone law"}
