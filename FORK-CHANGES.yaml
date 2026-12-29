@@ -2113,3 +2113,4 @@ files:
   - {"path": "rattle/compiler/elaborate/lemmas/Waiting.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
   - {"path": "rattle/compiler/elaborate/specs/Internal/Parts.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
   - {"path": "rattle/compiler/elaborate/specs/Internal/Tasks.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/tests/cases/lib.rt", "change": "edited", "why": "A closure with an `if let` captures only what its pattern binds"}
