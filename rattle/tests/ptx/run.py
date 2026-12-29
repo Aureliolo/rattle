@@ -354,6 +354,24 @@ def vec_aggregates(gpu: Gpu, random_numbers: random.Random, failures: list) -> i
     return 8 * count
 
 
+def mixed_aggregate(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
+    count = 4096
+    rows = [
+        (
+            random_numbers.uniform(-1e6, 1e6),
+            struct.unpack("<f", f32(random_numbers.uniform(-1000.0, 1000.0)))[0],
+            struct.unpack("<f", f32(random_numbers.uniform(-1000.0, 1000.0)))[0],
+        )
+        for _ in range(count)
+    ]
+    given = gpu.buffer(16 * count, b"".join(struct.pack("<dff", a, b, c) for a, b, c in rows))
+    out = gpu.buffer(16 * count)
+    gpu.launch("mixed_aggregate", [given, out, C.c_uint32(count)], (count + THREADS - 1) // THREADS, THREADS)
+    expected = b"".join(struct.pack("<d", a + b) + f32(c + 1.5) + f32(b - 2.25) for a, b, c in rows)
+    check("mixed_aggregate", expected, gpu.read(out, 16 * count), failures)
+    return 3 * count
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -369,6 +387,7 @@ def main() -> int:
     compared += block_sums(gpu, random_numbers, failures)
     compared += atomics(gpu, random_numbers, failures)
     compared += vec_aggregates(gpu, random_numbers, failures)
+    compared += mixed_aggregate(gpu, random_numbers, failures)
     numbers = integers(random_numbers)
     for ty in ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64"]:
         compared += compare(gpu, cpu, f"of_{ty}", numbers, failures)

@@ -486,6 +486,40 @@ pub unsafe extern "C" fn vec_aggregates(
     }
 }
 
+/// 16-byte aligned aggregate mixing `f64` and `f32` fields: vectorized `ld.v2.u64` / `st.v2.u64` accesses overlap the
+/// narrower `f32` field accesses, so `Writer::accessed_text` keeps the local in `.local` memory.
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+pub struct Mixed16 {
+    a: f64,
+    b: f32,
+    c: f32,
+}
+
+/// Loads, copies, transforms, and stores a 16-byte aligned mixed-width aggregate (`f64` beside two `f32`) through the
+/// `.local` fallback path.
+///
+/// # Safety
+///
+/// Each pointer leads to `n` aligned elements in the device's memory; `out` is exclusively writable and does not
+/// overlap `input`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mixed_aggregate(input: *const Mixed16, out: *mut Mixed16, n: u32) {
+    let index = index();
+    if index < n {
+        let at = index as usize;
+        unsafe {
+            let value = *input.add(at);
+            let copy = value;
+            *out.add(at) = Mixed16 {
+                a: copy.a + (copy.b as f64),
+                b: copy.c + 1.5,
+                c: copy.b - 2.25,
+            };
+        }
+    }
+}
+
 macro_rules! kernels {
     ($($name:ident)*) => {$(
         /// # Safety
