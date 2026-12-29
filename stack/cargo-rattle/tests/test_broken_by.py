@@ -787,6 +787,59 @@ class TheProbeIsHeldInCheck(unittest.TestCase):
             self.assertEqual(set(job.numbers()) & {p.pid for p in programs}, {p.pid for p in programs})
         self.assertEqual([p.wait(0) for p in programs], [1] * 12)  # they have ended, by the job
 
+    @unittest.skipUnless(os.name == "nt", "the jobs of Windows")
+    def test_on_windows_a_job_looks_again_for_what_was_started_while_it_ended(self):
+        cargo_rattle._children_end_with_us()
+        real, looks, programs = cargo_rattle._WindowsJob.numbers, [], []
+
+        def start(job):
+            programs.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], creationflags=cargo_rattle._CREATE_SUSPENDED))
+            job.start(programs[-1])
+
+        def numbers(job, room=1):
+            looks.append(real(job, 64))
+            if len(looks) == 1:
+                start(job)  # nobody has seen this one
+            return looks[-1]
+        with mock.patch.object(cargo_rattle._WindowsJob, "numbers", numbers), cargo_rattle._WindowsJob() as job:
+            start(job)
+        self.assertEqual(looks[-1], [])
+        self.assertEqual([p.wait(0) for p in programs], [1, 1])
+
+    @unittest.skipUnless(os.name == "nt", "the jobs of Windows")
+    def test_on_windows_a_job_that_does_not_get_empty_gives_no_answer(self):
+        cargo_rattle._children_end_with_us()
+        with mock.patch.object(cargo_rattle._WindowsJob, "numbers", lambda self: [0]), \
+                mock.patch.object(cargo_rattle._WindowsJob, "patience", 0.1):
+            self.assertEqual(cargo_rattle._bb_exec([sys.executable, "-c", "print(7)"], 20), (None, "what the program started does not end"))
+            with self.assertRaises(KeyboardInterrupt), cargo_rattle._WindowsJob():
+                raise KeyboardInterrupt  # and hides no other error
+
+    @unittest.skipUnless(os.name == "nt", "the other systems have limits for this")
+    def test_on_windows_what_was_printed_after_the_last_look_counts_too(self):
+        with mock.patch.object(cargo_rattle, "_bb_wait", lambda proc, out, seconds: proc.wait()):
+            for more, answer in ((0, (0, "x" * (1 << 20))), (1, (None, "stopped by a limit"))):
+                with self.subTest(more):
+                    code = "print('x' * ((1 << 20) + %d), end='')" % more
+                    self.assertEqual(cargo_rattle._bb_exec([sys.executable, "-c", code], 20), answer)
+
+    @unittest.skipUnless(os.name == "nt", "the jobs of Windows")
+    def test_on_windows_a_program_that_is_not_put_into_the_job_ends_too(self):
+        import ctypes
+        cargo_rattle._children_end_with_us()
+        windll, popen, programs = ctypes.WinDLL, subprocess.Popen, []
+
+        def load(name, **how):
+            dll = windll(name, **how)
+            if name == "kernel32":
+                dll.AssignProcessToJobObject = lambda *_: 0
+            return dll
+        with mock.patch.object(ctypes, "WinDLL", load), \
+                mock.patch.object(subprocess, "Popen", lambda *a, **k: programs.append(popen(*a, **k)) or programs[-1]):
+            status, _ = cargo_rattle._bb_exec([sys.executable, "-c", "import time; time.sleep(60)"], 3)
+        self.assertEqual((status, len(programs)), (None, 1))
+        self.assertIsNotNone(programs[0].poll())  # it has ended, though the job doesn't have it
+
     @unittest.skipUnless(os.name == "nt", "the handles of Windows")
     def test_on_windows_no_handle_stays_open(self):
         import ctypes

@@ -544,6 +544,10 @@ Before the first step, the files that `rattle_library` names (`src/`, and the `.
 `proofs/`) are copied into `target/prove/in/`, and the steps read the copies: a file that you save while it runs, a file
 outside those folders and a link in them change nothing, as in Bazel's sandbox, and a link or a folder that is a link is
 refused. A step runs with the environment that Bazel gives it (nothing of yours), and one command at a time in a target folder.
+On Windows it also gets a folder for temporary files, which `prove` makes in yours (`TMPDIR`, or else `TEMP`) and removes at
+the end. There the proof of a program keeps its tables. They need a disk of this computer that has sparse files, as NTFS
+has, with 8.6 GB free, and a path of at most 187 characters. Otherwise they can take 8 GB of memory for each thread, up to 64 GB: `prove` says so before it starts,
+and `doctor` warns of it.
 A crate named like one of the standard library, with a `src/lib.rt` and a `src/lib.rs`, with a dependency named twice or with
 a setting of the wrong type is refused, as Bazel refuses it.
 
@@ -635,9 +639,9 @@ whole numbers, bools and `&mut` of them as parameters, a number for each, a `req
 goal of an `ensures`. Use it on a package that you wrote or have read: the function can do anything that your user can
 (it gets a group of processes of its own that ends when the ten seconds are up, and limits on memory, on what it writes
 and on processor time, where the system has them, but no more. On Windows `prove` sets none on processor time, and
-Windows has none on what it writes to files of its own. What it prints is limited there too: `prove` stops it over
-1 MiB). `prove --run-values` builds a small program with `rattle build --unproved`, calls the function on the numbers,
-and says what came back:
+Windows has none on what it writes to files of its own. What it prints is limited there too, but not to the byte: `prove`
+looks at the size while the program runs, and stops it over 1 MiB). `prove --run-values` builds a small program with
+`rattle build --unproved`, calls the function on the numbers, and says what came back:
 
 ```text
 broken by: `clamp` (src/lib.rt:9), the `ensures`: I ran clamp(0, 1, 2): it returns 2, and the contract asks for 1.

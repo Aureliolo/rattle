@@ -1026,7 +1026,7 @@ CONTROLS = [
      "test_status", "test_on_windows_the_end_of_a_build_says_which_program_was_proved"),
     ("stack/cargo-rattle/cargo-rattle", "            count += _for_the_target()\n", "",
      "test_check_watch", "test_each_line_on_a_proof_names_its_target_on_windows"),
-    ("stack/cargo-rattle/cargo-rattle", "% (_for_the_target(), seconds), None)]", "% (\"\", seconds), None)]",
+    ("stack/cargo-rattle/cargo-rattle", "% (_for_the_target(), seconds), why)]", "% (\"\", seconds), why)]",
      "test_doctor", "test_a_proof_names_its_target_on_windows"),
     # --- `--run-values` on Windows runs the program for Windows, and said of its answer that it is the one of the program that is proved
     ("stack/cargo-rattle/cargo-rattle", '            other = ran["target"] != PROOF_TARGET', '            other = False',
@@ -1880,6 +1880,33 @@ CONTROLS = [
      'test_prove', 'test_what_a_step_made_is_noted_before_the_other_one_ends'),
     ("stack/cargo-rattle/cargo-rattle", '    return _default_threads() >= 2 and left is not None and left >= _TWO_STEPS_MEMORY', '    return True',
      'test_prove', 'test_room_needs_two_processors_and_memory'),
+    # --- stack/cargo-rattle: on Windows a step without a folder for temporary files takes 7.6 GB for each worker of `verdict`
+    ("stack/cargo-rattle/cargo-rattle", '        env.update(TEMP=temporary, TMP=temporary)', '        env.update(TEMP=temporary)',
+     'test_prove', ('test_the_steps_get_a_folder_of_their_own_that_goes_at_the_end', 'test_it_goes_after_a_no_too',
+                    'test_the_folder_lies_where_the_sentence_about_the_disk_says_that_it_can_be_put',
+                    'test_a_disk_without_sparse_files_and_a_long_path_are_said_too',
+                    'test_little_room_for_a_program_is_said_before_it_starts', 'test_more_threads_than_workers_take_no_more_memory')),
+    ("stack/cargo-rattle/cargo-rattle", '        shutil.rmtree(folder, ignore_errors=True)  # a folder that', '        pass  # a folder that',
+     'test_prove', ('test_the_steps_get_a_folder_of_their_own_that_goes_at_the_end', 'test_it_goes_after_a_no_too',
+                    'test_a_later_run_removes_what_a_killed_one_left_and_nothing_else')),
+    ("stack/cargo-rattle/cargo-rattle", '        with tempfile.NamedTemporaryFile(dir=folder):\n            yield folder', '        yield folder',
+     'test_prove', 'test_a_later_run_removes_what_a_killed_one_left_and_nothing_else'),
+    ("stack/cargo-rattle/cargo-rattle", '                old.rmdir()', '                pass',
+     'test_prove', 'test_a_later_run_removes_what_a_killed_one_left_and_nothing_else'),
+    ("stack/cargo-rattle/cargo-rattle", 'if time.time() - old.stat().st_mtime > 60:', 'if True:',
+     'test_prove', 'test_a_later_run_removes_what_a_killed_one_left_and_nothing_else'),
+    ("stack/cargo-rattle/cargo-rattle", 'shutil.disk_usage(folder).free < _FREE_FOR_TABLES', 'shutil.disk_usage(folder).free <= _FREE_FOR_TABLES',
+     'test_prove', 'test_little_room_for_a_program_is_said_before_it_starts'),
+    ("stack/cargo-rattle/cargo-rattle", '    if len(folder) > _LONGEST_TEMPORARY:', '    if len(folder) >= _LONGEST_TEMPORARY:',
+     'test_prove', 'test_a_disk_without_sparse_files_and_a_long_path_are_said_too'),
+    ("stack/cargo-rattle/cargo-rattle", '    elif not _has_sparse_files(folder):', '    elif False:',
+     'test_prove', 'test_a_disk_without_sparse_files_and_a_long_path_are_said_too'),
+    ("stack/cargo-rattle/cargo-rattle", '8 * min(threads, _WORKERS_OF_A_VERDICT)', '8 * threads',
+     'test_prove', 'test_more_threads_than_workers_take_no_more_memory'),
+    ("stack/cargo-rattle/cargo-rattle", '("ok" if why is None else "warning", "Trial proof"', '("ok", "Trial proof"',
+     'test_doctor', 'test_a_folder_that_can_not_hold_the_tables_of_a_proof_is_a_warning'),
+    ("stack/cargo-rattle/replay-prove-kit.py", 'cargo_rattle._step_environment(temporary)', 'cargo_rattle._step_environment(None)',
+     'test_replay_prove_kit', 'test_a_step_on_windows_gets_a_folder_for_temporary_files_that_goes_with_it'),
     # --- stack/cargo-rattle: what a verdict says, and the programs that are started by their full path
     ("stack/cargo-rattle/cargo-rattle", 'subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
      'subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
@@ -2358,6 +2385,8 @@ COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/a
 
 
 COPY.append("stack/proof_controls.py")
+# What test_prove.py of cargo-rattle compares its own numbers with.
+COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
 
 
 def apply(base, rel, old, new):
