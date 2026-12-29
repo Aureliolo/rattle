@@ -97,6 +97,18 @@ class Recheck(ProveBase):
     def step(self, recipe, crate, kind):
         return next(s for s in recipe if s["args"][0] == kind and s["label"].endswith(":" + crate))
 
+    def test_a_note_beside_the_proofs_is_left_out_as_in_any_proof(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {"proofs/AGENTS.md": "x", "specs/Later.antt.later": "x"})})
+        write(self.kit / "recipe.json", json.dumps(self.recipe))
+        seal(self.compiler)
+        self.exec.calls.clear()
+        status, _, err = self.prove(pkg, "--recheck")
+        self.assertEqual(status, 0, err)
+        self.assertIn("rechecked from its texts", err)
+        lines = [line for line in err.splitlines() if line.startswith("note: ") and ".antt file, so" in line]
+        self.assertEqual(len(lines), 1, err)
+        self.assertIn("Later.antt.later", lines[0])
+
     def test_a_recipe_with_every_step_is_replayed(self):
         status, _, err = self.recheck(self.recipe)
         self.assertEqual(status, 0, err)

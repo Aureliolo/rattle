@@ -14,7 +14,7 @@
 #   DOCKER   the same for docker; the image is built and pushed with it, so it may be on another machine
 #
 # No token is an argument of a program: it goes to docker and curl by their input. Docker keeps its login in
-# $DOCKER_CONFIG_DIR (default under /dev/shm, which is memory) until the script logs out. The project's ID is
+# $DOCKER_CONFIG_DIR (default a new folder under /dev/shm, which is memory; needed with DOCKER) until the script logs out. The project's ID is
 # printed as PROJECT.
 set -euo pipefail
 : "${PROJECT:?set PROJECT to a project in which you may throw things away}"
@@ -93,16 +93,36 @@ retry() {
   "$@"
 }
 
+# docker_config: sets $conf, the folder for docker's login, which holds a token: one that is this user's alone.
+# With DOCKER set, docker may run on a machine where this script can neither make nor check a folder, so the
+# caller names one there.
+docker_config() {
+  if [ -n "${DOCKER_CONFIG_DIR:-}" ]; then
+    conf=$DOCKER_CONFIG_DIR
+    if [ -z "${DOCKER:-}" ]; then
+      [ -e "$conf" ] || mkdir -m 700 "$conf"
+      # (`ls` shows a folder that is no link and that only its owner may enter as d???------.)
+      { [ -O "$conf" ] && [[ $(ls -ld -- "$conf") == d???------* ]]; } ||
+        { echo "DOCKER_CONFIG_DIR must be a folder of your own that nobody else can enter (chmod 700)" >&2; exit 1; }
+    fi
+    return
+  fi
+  [ -z "${DOCKER:-}" ] ||
+    { echo "with DOCKER set, set DOCKER_CONFIG_DIR to a folder of your own (mode 700) on that machine" >&2; exit 1; }
+  # A new name each time, made for this user alone: nobody can have put a file in it.
+  conf=$(mktemp -d "/dev/shm/$id.XXXXXXXXXX")
+  later "rm -rf $conf"
+}
+
 # build_push IMAGE ACCOUNT [CONTAINERFILE]: builds the file (default: the notes image of stack/cloud) and pushes it
 # with a token of ACCOUNT, which needs the right to write to the repository.
 build_push() {
-  local host=$REGION-docker.pkg.dev conf=${DOCKER_CONFIG_DIR:-/dev/shm/$id}
+  local host=$REGION-docker.pkg.dev conf
+  docker_config
   say "build and push"
   (cd "$root" && tar -cf - stack) | dk build -q -f "${3:-stack/cloud/Containerfile}" -t "$1" - >&2
   later "dk rmi $1 > /dev/null"
-  # The folder that held the login, where the docker of DOCKER runs.
-  [ -n "${DOCKER_CONFIG_DIR:-}" ] || later "dk run --rm --network none --memory 256m --cpus 1 -v /dev/shm:/shm rust:1.98.0-bookworm rm -rf /shm/$id"
-  later "dk --config $conf logout $host >&2"
+  later "dk --config $(printf %q "$conf") logout $host >&2"
   login() { gc auth print-access-token --impersonate-service-account="$account_push" | dk --config "$conf" login -u oauth2accesstoken --password-stdin "$host" >&2; }
   account_push=$2
   retry login

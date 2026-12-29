@@ -115,6 +115,125 @@ class Reading(unittest.TestCase):
             self.assertEqual([(n, v) for _, n, _, v in values], wanted)
             self.assertIn("did not read", caveat)
 
+    def test_take_can_wrap_in_the_values_or_at_the_colon(self):
+        # preview 3, c04-clamp and c05-withdraw. A break at the colon leaves no colon.
+        for notes, wanted in [
+            (["Take `known.args.lo` = `1`, `known.args.hi` = `2`",
+              "`known.args.x` = `0`, `known.if-x-lo.value` = `2`: the hypotheses hold, and the goal fails, since",
+              "`known.args.other` = `9` does not hold"],
+             [("lo", 1), ("hi", 2), ("x", 0), ("value", 2)]),
+            (["Take `known.args.balance.new` = `0`, `known.args.balance.old` = `0`, `known.args.amount` = `1`",
+              "the hypotheses hold, and the goal fails, since `known.args.other` = `9` does not hold"],
+             [("balance.new", 0), ("balance.old", 0), ("amount", 1)]),
+        ]:
+            with self.subTest(notes=notes):
+                values, _, _ = cargo_rattle._bb_read(notes)
+                self.assertEqual([(n, v) for _, n, _, v in values], wanted)
+
+    def test_take_without_a_failure_is_not_evidence(self):
+        take = "Take `known.args.x` = `3`"
+        self.assertEqual(cargo_rattle._bb_read([take, "the hypotheses hold"]), (None, None, False))
+        values, _, _ = cargo_rattle._bb_read([take, "All of that holds, and the goal fails, at `known.args.y` = 4"])
+        self.assertEqual([(n, v) for _, n, _, v in values], [("y", 4)])
+
+    def test_the_values_that_the_compiler_says_are_taken_as_they_are(self):
+        start = "all that is known holds, and the goal fails, at "
+        read = lambda text: cargo_rattle._bb_read([start + text, "Take `known.args.a` = `5`: the hypotheses hold, "
+                                                                 "and the goal fails, since it does not hold"])
+        values, caveat, zero = read("v = [7, 9], p = { x: 1, y: -2 }, o = Some((3, 4)), balance.old = 5, "
+                                    "w.len() = 2, w[0] = 7, now.i = 6, if-a.value = NaN (quiet, payload 0), result = 2, usize::BITS = 32")
+        self.assertEqual([(n, v, g) for _, n, g, v in values], [
+            ("v", "[7, 9]", "arg"), ("p", "{ x: 1, y: -2 }", "arg"), ("o", "Some((3, 4))", "arg"),
+            ("balance.old", 5, "arg"), ("w.len()", 2, "arg"), ("w[0]", 7, "arg"), ("now.i", 6, "loop"),
+            ("if-a.value", "NaN (quiet, payload 0)", "step"), ("result", 2, "step"),
+            ("usize::BITS", 32, "step")])
+        self.assertEqual((caveat, zero), (None, False))
+        # a line that is cut off or has other words is not half read: the tactic's own values are
+        for broken in ("v = [7", "a is 3", "1a = 3"):
+            values, _, _ = read(broken)
+            self.assertEqual([(n, v) for _, n, _, v in values], [("a", 5)], broken)
+
+    def test_the_compilers_own_line_is_read_for_lists_options_floats_and_structs(self):
+        # `checked.txt` is what the compiler printed for `rattle/tests/prover/values.sh`
+        read = {function: cargo_rattle._bb_read(goal["notes"])[0] for function, goal in goals_of("checked")}
+        said = {function: values and [(n, v) for _, n, _, v in values] for function, values in read.items()}
+        self.assertEqual(said, {
+            "number": [("a", 3), ("usize::BITS", 32)],
+            "option": [("o", "None"), ("result", 0)],
+            "list": [("v.now", "[2, 0]"), ("result", 0), ("usize::BITS", 32)],
+            "array": [("a", "[2, 0, 0]"), ("result", 0), ("usize::BITS", 32)],
+            "larger": [("a", "-inf"), ("b", "inf"), ("result", "inf")],
+            "below": [("a", "-inf")],
+            "variant": [("s", "Line(1)"), ("result", 1)],
+            "field": [("p.y", 0), ("p.x", 0)],
+            "changed": [("x.new", 1), ("x.old", 0), ("p.0", 1)],
+            "whole": [("p.y", 0), ("q.y", 1), ("p.x", 0), ("q.x", 0)],
+            "behind": [("x.now", 4294967295)],
+            "clock": [("c.now", 1), ("c.end", 0)],
+            "position": [("args.now.i", 9), ("result", 10)],
+            "declared": [("count!", 255)],
+            "unknown": None})
+        self.assertEqual([group for _, _, group, _ in read["position"]], ["arg", "step"])
+
+    def test_a_goal_about_a_parameter_behind_a_reference_is_computed(self):
+        # the goal says `args.x.now`, and so does the value
+        goal = dict(goals_of("checked"))["behind"]
+        values, _, _ = cargo_rattle._bb_read(goal["notes"])
+        self.assertEqual(cargo_rattle._bb_claim(goal["text"], values, goal["notes"]), {
+            "claim": "(x.now + 1) < (2 ^ 32)", "numbers": "(4294967295 + 1) < (2 ^ 32)"})
+
+    def test_a_claim_about_a_parameter_that_is_said_with_its_path_is_computed(self):
+        notes = ["all that is known holds, and the goal fails, at args.now.i = 255, loop-i.i = 3, a = 1",
+                 "Take `known.args.now.i` = `255`, `known.loop-i.i` = `3`, `known.args.a` = `1`"]
+        values, _, _ = cargo_rattle._bb_read(notes)
+        self.assertEqual(cargo_rattle._bb_claim("(args.now.i + args.a) < (2 ^ 8)", values, notes), {
+            "claim": "(args.now.i + a) < (2 ^ 8)", "numbers": "(255 + 1) < (2 ^ 8)"})
+
+    def test_a_field_of_a_parameter_called_args_is_not_taken_for_another_parameter(self):
+        def claim(message, said, terms):
+            notes = ["all that is known holds, and the goal fails, at " + said, "Take " + terms]
+            return cargo_rattle._bb_claim(message, cargo_rattle._bb_read(notes)[0], notes)
+        terms = "`known.args.args.i` = `255`, `known.args.i` = `1`"
+        for said in ("args.i = 255, i = 1", "i = 1, args.i = 255"):
+            self.assertEqual(claim("(args.args.i + args.i) < (2 ^ 8)", said, terms), {
+                "claim": "(args.i + i) < (2 ^ 8)", "numbers": "(255 + 1) < (2 ^ 8)"}, said)
+        # nothing is computed for a parameter of which no value is said
+        self.assertIsNone(claim("args.i < 9", "args.i = 255", "`known.args.args.i` = `255`"))
+
+    def test_a_name_that_a_macro_gives_is_kept_with_its_mark(self):
+        goal = dict(goals_of("checked"))["declared"]
+        without = [note for note in goal["notes"] if not note.startswith("all that is known holds")]
+        self.assertEqual(len(without), len(goal["notes"]) - 1)
+        for notes in (goal["notes"], without):  # what the compiler says, and the tactic's own term
+            values, _, _ = cargo_rattle._bb_read(notes)
+            self.assertEqual([(n, g, v) for _, n, g, v in values], [("count!", "arg", 255)])
+            self.assertEqual(cargo_rattle._bb_claim(goal["text"], values, notes), {
+                "claim": "(count! + 1) < (2 ^ 8)", "numbers": "(255 + 1) < (2 ^ 8)"})
+        # a second one, a loop's variable, and the length of a list
+        notes = ["The hypotheses hold, and the goal fails, at `known.args.count!2` = `1`, `known.loop-i!.i!` = `2`, "
+                 "`length known.args.v!.now` = `3`"]
+        self.assertEqual([(n, g) for _, n, g, _ in cargo_rattle._bb_read(notes)[0]],
+                         [("count!2", "arg"), ("now.i!", "loop"), ("v!.len()", "arg")])
+
+    def test_the_group_of_a_value_goes_by_the_tactics_own_term(self):
+        start = "all that is known holds, and the goal fails, at "
+        read = lambda text, terms: [(n, g) for _, n, g, _ in cargo_rattle._bb_read([start + text, "Take " + ", ".join(
+            "`%s` = `1`" % term for term in terms)])[0]]
+        # a parameter called `now`, and parameters with a field `value` or `result`
+        self.assertEqual(read("now.old = 1, now.new = 1, p.value = 1, q.result = 1, now.v.now = [1], now.i = 1, f.value = 1", [
+            "known.args.now.old", "known.args.now.new", "known.args.p.value", "known.args.q.result",
+            "length known.loop-i.args.now.v.now", "known.loop-i.i", "known.f.value"]), [
+            ("now.old", "arg"), ("now.new", "arg"), ("p.value", "arg"), ("q.result", "arg"), ("now.v.now", "arg"),
+            ("now.i", "loop"), ("f.value", "step")])
+        # where a parameter and a loop's variable share a name, the compiler says their paths
+        self.assertEqual(read("args.now.i = 1, loop-i.i = 1", ["known.args.now.i", "known.loop-i.i"]), [
+            ("args.now.i", "arg"), ("loop-i.i", "loop")])
+        self.assertEqual(read("args.now.value = 1, loop-i.args.x = 1", ["known.args.now.value", "known.loop-i.args.x"]), [
+            ("args.now.value", "arg"), ("loop-i.args.x", "arg")])
+        self.assertEqual(read("args.now.i = 1, loop-i.i = 1", ["known.args.a"]), [("args.now.i", "arg"), ("loop-i.i", "loop")])
+        # a loop's variable has the name too, so the name decides
+        self.assertEqual(read("now.old = 1", ["known.args.now.old", "known.loop-i.old"]), [("now.old", "loop")])
+
     def test_names_that_have_no_name_of_the_users_are_dropped(self):
         name = cargo_rattle._bb_name
         self.assertEqual(name("known.args.a"), ("arg", "a"))
@@ -373,6 +492,15 @@ class Runs(Setup):
         self.lib("c06-sum3", text)
         probe = self.probe("2\n")
         self.assertTrue(said(self.human())[0].startswith("values at this goal:"))
+        self.assertEqual(probe.calls, [])
+
+    def test_nothing_is_run_on_the_value_of_a_parameter_that_a_macro_names(self):
+        # here the tactic says 0 for all that it leaves out, and `c` is not 0: it is `c!`
+        text = text_of("c06-sum3").replace("known.args.c` = `0`", "known.args.c!` = `7`, at 0 for every atom that is left")
+        self.assertIn("c!` = `7`", text)
+        self.lib("c06-sum3", text)
+        probe = self.probe("2\n")
+        self.assertIn("c! = 7", said(self.human())[0])
         self.assertEqual(probe.calls, [])
 
     def test_a_value_out_of_the_range_of_its_type_is_not_run(self):

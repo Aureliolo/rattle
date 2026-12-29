@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock as mock
 from pathlib import Path
@@ -225,7 +226,8 @@ class ProofKitTests(unittest.TestCase):
             status, _, detail, remedy = cargo_rattle._doctor_check_prove_kit(None)
         self.assertEqual(status, "skip")
         self.assertIn("Linux", detail)
-        self.assertIn("wsl --install", remedy)
+        self.assertIn("on a Linux computer", remedy)
+        self.assertIn("WSL 2 has not been tried", remedy)
 
 
 class MemoryTests(unittest.TestCase):
@@ -440,7 +442,20 @@ class RealStepTests(unittest.TestCase):
         marker = self.tmp / "started"
         compiler = self.compiler("echo $$ > %s\nsleep 60\n" % marker)
         cargo_rattle._doctor_step(["new", "hello"], self.tmp, compiler)
-        with mock.patch.object(cargo_rattle, "_DOCTOR_SECONDS", 3):
+        # The step's limit also counts the start of this script, which on a busy machine alone takes over
+        # 3 seconds: the step was then stopped before there was any compiler. So the limit starts here
+        # when the compiler has said who it is.
+        communicate = cargo_rattle.subprocess.Popen.communicate
+
+        def once_the_compiler_runs(proc, input=None, timeout=None):
+            end = time.monotonic() + 60  # no compiler by then: the asserts below say so
+            while (timeout is not None and proc.poll() is None and time.monotonic() < end
+                   and not (marker.is_file() and marker.read_text().endswith("\n"))):
+                time.sleep(0.05)
+            return communicate(proc, input, timeout)
+
+        with mock.patch.object(cargo_rattle, "_DOCTOR_SECONDS", 3), mock.patch.object(
+                cargo_rattle.subprocess.Popen, "communicate", once_the_compiler_runs):
             status, said, _, seconds = cargo_rattle._doctor_step(["build"], self.tmp / "hello", compiler)
         self.assertIsNone(status)
         self.assertLess(seconds, 30)
@@ -452,7 +467,7 @@ class RealStepTests(unittest.TestCase):
             except OSError:
                 gone = True
                 break
-            __import__("time").sleep(0.1)
+            time.sleep(0.1)
         self.assertTrue(gone, "the compiler that hangs is still running")
 
     def test_a_compiler_that_fails_says_why(self):

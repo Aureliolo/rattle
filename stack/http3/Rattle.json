@@ -1,0 +1,13 @@
+{
+  "name": "http3",
+  "version": "0.1.0",
+  "crates": {
+    "http3": {"path": ".", "deps": ["std", "crypto", "http2", "http"]}
+  },
+  "packages": {
+    "crypto": {"version": "0.1.0", "path": "../crypto"},
+    "http2": {"version": "0.1.0", "path": "../http2"},
+    "http": {"version": "0.1.0", "path": "../http"},
+    "foreign": {"version": "0.1.0", "path": "../foreign"}
+  }
+}

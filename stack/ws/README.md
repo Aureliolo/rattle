@@ -141,3 +141,18 @@ The tests in `src/tests/` check each claim in the modules' docs. The RFC's own e
 ```sh
 stack/test.sh ws
 ```
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh frame 1200   # or encode; from this folder
+```
+
+Two libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `frame` | any bytes as the frames of a client or of a server, with and without `permessage-deflate` | a stream cut into any pieces gives the same events; what the decoder holds stays within the message limit and one control payload; each event written by the other end's encoder reads back as itself |
+| `encode` | any bytes as messages and control frames | a message written in one frame or in fragments is read as one message, in any split; a control payload over 125 bytes and a close reason over 123 are refused; nothing follows a close frame |
+
+**First run:** AlxcBTW, on Linux at `8e5bb81b4` with clang 21, ten minutes each on one core: `frame` 2,036,967 inputs, `encode` 5,343,911 inputs, nothing found.

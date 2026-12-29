@@ -294,6 +294,10 @@ def read_items(toks):
 
 # ---------------------------------------------------------------- the crates
 
+MOST_MODULES = 5000      # the library has a few hundred; each declaration loads its file again, so two per file double it
+MOST_DEPTH = 40          # modules inside modules
+MOST_CHARS = 64 << 20    # characters read of the files of all modules together; the library has a few million
+
 def read_text(path):
     """A file's text. A checkout with no symbolic links has a link's target as the text, which is followed."""
     for _ in range(4):
@@ -310,6 +314,7 @@ class Library:
 
     def __init__(self, root, crates=CRATES):
         self.root, self.crates, self.modules = root, {}, []
+        self.chars = 0
         for name in crates:
             source = os.path.join(root, name, "src")
             if os.path.isfile(os.path.join(source, "lib.rt")):
@@ -320,10 +325,16 @@ class Library:
         self.reach_signatures()
 
     def load(self, path, folder, name, parent):
-        return self.fill(Module(name, parent), read_items(rt_tokens(read_text(path))), path, folder)
+        text = read_text(path)
+        self.chars += len(text)
+        if self.chars > MOST_CHARS:
+            raise ValueError("the library's modules hold more than %d characters together" % MOST_CHARS)
+        return self.fill(Module(name, parent), read_items(rt_tokens(text)), path, folder)
 
     def fill(self, module, items, path, folder):
         self.modules.append(module)
+        if len(self.modules) > MOST_MODULES or len(module.path) > MOST_DEPTH:
+            raise ValueError("%s: more than %d modules, or modules %d deep" % ("::".join(module.path), MOST_MODULES, MOST_DEPTH))
         for item in items:
             item.module, item.file = module, os.path.relpath(path, self.root).replace(os.sep, "/")
             for inner in item.items:

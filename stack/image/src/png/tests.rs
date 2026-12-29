@@ -750,3 +750,11 @@ fn a_profile_goes_only_with_a_layout_of_its_space() {
         }
     }
 }
+
+#[test]
+fn the_widest_rows_are_sized_without_overflow() {
+    // 2^26 pixels of 64 bits are 2^32 bits, one more than a 32-bit `usize` holds.
+    let chunks =
+        [(b"IHDR", ihdr(1 << 26, 1, 16, 6)), (b"IDAT", compress::zlib(&[0])), (b"IEND", Vec::new())];
+    assert!(matches!(decode(&file(&chunks)), Err(Error::Invalid(_))));
+}

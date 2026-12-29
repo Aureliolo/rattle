@@ -345,11 +345,12 @@ impl Wire {
     }
 
     fn read_message(&mut self, deadline: Instant) -> Result<Backend, Error> {
-        let mut chunk = [0u8; 32 * 1024];
         loop {
             if let Some(message) = self.decoder.next_message()? {
                 return Ok(message);
             }
+            // Zeroed only when a read is needed: most of a long answer is already decoded from the last one.
+            let mut chunk = [0u8; 32 * 1024];
             let result = match &mut self.transport {
                 Transport::Plain(stream) => {
                     stream.set_read_timeout(Some(Self::left(deadline)?)).map_err(failure)?;
@@ -805,13 +806,18 @@ impl Connection {
     /// Starts a transaction. The guard rolls back when it is dropped without
     /// `commit`.
     pub fn transaction(&mut self) -> Result<Transaction<'_>, Error> {
+        self.transaction_with("BEGIN")
+    }
+
+    /// `transaction`, begun with the caller's statement: one that names an isolation level.
+    pub(crate) fn transaction_with(&mut self, begin: &str) -> Result<Transaction<'_>, Error> {
         if self.unusable {
             return Err(Error::Unusable);
         }
         if self.tx != TxStatus::Idle {
             return Err(Error::BadRequest("already in a transaction"));
         }
-        self.query("BEGIN", &[])?;
+        self.query(begin, &[])?;
         Ok(Transaction { conn: self, done: false })
     }
 

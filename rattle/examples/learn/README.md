@@ -17,7 +17,7 @@ To work on one, copy its folder out of the repository, `cd` into it and run `car
 | [9. A swap is a permutation](09-order/README.md) | `Perm`, and one library lemma that you answer by hand |
 | [10. A Vec that stays sorted](10-log/README.md) | A lemma of your own, in the rule set |
 
-The packages are small on purpose. A contract that proves is only as good as what it says, so read each one. Page 7, for one, does not promise a `Some` for every good packet, and says so.
+The packages are small on purpose. A contract that proves is only as good as what it says, so read each one. Page 6, for one, does not promise that the door ever opens, and says so.
 
 ## What is checked
 

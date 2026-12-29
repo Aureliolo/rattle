@@ -72,7 +72,7 @@ CRATES=(
   "datetime:datetime:"
   "jobs:jobs:datetime"
   "runtime:runtime:"
-  "server:server:http,http2,runtime"
+  "server:server:http,http2,runtime,datetime"
   "https:https:http,crypto,tls,server,ws"
   "metrics:metrics:http,server,no_panic"
   "client:client:http,ws,server,tls,x509,crypto"
@@ -88,15 +88,15 @@ CRATES=(
   "lsp:lsp:json"
   "session:session:http,crypto,server,no_panic"
   "postgres:postgres:crypto,tls,x509"
-  "redis:redis:"
-  "mail:mail:"
+  "redis:redis:crypto,tls,x509"
+  "mail:mail:crypto,tls,x509"
   "db:db:"
   "migrate:migrate:crypto,postgres,db"
   "auth:auth:http,json,crypto,session,no_panic"
   "notes:notes:ui,http,json,server,crypto,session,db,auth,middleware,https,no_panic"
   "rpc:rpc:http,json,ws,server,client,session"
   "ui-server:ui_server:ui,ui_state,http,server,client,no_panic"
-  "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
+  "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client,crypto"
   "deploy:deploy:"
   "cbindgen:cbindgen:"
   "guide:guide:ui,http,json,server,crypto,session,auth,postgres"
@@ -131,6 +131,10 @@ done
 # The grammar that the proof of stack/http uses must be the one of rattle/examples/http (http/specs.py).
 if [ -f http/specs.py ] && [ -d ../rattle/examples/http ] && command -v python3 > /dev/null; then
   python3 -B http/specs.py
+fi
+# What tls/capture.py asks of the other end of its sockets, when tls is among the crates to test.
+if [ -f tls/test_capture.py ] && { [ $# -eq 0 ] || [[ " $* " == *" tls "* ]]; } && command -v python3 > /dev/null; then
+  python3 -B tls/test_capture.py
 fi
 
 jobs_limit=${STACK_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)}

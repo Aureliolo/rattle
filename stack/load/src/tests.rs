@@ -128,6 +128,14 @@ fn nothing_the_caller_gives_can_split_or_add_a_request() {
     assert!(Spec::new("", "http://h/").is_err());
     assert!(Spec::new("CONNECT", "http://h/").is_err());
     assert!(Spec::new("GET", "https://h/").is_err());
+    // The URL can be changed after `new`: what is written still can't end a line.
+    let mut changed = spec("GET", "http://h/");
+    changed.url.target = "/a HTTP/1.1\r\nX: 1\r\n\r\nGET /b".to_string();
+    changed.url.host = "h\r\nX: 2".to_string();
+    assert_eq!(
+        String::from_utf8(changed.to_bytes(true)).unwrap(),
+        "GET /a%20HTTP/1.1%0D%0AX:%201%0D%0A%0D%0AGET%20/b HTTP/1.1\r\nHost: [h%0D%0AX:%202]\r\n\r\n"
+    );
     let s = spec("GET", "http://h/");
     for name in ["Host", "host", "Content-Length", "TRANSFER-ENCODING", "Connection", "", "A B", "A:B", "A\r\nB"] {
         assert!(s.clone().header(name, "x").is_err(), "{name:?}");
@@ -452,6 +460,32 @@ fn stopping_a_run_ends_it_before_its_requests_are_sent() {
     assert!(report.sent >= 1 && report.sent < 20, "{}", report.sent);
 }
 
+#[cfg(panic = "unwind")]
+#[test]
+fn a_worker_that_panics_ends_the_run_and_is_counted() {
+    // A deadline further away than any clock can hold overflows, so each worker panics before
+    // it sends anything: the run must end, and each lost request must be counted as failed in
+    // the report too, and not only in the counters a soak run reads while it waits.
+    let server = live(Duration::ZERO);
+    let mut c = config(server.address, "GET", "/ok", 2, requests(4));
+    c.timeout = Duration::MAX;
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let running = start(c).unwrap();
+    let began = Instant::now();
+    while !running.is_finished() && began.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(MS);
+    }
+    std::panic::set_hook(hook);
+    assert!(running.is_finished(), "a worker that panicked left the run waiting");
+    assert_eq!(running.failed(), 2, "each worker that panicked is one failed request");
+    let report = running.finish();
+    assert_eq!(report.failed(), 2, "the report dropped what the panic took: {:?}", report.failures);
+    assert_eq!((report.sent, report.answered), (2, 0), "each panicking worker started one request and answered none");
+    assert_eq!(report.failures.get(&Failure::Other), Some(&2), "a lost request is counted: {:?}", report.failures);
+    assert_eq!(report.latency.count(), 0, "a lost request has no latency");
+}
+
 // ---- the failures, each from a server that behaves that way ----
 
 fn failing(address: SocketAddr, n: u64, timeout: Duration) -> Report {
@@ -522,10 +556,13 @@ fn a_server_that_resets_the_connection_is_a_reset() {
 
 #[test]
 fn a_port_with_nothing_behind_it_is_refused() {
-    // The local port of a connection held open: nothing listens there, and no other test is given it.
+    // The local port of an accepted connection whose listener is gone: nothing listens there, and neither another
+    // test nor an outgoing call is given it.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let _calling = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let held = listener.accept().unwrap().0;
     let address = held.local_addr().unwrap();
+    drop(listener);
     let mut c = config(address, "GET", "/ok", 1, requests(2));
     c.timeout = Duration::from_secs(10);
     only(&run(c).unwrap(), Failure::Refused, 2);

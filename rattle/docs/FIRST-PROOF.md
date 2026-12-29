@@ -21,7 +21,7 @@ Windows can compile and run Rattle, but it cannot prove yet. [The last section](
 The quick way is one line. It downloads the release, checks its sha256, unpacks it in `~/.rattle` and puts it on your `PATH` in new terminals. It needs no root. Run the second line in the terminal that you have open, so that it finds Rattle too:
 
 ```console
-$ curl -fsSL https://rattle-foundation.github.io/install.sh | sh
+$ curl -fsSL https://rattlefoundation.org/install.sh | sh
 $ . ~/.rattle/env
 $ cargo-rattle --version
 ```
@@ -30,7 +30,7 @@ If it stops with a message about Python, install Python 3.11 or later (on Ubuntu
 
 ### By hand
 
-Download `rattle-x86_64-linux.tar.xz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.3) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
+Download `rattle-x86_64-linux.tar.xz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.4) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
 
 ```console
 $ sha256sum rattle-x86_64-linux.tar.xz
@@ -90,6 +90,17 @@ fn double(x: u8) -> u8
 fn main() {
     println!("Hello, Rattle! Twice 21 is {}.", double(21));
 }
+
+// `cargo rattle test` runs this. A test tries one input; the contract speaks for all of them.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doubles() {
+        assert_eq!(double(21), 42);
+    }
+}
 ```
 
 This is Rust with two additions. The contract of `double` has two clauses:
@@ -106,9 +117,10 @@ $ cargo rattle prove
     Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving hello v0.1.0 (.)
      Proving the program `hello` as a whole
-      Proved `hello` (5 steps, 4.0s)
+      Proved `hello` (5 steps, 4.0s) for x86_64-linux
         Made the proved program target/prove/bin/hello
-note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.
+note: `prove` ran no tests, and this package has 1 `#[test]` function: a test that fails need not stop a proof. Run them with `cargo rattle test`.
 $ target/prove/bin/hello
 Hello, Rattle! Twice 21 is 42.
 ```
@@ -120,7 +132,7 @@ Hello, Rattle! Twice 21 is 42.
 - `proofs/Lib.antt` holds one line, `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`. It turns on the default tactic: a program that tries to prove every goal of your contracts. Without it, you answer each goal by hand in `proofs/`.
 - `#[unconfined]` above `main`. A function without a mark may not do input or output, and `println!` writes to the screen. `#[unconfined]` says that a function may do IO. Its contract can then say nothing about what it does, so `main` has none.
 
-To see what the checker says without them, take them away: move `proofs/Lib.antt` aside and delete the `#[unconfined]` line. `prove` then stops with two errors. Here is the first, shortened:
+To see what the checker says without them, take them away: move `proofs/Lib.antt` aside and delete the `#[unconfined]` line. `prove` then stops with three errors. Here are the first and the third, shortened:
 
 ```console
 $ cargo rattle prove
@@ -147,17 +159,19 @@ error: `double` has goals that proofs/ doesn't answer
       -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
       double-overflow_add-result known = grind_qf
 
+...
 error: the function around this uses `std::fmt::printing::output::impl-Arguments::begin`, which may do any IO
-  --> src/main.rt:12:5
+  --> src/main.rt:13:5
    |
-12 |     println!("Hello, Rattle! Twice 21 is {}.", double(21));
+13 |     println!("Hello, Rattle! Twice 21 is {}.", double(21));
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     mark the function `#[unconfined]`
 
-found 2 errors
+found 3 errors
 help: make proofs/Lib.antt with the line `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`
+...
 help: put `#[unconfined]` above the function that the error names (a package from `cargo rattle new` marks `main` so): it may then print, and no contract speaks for it
-error: the theorem of `hello` failed, so nothing is proved
+error: the proof of `hello` with its tests failed, so nothing is proved
 ```
 
 That is a refusal, and the normal answer to a package that lacks something. Read the first error. The lines of symbols in it (`ThisCall`, `⟦ ⟧`, `κ` and so on) are the checker's notes of what it knows. You can skip them for now.
@@ -169,7 +183,7 @@ That is a refusal, and the normal answer to a package that lacks something. Read
 - `proofs/ doesn't answer` means that the folder `proofs/` holds no proof of these goals.
 - The next lines tell you what to do. The easy way is the default tactic, and its line is printed. The lines after `or answer each goal` show how to prove a goal by hand. You do not need them on this page.
 
-The second error is the one about `main`, and `cargo rattle` adds a `help:` line for each of the two. Put both back before you go on.
+The second error, left out above, is about the test `doubles`: `prove` checks your package's tests too, and `assert_eq!` there asks for the `requires` of `double`. The third error is the one about `main`, and `cargo rattle` adds `help:` lines that say what to do. Put both back before you go on.
 
 ## 4. A contract that says something
 
@@ -243,9 +257,10 @@ error: `midpoint` has goals that its tactic doesn't prove
       requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
       ranges : { a : args.a < (2 ^ 32); b : args.b < (2 ^ 32); }
     goal overflow_add-result, line 8 : (args.a + args.b) < (2 ^ 32)
+      -- all that is known holds, and the goal fails, at a = 2147483648, b = 2147483648
       -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
-      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.a known.args.b) (Prim.Native.Nat.◌^◌ 2 32)`, at `known.args.a`
-      -- = `2147483648`, `known.args.b` = `2147483648`
+      -- Take `known.args.a` = `2147483648`, `known.args.b` = `2147483648`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.a known.args.b) (Prim.Native.Nat.◌^◌ 2 32)`
+      -- does not hold
     if a goal is false, fix the code, its contract or an invariant
     otherwise answer each goal in proofs/, like this:
       from RattleGenerated.Prelude use ThisTarget
@@ -256,7 +271,7 @@ error: `midpoint` has goals that its tactic doesn't prove
       midpoint-overflow_add-result known = grind_qf
 
 found 1 error
-error: the theorem of `mid` failed, so nothing is proved
+error: the proof of `mid` failed, so nothing is proved
 ```
 
 Line by line:
@@ -266,7 +281,7 @@ Line by line:
 - `requires` and `ranges` are what is known: `a ≤ b`, and both numbers are below 2^32 because they are `u32`.
 - A goal is named after its place in the code. The goal `overflow_add-result` is the addition in the return value. The goals of your `ensures` clauses are named `returns-clause-lower` and `returns-clause-upper`, after their labels.
 - `goal overflow_add-result, line 8` is the open goal: `a + b` must be below 2^32. The sum of two `u32` can be larger, so the checker asks for a proof that it is not.
-- `The hypotheses hold, and the goal fails ... at known.args.a = 2147483648, known.args.b = 2147483648` is where `values at this goal` comes from. Here it is a counterexample. Take `a` and `b` as 2147483648. All that you know holds, and the goal does not. The code is wrong for these numbers.
+- `all that is known holds, and the goal fails, at a = 2147483648, b = 2147483648` is where `values at this goal` comes from. Here it is a counterexample. Take `a` and `b` as 2147483648. All that you know holds, and the goal does not. The code is wrong for these numbers. The lines under it say the same in the checker's own names.
 - `if a goal is false, fix the code, its contract or an invariant` is the advice for this case. The lines after it are for the other case, when the goal is true and the tactic is too weak.
 
 The checker did not need your test. It found the numbers itself. Fix the code, so that the sum is never formed. Since `a ≤ b`, the difference `b - a` cannot go below zero:
@@ -281,9 +296,9 @@ $ cargo rattle prove
     Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
      Proving the program `mid` as a whole
-      Proved `mid` (5 steps, 4.4s)
+      Proved `mid` (5 steps, 4.4s) for x86_64-linux
         Made the proved program target/prove/bin/mid
-note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.
 $ target/prove/bin/mid
 15
 50
@@ -292,6 +307,26 @@ $ target/prove/bin/mid
 ```
 
 The four answers are right now. The proof covers all the inputs that `requires` allows, not only these four.
+
+A proof says that the code keeps its contract. It does not say whether the contract says enough. `cargo rattle strength` (preview 4 or later, Linux only) asks that of each `pub fn`: does the contract allow only one result for each input? It asks no function without `pub`, so write `pub fn midpoint` in place of `fn midpoint`, and ask:
+
+```console
+$ cargo rattle strength
+    Checking the proof kit of /home/you/rattle-x86_64-linux
+      Asking 1 public function of mid
+loose  midpoint  mid:src/main.rt:3
+       a = 0, b = 1
+       keeps the contract: result = 1
+       keeps it too:       result = 0
+
+0 fixed, 1 loose (0 on purpose), 0 open, in 7.0s.
+fixed: the contract allows one outcome for each input. It doesn't say that it is the right one.
+       An outcome is the result and what is left in `&mut` arguments, as clauses see them.
+loose: two outcomes keep the contract; the compiler checked both. open: neither was shown.
+Nothing here says that the code keeps its contract: that is `cargo rattle prove`.
+```
+
+`loose` means that two results keep the contract. For `a = 0` and `b = 1`, both 0 and 1 lie from `a` to `b`. Either is a number halfway, so that is fine here. If you want one of the two, say which in one more `ensures`.
 
 ## 5. A loop and its invariant
 
@@ -372,7 +407,7 @@ error: `count_above` has goals that its tactic doesn't prove
       count_above = record { loop-x = ..; }
 ...
 found 1 error
-error: the theorem of `spikes` failed, so nothing is proved
+error: the proof of `spikes` failed, so nothing is proved
 ```
 
 These are open goals:
@@ -420,14 +455,34 @@ $ cargo rattle prove
     Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving spikes v0.1.0 (.)
      Proving the program `spikes` as a whole
-      Proved `spikes` (5 steps, 6.2s)
+      Proved `spikes` (5 steps, 6.2s) for x86_64-linux
         Made the proved program target/prove/bin/spikes
-note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.
 $ target/prove/bin/spikes
 3 readings are above 5.
 ```
 
 The same tactic proves every goal now, because the invariant gave it the fact that it needed.
+
+You can also let `cargo rattle prove --fill` (preview 4 or later, Linux only) guess the invariant. Take yours away and ask:
+
+```console
+$ rm proofs/Invariants.antt
+$ cargo rattle prove --fill
+...
+error: `count_above` has goals that its tactic doesn't prove
+...
+note: --fill found a guess after 8 trial runs
+    Checking the proof kit of /home/you/rattle-x86_64-linux
+     Proving spikes v0.1.0 (.)
+     Proving the program `spikes` as a whole
+      Proved `spikes` (5 steps, 7.7s) for x86_64-linux
+        Made the proved program target/prove/bin/spikes
+...
+note: --fill wrote proofs/Invariants.antt and proofs/Lib.antt; they are yours to read and keep
+```
+
+The first errors are those of the run without an invariant. `--fill` then tries guesses, and the last proof is the ordinary one, so a wrong guess cannot get a yes. It wrote the invariant to `proofs/Invariants.antt` and added what it needs to the `proofs/Lib.antt` that `new` made. It does not find a proof for every loop. Then write the invariant yourself, as above.
 
 ## What a yes says
 
@@ -462,9 +517,9 @@ $ cargo rattle prove
     Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
      Proving the program `mid` as a whole
-      Proved `mid` (5 steps, 4.4s)
+      Proved `mid` (5 steps, 4.4s) for x86_64-linux
         Made the proved program target/prove/bin/mid
-note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.
 $ target/prove/bin/mid
 10
 0

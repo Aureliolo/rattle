@@ -30,23 +30,31 @@ const HOLD: Duration = Duration::from_secs(10);
 const WELL_UNDER: Duration = Duration::from_secs(5);
 
 /// A loopback port that nobody listens on, and that nobody else is given while this lives: it is the local port of
-/// an open connection. A port read from a listener that was then dropped is free for the next test that binds port 0.
+/// an accepted connection whose listener is gone. A port read from a listener that was then dropped is free for the
+/// next test that binds port 0. The other end's port won't do: Linux may give it to a second outgoing connection, and
+/// one that is given the very port it calls reaches itself.
 struct ClosedPort {
     port: u16,
-    _held: (TcpListener, TcpStream),
+    _held: (TcpStream, TcpStream),
 }
 
 fn closed_port() -> ClosedPort {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    ClosedPort { port: held.local_addr().unwrap().port(), _held: (listener, held) }
+    let calling = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let accepted = listener.accept().unwrap().0;
+    ClosedPort { port: accepted.local_addr().unwrap().port(), _held: (calling, accepted) }
 }
 
 #[test]
 fn a_closed_port_refuses_and_is_given_to_nobody_while_it_is_held() {
     let closed = closed_port();
-    let refused = TcpStream::connect(("127.0.0.1", closed.port)).unwrap_err();
-    assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    // Linux goes through the ports it has for outgoing connections, about 28,000, so this many calls meet each.
+    // (macOS answers only some hundreds of refused calls a second)
+    let calls = if cfg!(target_os = "linux") { 40_000 } else { 1 };
+    for call in 0..calls {
+        let refused = TcpStream::connect(("127.0.0.1", closed.port)).expect_err(&format!("call {call} was answered"));
+        assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    }
     let others: Vec<_> = (0..200).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
     assert!(others.iter().all(|other| other.local_addr().unwrap().port() != closed.port));
 }
@@ -1857,6 +1865,34 @@ fn pool_of(many: &Many, max_size: usize) -> Pool {
 fn one_row(db: &mut Connection) {
     let rows = db.query("SELECT 1", &[]).unwrap();
     assert_eq!(rows.get(0).unwrap().get_i32(0).unwrap(), Some(1));
+}
+
+#[test]
+fn a_notification_that_arrives_with_the_reset_does_not_reach_the_next_borrower() {
+    let ended = Arc::new(AtomicUsize::new(0));
+    let many = Many::start(&ended, |_, p| {
+        p.trust_login();
+        while let Some((b'P', body)) = p.try_msg() {
+            for _ in 0..4 {
+                p.msg();
+            }
+            let end = body[1..].iter().position(|&b| b == 0).unwrap() + 1;
+            if &body[1..end] == b"DISCARD ALL" {
+                // NotificationResponse: pid 7, channel "c", payload "of the one before".
+                p.send(&frame(b'A', b"\0\0\0\x07c\0of the one before\0"));
+            }
+            p.answer(&[("n", 23)], &[vec![Some(&b"1"[..])]], "SELECT 1", b'I');
+        }
+    });
+    let pool = pool_of(&many, 1);
+    one_row(&mut pool.get().unwrap());
+    let mut next = pool.get().unwrap();
+    assert_eq!(many.accepted(), 1, "the same connection");
+    assert_eq!(next.pending_notifications(), 0);
+    assert_eq!(next.next_notification(Duration::from_millis(50)).unwrap(), None);
+    drop(next);
+    pool.close();
+    many.finish();
 }
 
 #[test]

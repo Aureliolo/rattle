@@ -25,3 +25,10 @@ stack/google/src/checksum.rs, storage.rs, storage_tests.rs and token.rs are adap
 stack/google-storage of Open Rattle (https://github.com/openrattleorg/rattle) at commit
 85039c6ca956e3b4fa5d3ab92443ca5730f3dad2, written by noler-projects, under the Apache
 License 2.0.
+
+Verus standard library specifications
+rattle/benchmarks/verus-contracts/tables/ and rattle/benchmarks/verus-contracts/trials/
+compare and translate specifications from Verus (https://github.com/verus-lang/verus) at
+commit ee52eaca819fcd2198b85fc5a058343fb9dff561
+(source/vstd/std_specs/{option,result,slice,vec}.rs), Copyright (c) 2021 The Verus
+Contributors, under the MIT License (rattle/benchmarks/verus-contracts/LICENSE-VERUS).

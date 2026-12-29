@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Hot reload in a real browser: `app serve` a new app in headless Chrome.
 
+0. edit the page before it has asked the server for changes: the edit shows;
 1. click the starter's counter three times;
 2. edit a text node of index.html: the new text shows and the counter still
    reads three, in the same page (nothing reloaded);
@@ -50,6 +51,29 @@ def edit(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
+# The page's connection for changes is made only when the test calls connect().
+HELD = """window.EventSource = class {
+  constructor(url) {
+    this.asked = [];
+    window.connect = () => { const real = new Real(url); for (const each of this.asked) real.addEventListener(...each); };
+  }
+  addEventListener(...each) { this.asked.push(each); }
+};"""
+
+
+def early_edit(chrome, url, site):
+    """An edit from before the page asks for changes is not lost."""
+    script = chrome.page("Page.addScriptToEvaluateOnNewDocument", {"source": "{ const Real = EventSource; " + HELD + " }"})
+    chrome.page("Page.navigate", {"url": url})
+    chrome.wait("typeof window.connect", "function", "the page is about to ask for changes")
+    edit(site / "index.html", "<h1>shop</h1>", "<h1>Edited early</h1>")
+    chrome.page("Page.removeScriptToEvaluateOnNewDocument", script)
+    chrome.evaluate("window.connect()")
+    chrome.wait("document.querySelector('h1')?.textContent", "Edited early", "an edit before the page asks for changes")
+    edit(site / "index.html", "<h1>Edited early</h1>", "<h1>shop</h1>")
+    print("ok an edit before the page asks for changes shows")
+
+
 def main():
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
@@ -63,6 +87,8 @@ def main():
         try:
             chrome = Chrome(work / "profile")
             chrome.page("Runtime.enable")
+            chrome.page("Page.enable")
+            early_edit(chrome, f"http://127.0.0.1:{port}/", site)
             chrome.page("Page.navigate", {"url": f"http://127.0.0.1:{port}/"})
             button = "document.getElementById('count')?.textContent"
             chrome.wait(button, "Clicked 0 times", "first load")

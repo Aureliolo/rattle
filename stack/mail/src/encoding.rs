@@ -1,10 +1,10 @@
 //! Text encodings for e-mail: base64 (RFC 4648), quoted-printable
-//! (RFC 2045 section 6.7) and encoded-words (RFC 2047). Pure functions,
-//! no I/O.
+//! (RFC 2045 section 6.7), encoded-words (RFC 2047) and extended
+//! parameter values (RFC 2231). Pure functions, no I/O.
 //!
-//! Owns: `base64`, `base64_wrapped`, `quoted_printable`, `encoded_word`.
-//! Never absorbs: the message structure around them (`message`), the SMTP
-//! conversation (`smtp`).
+//! Owns: `base64`, `base64_wrapped`, `quoted_printable`, `encoded_word`,
+//! `extended_value`. Never absorbs: the message structure around them
+//! (`message`), the SMTP conversation (`smtp`).
 //!
 //! The properties kept, tested in `tests.rs`:
 //! - `base64` produces the RFC 4648 alphabet with `=` padding, and its
@@ -24,7 +24,9 @@
 //!   whichever is shorter; long text is split into several
 //!   encoded-words of at most 75 characters each (RFC 2047 section 2),
 //!   with the spaces of the text encoded inside a word so none is
-//!   lost; pure ASCII is left alone.
+//!   lost; pure ASCII is left alone;
+//! - `extended_value` percent-encodes every byte that RFC 2231 does not
+//!   allow as it is in an extended parameter value.
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -52,15 +54,15 @@ pub fn base64(data: &[u8]) -> String {
 pub fn base64_wrapped(data: &[u8]) -> String {
     let encoded = base64(data);
     let mut out = String::with_capacity(encoded.len() + encoded.len() / 76 * 2);
-    let mut line_len = 0;
-    for c in encoded.chars() {
-        if line_len == 76 {
-            out.push_str("\r\n");
-            line_len = 0;
-        }
-        out.push(c);
-        line_len += 1;
+    let mut rest = encoded.as_str();
+    // Base64 is ASCII, so a line may be cut at any byte.
+    while rest.len() > 76 {
+        let (line, after) = rest.split_at(76);
+        out.push_str(line);
+        out.push_str("\r\n");
+        rest = after;
     }
+    out.push_str(rest);
     out
 }
 
@@ -81,7 +83,8 @@ fn qp_safe(b: u8) -> bool {
 /// characters with a soft line break (`=` before CRLF), so no line
 /// exceeds 76.
 pub fn quoted_printable(data: &[u8]) -> String {
-    let mut out = String::new();
+    // Plain text grows by little: a soft break of 3 bytes for each line of 75.
+    let mut out = String::with_capacity(data.len() + data.len() / 16);
     let mut line_len = 0;
     let mut i = 0;
     while i < data.len() {
@@ -106,16 +109,29 @@ pub fn quoted_printable(data: &[u8]) -> String {
         let before_break = data.get(i + 1) == Some(&b'\n')
             || (data.get(i + 1) == Some(&b'\r') && data.get(i + 2) == Some(&b'\n'));
         let trailing_ws = matches!(b, b' ' | b'\t') && (last || before_break);
-        let encoded = if qp_safe(b) && !trailing_ws { (b as char).to_string() } else { format!("={b:02X}") };
-        if line_len + encoded.len() > 75 {
+        let literal = qp_safe(b) && !trailing_ws;
+        let width = if literal { 1 } else { 3 };
+        if line_len + width > 75 {
             out.push_str("=\r\n");
             line_len = 0;
         }
-        out.push_str(&encoded);
-        line_len += encoded.len();
+        if literal {
+            out.push(char::from(b));
+        } else {
+            push_escape(&mut out, '=', b);
+        }
+        line_len += width;
         i += 1;
     }
     out
+}
+
+/// Appends `mark` and the two upper case hex digits of `byte`: `=C3`, `%C3`.
+fn push_escape(out: &mut String, mark: char, byte: u8) {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    out.push(mark);
+    out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+    out.push(char::from(DIGITS[usize::from(byte & 15)]));
 }
 
 /// The longest encoded-word, RFC 2047 section 2.
@@ -182,9 +198,25 @@ fn encode_one(text: &str) -> String {
         match b {
             b' ' => q_body.push('_'),
             _ if q_plain(b) => q_body.push(b as char),
-            _ => q_body.push_str(&format!("={b:02X}")),
+            _ => push_escape(&mut q_body, '=', b),
         }
     }
     let q = format!("=?UTF-8?Q?{q_body}?=");
     if b64.len() <= q.len() { b64 } else { q }
+}
+
+/// `text` as the value of an extended MIME parameter (RFC 2231 section
+/// 4), the one after `name*=`: the charset, an empty language, and the
+/// UTF-8 bytes, percent-encoded unless they are an `attribute-char`
+/// (section 7).
+pub fn extended_value(text: &str) -> String {
+    let mut out = String::from("utf-8''");
+    for &b in text.as_bytes() {
+        if b.is_ascii_alphanumeric() || b"!#$&+-.^_`{|}~".contains(&b) {
+            out.push(b as char);
+        } else {
+            push_escape(&mut out, '%', b);
+        }
+    }
+    out
 }

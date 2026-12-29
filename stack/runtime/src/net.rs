@@ -253,3 +253,16 @@ impl TcpStream {
         self.inner.shutdown(how)
     }
 }
+
+#[cfg(all(test, unix))]
+pub(crate) struct TestSocket(pub(crate) std::os::unix::net::UnixStream);
+
+#[cfg(all(test, unix))]
+impl TestSocket {
+    pub(crate) async fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
+        retry(raw(&self.0), Interest::Read, || (&self.0).read(bytes)).await
+    }
+    pub(crate) async fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        retry(raw(&self.0), Interest::Write, || (&self.0).write(bytes)).await
+    }
+}

@@ -158,3 +158,66 @@ fn a_link_where_a_file_is_made_is_replaced_and_not_followed() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_out_of_the_site_is_refused() {
+    let dir = folder("out-link");
+    let outside = folder("out-link-target");
+    fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+    fs::write(outside.join("secret.txt"), "secret").unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("file.js")).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("sub")).unwrap();
+    for path in ["file.js", "sub/secret.txt"] {
+        let got = write(&dir, &Manifest::new("Hi"), "index.html", &["index.html", path]);
+        assert!(matches!(&got, Err(PwaError::BadPath { path: p }) if p == path), "{got:?}");
+        assert!(!dir.join(WORKER).exists() && !dir.join(MANIFEST).exists());
+    }
+    // A link to a file of the site itself is read as the file.
+    std::os::unix::fs::symlink(dir.join("index.html"), dir.join("copy.html")).unwrap();
+    write(&dir, &Manifest::new("Hi"), "index.html", &["index.html", "copy.html"]).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&outside).unwrap();
+}
+
+/// A folder link that needs no privilege on Windows.
+#[cfg(windows)]
+fn junction(target: &Path, link: &Path) {
+    let made = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+    assert!(made.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&made.stderr));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_that_leads_out_of_the_site_is_refused() {
+    let dir = folder("junction");
+    let outside = folder("junction-target");
+    fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+    fs::write(outside.join("secret.txt"), "secret").unwrap();
+    junction(&outside, &dir.join("sub"));
+    let got = write(&dir, &Manifest::new("Hi"), "index.html", &["index.html", "sub/secret.txt"]);
+    assert!(matches!(&got, Err(PwaError::BadPath { path: p }) if p == "sub/secret.txt"), "{got:?}");
+    assert!(!dir.join(WORKER).exists() && !dir.join(MANIFEST).exists());
+    // Past the first check, as after a junction was put there: the open refuses it.
+    let root = fs::canonicalize(&dir).unwrap();
+    assert!(pinned::hold(&root.join("sub")).is_err());
+    assert!(pinned::open_here(&root.join("sub").join("secret.txt")).is_err());
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&outside);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_folder_and_the_one_above_it_stay_where_they_are() {
+    let dir = folder("held");
+    fs::create_dir_all(dir.join("a/b")).unwrap();
+    let root = fs::canonicalize(&dir).unwrap();
+    let inner = root.join("a").join("b");
+    let held = pinned::hold(&inner).unwrap();
+    for at in inner.ancestors().take(2) {
+        assert!(fs::rename(at, at.with_extension("moved")).is_err(), "renamed {}", at.display());
+    }
+    drop(held);
+    fs::rename(&inner, inner.with_extension("moved")).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+}

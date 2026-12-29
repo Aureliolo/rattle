@@ -20,6 +20,10 @@
 /// The column a line should not pass.
 pub const WIDTH: usize = 100;
 
+/// The most braces inside one another in an invocation that is laid out. The
+/// reader and the printer go one call deeper for each, and the stack is small.
+const MAX_DEPTH: usize = 128;
+
 /// The formatted text, and the line of each `markup!` left as written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Formatted {
@@ -53,7 +57,8 @@ pub fn format(source: &str) -> Formatted {
         let indent: String = source[line_start..].chars().take_while(|c| *c == ' ').collect();
         let column = tokens[i].start - line_start;
         let mut reader = Markup { source, tokens: &tokens[open + 1..close] };
-        match reader.root() {
+        let too_deep = depth(reader.tokens, source) > MAX_DEPTH;
+        match if too_deep { None } else { reader.root() } {
             Some(root) => {
                 let mut out = String::new();
                 let printer = Printer { source, base: indent.len() };
@@ -68,6 +73,20 @@ pub fn format(source: &str) -> Formatted {
     }
     text.push_str(&source[copied..]);
     Formatted { text, skipped }
+}
+
+/// How many braces stand inside one another, at the most.
+fn depth(tokens: &[Token], source: &str) -> usize {
+    let (mut now, mut most) = (0usize, 0);
+    for token in tokens {
+        match token.text(source) {
+            "{" => now += 1,
+            "}" => now = now.saturating_sub(1),
+            _ => {}
+        }
+        most = most.max(now);
+    }
+    most
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -271,6 +290,13 @@ impl Markup<'_> {
         Span { start: self.tokens[from].start, end: self.tokens[to - 1].end }
     }
 
+    /// Whether what ends before the token `end` ends in a `//` comment. The
+    /// printer puts a brace or an arrow after it on the same line, which the
+    /// comment would take with it, so such markup is left as written.
+    fn ends_in_line_comment(&self, end: usize) -> bool {
+        self.tokens[end - 1].kind == Kind::Comment && self.text(end - 1).starts_with("//")
+    }
+
     /// The whole invocation: one element, nothing after it.
     fn root(&mut self) -> Option<Item> {
         let (item, next) = self.element(0)?;
@@ -329,7 +355,7 @@ impl Markup<'_> {
                 i = value_end;
             } else if word == "if" || word == "for" || word == "match" {
                 let brace = self.top_level(i + 1, end, "{")?;
-                if brace == i + 1 {
+                if brace == i + 1 || self.ends_in_line_comment(brace) {
                     return None;
                 }
                 let head = self.span(i + 1, brace);
@@ -365,7 +391,7 @@ impl Markup<'_> {
                 i += 1;
             } else if word == "{" {
                 let close = self.close_of(i)?;
-                if close == i + 1 {
+                if close == i + 1 || self.ends_in_line_comment(close) {
                     return None;
                 }
                 items.push(Item::Expr(self.span(i + 1, close)));
@@ -429,7 +455,7 @@ impl Markup<'_> {
                 return None;
             }
             let arrow = self.top_level(i, end, "=>")?;
-            if arrow == i || self.text(arrow + 1) != "{" {
+            if arrow == i || self.ends_in_line_comment(arrow) || self.text(arrow + 1) != "{" {
                 return None;
             }
             let close = self.close_of(arrow + 1)?;

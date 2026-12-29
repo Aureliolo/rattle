@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use crate::lex;
 use crate::parse;
-use crate::run::{self, Options};
+use crate::run;
+#[cfg(unix)]
+use crate::run::Options;
 use crate::write::{self, Written};
 
 /// The module for `header`, whose text needs no preprocessor.
@@ -33,11 +35,21 @@ fn left_out(header: &str, name: &str, reason: &str) {
     assert!(written.rattle.contains(&format!("//! - `{name}`: ")), "{}", written.rattle);
 }
 
-#[cfg(unix)]
+/// A new folder that only this user can look into. One that is there already, which may be anyone's, is
+/// never used or emptied: the next name is tried.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("bindgen-test-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut new = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+    let folder = (0..)
+        .map(|number| std::env::temp_dir().join(format!("bindgen-test-{}-{name}-{number}", std::process::id())))
+        .find(|folder| match new.create(folder) {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(error) => panic!("{}: {error}", folder.display()),
+        })
+        .unwrap();
     folder
 }
 
@@ -260,7 +272,10 @@ enum order last(void);
 #[test]
 fn the_c_compiler_agrees_with_every_layout_and_constant() {
     let folder = folder("agrees");
-    let written = run::generate(&options(&folder, SAMPLE, &[])).unwrap();
+    // What a file that is only included declares is not written. This one would be left out with a
+    // reason, so that writing it shows with any compiler, whatever its own headers declare.
+    fs::write(folder.join("theirs.h"), "int theirs(int, ...);\n").unwrap();
+    let written = run::generate(&options(&folder, &format!("#include \"theirs.h\"\n{SAMPLE}"), &[])).unwrap();
     assert!(written.left_out.is_empty(), "{:?}", written.left_out);
     for needed in ["sizeof(struct shape) == ", "offsetof(struct shape, extra) == ", "(SCALE) == 8", "LAST == 9,", "sizeof(GREETING) == 6"] {
         assert!(written.check.contains(needed), "{needed} in {}", written.check);
@@ -386,6 +401,20 @@ fn a_typedef_written_again_for_the_type_it_is_does_not_loop() {
 }
 
 #[test]
+fn a_typedef_written_again_to_name_itself_does_not_loop() {
+    // C refuses each of these, but only when the check runs, after the module is written.
+    for header in [
+        "typedef int A; typedef A *A; void f(void (*p)(A));",
+        "typedef int A; typedef A A[2]; void f(A *p);",
+        "typedef int A; typedef A B; typedef B *A; void f(void (*p)(A));",
+        "typedef int A; struct s { A x; }; typedef struct s A; void f(A x);",
+    ] {
+        let text = within(move || rattle(header));
+        assert!(text.contains("pub fn f("), "{header}: {text}");
+    }
+}
+
+#[test]
 fn a_struct_that_holds_itself_is_opaque() {
     // The preprocessor does not check this, so the layout used to recurse until the stack was gone.
     // The tags are looked at first, as no layout is needed to see it.
@@ -444,4 +473,79 @@ fn a_line_marker_can_name_the_last_line() {
     has("# 18446744073709551615 \"a.h\"\nint f(void);\n# 1 \"a.h\"\nint g(void);\n", "pub fn g() -> c_int;");
     // a line that is no marker, and a directive, after it
     has("# 18446744073709551615 \"a.h\"\n#define A 1\nint f(void);\n# 1 \"a.h\"\nint g(void);\n", "pub fn g() -> c_int;");
+}
+
+#[test]
+fn text_from_the_header_cannot_leave_its_comment() {
+    // A label is read with its escapes, and the reason why `f` is left out repeats it.
+    let header = "int f(void) __asm__(\"a\\n\\rpub fn planted() {}\\n\");";
+    let text = format!("# 1 \"a.h\"\n{header}\n");
+    let written = write::module(&lex::read(&text), &|file: &str| file == "a.h", "a.h\npub fn titled() {}\u{202e}");
+    assert!(written.left_out.iter().any(|(name, reason)| name == "f" && reason.contains("planted")), "{:?}", written.left_out);
+    for line in written.rattle.lines().filter(|line| line.contains("planted") || line.contains("titled")) {
+        assert!(line.starts_with("//!"), "{line}");
+    }
+    assert!(!written.rattle.contains('\r') && !written.rattle.contains('\u{202e}'), "{:?}", written.rattle);
+}
+
+#[test]
+fn a_folder_that_is_there_is_left_alone() {
+    let first = folder("taken");
+    std::fs::write(first.join("theirs"), "x").unwrap();
+    let second = folder("taken");
+    assert_ne!(first, second);
+    assert!(first.join("theirs").is_file() && !second.join("theirs").exists());
+    std::fs::remove_dir_all(&first).unwrap();
+    std::fs::remove_dir_all(&second).unwrap();
+}
+
+#[test]
+fn types_that_use_the_one_before_twice_are_read_once() {
+    let mut header = "struct s0 { int x; };\ntypedef void F0(int);\n".to_string();
+    for at in 1..80 {
+        header.push_str(&format!("struct s{at} {{ struct s{0} a; struct s{0} b; }};\ntypedef void F{at}(F{0} *, F{0} *);\n", at - 1));
+    }
+    header.push_str("void f(struct s40 v);\nvoid g(F79 *p);\n");
+    let text = within(move || rattle(&header));
+    assert!(text.contains("pub fn f(v: s40);"), "{text}");
+    assert!(text.contains("pub fn g(p: *const c_void);") && text.len() < 1 << 20, "{}", text.len());
+}
+
+#[test]
+fn macros_that_grow_to_nothing_are_given_up() {
+    let mut header = "#define KEPT 7\n#define e0\n".to_string();
+    for at in 1..60 {
+        let ten = vec![format!("e{}", at - 1); 10].join(" ");
+        header.push_str(&format!("#define e{at} {ten}\n"));
+    }
+    let written = within(move || module(&header));
+    assert!(written.rattle.contains("pub const KEPT: c_int = 7;"), "{}", written.rattle);
+    assert!(written.left_out.iter().any(|(_, reason)| reason.contains("grow to more")), "{:?}", written.left_out);
+}
+
+#[cfg(all(target_os = "linux", panic = "unwind"))]
+#[test]
+fn a_compiler_that_does_not_end_is_stopped_with_what_it_started() {
+    use std::time::Duration;
+    let folder = folder("bounded");
+    let shell = |script: &str, seconds: u64| run::bounded("sh", &["-c", script], Some(folder.as_path()), Duration::from_secs(seconds), 1000);
+    // What the program starts is not killed with it, but has the same limit of processor time.
+    let long = shell("(while :; do :; done) & echo $! > started; wait", 1);
+    assert!(long.is_err_and(|reason| reason.contains("did not end")) || folder.join("started").is_file());
+    let started = fs::read_to_string(folder.join("started")).unwrap();
+    // Gone, or a dead process that nothing has collected yet.
+    let lives = || fs::read_to_string(format!("/proc/{}/stat", started.trim())).is_ok_and(|stat| !stat.contains(") Z "));
+    for _ in 0..1000 {
+        if lives() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert!(!lives());
+    let asleep = shell("exec sleep 60", 1);
+    assert!(asleep.is_err_and(|reason| reason.contains("did not end")));
+    let loud = shell("exec yes", 30);
+    assert!(loud.is_err_and(|reason| reason.contains("more than 1000 bytes")));
+    let done = shell("echo out; echo errors >&2; exit 3", 30).unwrap();
+    assert_eq!((done.status.code(), done.stdout.as_slice(), done.stderr.as_slice()), (Some(3), "out\n".as_bytes(), "errors\n".as_bytes()));
+    fs::remove_dir_all(&folder).unwrap();
 }

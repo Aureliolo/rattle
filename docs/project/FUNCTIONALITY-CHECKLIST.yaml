@@ -1759,8 +1759,8 @@ rows:
     feature: "Azure: a Container Apps deploy file, and read and write Blob Storage"
     rust: "azure-sdk-for-rust"
     rattle: "No"
-    issue: 70
-    reason: "No Azure deploy file or storage client yet."
+    issue: 35
+    reason: "stack/deploy writes a Container Apps file and stack/azure-blob reads and writes blobs, tested with a fake server and the Azurite emulator. Neither has been run against Azure."
   - id: infra-oracle
     area: cloud
     feature: "Oracle Cloud: read and write Object Storage"
@@ -2685,7 +2685,7 @@ rows:
     rust: "ptr::read_volatile, #[global_allocator] with GlobalAlloc"
     rattle: "No"
     issue: 886
-    reason: "REFERENCE.md: read_volatile and GlobalAlloc are refused."
+    reason: "Volatile reads and writes work (rattle/tests/dialect/volatile). GlobalAlloc is still refused."
   - id: lib-net-ipv6-dns
     area: library
     feature: "IPv6 addresses and DNS lookups"

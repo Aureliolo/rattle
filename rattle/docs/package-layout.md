@@ -55,7 +55,7 @@ with `curl`), `xattr -dr com.apple.quarantine antt-aarch64-macos` takes the mark
 ## Version and integrity
 
 - `VERSION` is a text file of three lines: `version 0.1.0-preview.N`, `commit <40 hex>`, `repository https://github.com/rattle-foundation/rattle`.
-  Its first line is the version of the package. `cargo-rattle --version` prints `cargo rattle 0.1.0-preview.N+<12 hex of the commit>`,
+  Its first line is the version of the package. `cargo-rattle --version` prints `cargo rattle 0.1.0-preview.N+<12 hex of the commit>` (`cargo-rattle` in place of `cargo rattle` where `PATH` has no Cargo),
   `antt --version` prints `antt 0.1.0-preview.N+<12 hex>` and then build data. `rattle --version` prints the version, the commit and the target.
 - `SHA256SUMS` inside a package lists every file of the package but itself, in `sha256sum` format with paths below the package folder. `BUILD-INFO.md` says how the
   package was made.

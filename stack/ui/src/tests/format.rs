@@ -75,3 +75,28 @@ fn a_quote_and_a_backslash_with_nothing_or_a_long_character_after_them_are_read(
     }
     assert_eq!(tokenize("'\\''").len(), 1);
 }
+
+#[test]
+fn a_line_comment_never_takes_the_brace_or_arrow_after_it() {
+    for body in ["{ x // why\n }", "if y // why\n { \"z\" }", "for a in b // why\n { \"z\" }",
+        "match y // why\n { _ => { \"z\" } }", "match y { _ // why\n => { \"z\" } }"]
+    {
+        let source = format!("fn a() {{\n    markup!(div {{ {body} }});\n}}\n");
+        let formatted = format(&source);
+        assert_eq!((formatted.text.as_str(), formatted.skipped), (source.as_str(), vec![2]), "{body}");
+    }
+    // Where no brace follows on its line, the comment stays and the markup is laid out.
+    let fine = format("fn a() { markup!(div { { /* why */ x /* too */ } }); }");
+    assert!(fine.skipped.is_empty() && fine.text.contains("{ /* why */ x /* too */ }"), "{}", fine.text);
+}
+
+#[test]
+fn markup_nested_past_the_limit_is_left_as_written() {
+    let nested = |n: usize| format!("fn f() {{ markup!({}{}) }}\n", "div { ".repeat(n), "}".repeat(n));
+    assert!(format(&nested(128)).skipped.is_empty());
+    for n in [129, 100_000] {
+        let source = nested(n);
+        let out = format(&source);
+        assert_eq!((out.text == source, out.skipped), (true, vec![1]), "{n}");
+    }
+}

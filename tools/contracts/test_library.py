@@ -261,5 +261,30 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual([row.path for row in library.survey(folder)], ["core::a::one"])
 
 
+class Expansion(unittest.TestCase):
+    """Each `mod` declaration loads its file again: two on each level double the work with each level."""
+
+    def test_modules_that_double_on_each_level_are_refused(self):
+        files = {"core/src/lib.rt": '#[path = "l1.rt"]\nmod a;\n#[path = "l1.rt"]\nmod b;\n'}
+        for i in range(1, 9):
+            files["core/src/l%d.rt" % i] = '#[path = "l%d.rt"]\nmod a;\n#[path = "l%d.rt"]\nmod b;\n' % (i + 1, i + 1)
+        files["core/src/l9.rt"] = ""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, files)
+            self.assertEqual(len(library.Library(root, ("core",)).modules), 1023)
+            with mock.patch.object(library, "MOST_MODULES", 100), self.assertRaisesRegex(ValueError, "more than 100 modules"):
+                library.Library(root, ("core",))
+            with mock.patch.object(library, "MOST_DEPTH", 4), self.assertRaisesRegex(ValueError, "deep"):
+                library.Library(root, ("core",))
+            with mock.patch.object(library, "MOST_CHARS", 1000), self.assertRaisesRegex(ValueError, "characters"):
+                library.Library(root, ("core",))
+
+    def test_a_module_that_declares_itself_ends(self):
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": '#[path = "lib.rt"]\nmod a;\n'})
+            with self.assertRaisesRegex(ValueError, "deep"):
+                library.Library(root, ("core",))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,3 +96,11 @@ fn every_workflow_states_what_its_token_may_do() {
         assert_eq!(text.matches("persist-credentials: false").count(), checkouts, "{name}");
     }
 }
+
+/// `==` in an `if` takes no notice of the case: the job that publishes compares the branch again in the shell.
+#[test]
+fn the_page_is_published_from_main_and_not_from_a_branch_of_another_case() {
+    let pages = include_str!("../github/pages.yml");
+    let publish = &pages[pages.find("\n  deploy:\n").unwrap()..];
+    assert!(publish.find("run: test \"$GITHUB_REF\" = refs/heads/main\n").unwrap() < publish.find("actions/deploy-pages@").unwrap(), "{publish}");
+}

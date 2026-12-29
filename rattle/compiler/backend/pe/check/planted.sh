@@ -14,7 +14,8 @@ crate=$(cd "$here/.." && pwd)
 [ $# -ge 1 ] && [ -x "$1" ] || { echo "usage: planted.sh COMPILER [NAME...]" >&2; exit 2; }
 compiler=$1; shift
 only=" $* "
-work=$(mktemp -d)
+work=$(mktemp -d) && [ -d "$work" ] || { echo "FAIL  mktemp made no folder" >&2; exit 1; }
+trap 'rm -rf "$work"' EXIT
 
 # name | file | exact text | replacement | tests that must fail | rule that the reader must name
 # (A rule that is empty means that the reader does not get to run: `seal` refuses the file, every test that writes an image fails,
@@ -46,8 +47,8 @@ wanted() { [ "$only" = "  " ] || [[ $only == *" $1 "* ]]; }
 
 # plant NAME FILE FROM TO: a copy of the crate in $copy with the one text replaced.
 plant() {
-  copy="$work/$1"; mkdir -p "$copy"; cp -r "$crate/." "$copy/"
-  python3 -I - "$copy/$2" "$3" "$4" <<'PY' || { echo "FAIL  $1: the text to replace is not in $2 exactly once"; return 1; }
+  copy="$work/$1"; mkdir -p "$copy" && cp -r "$crate/." "$copy/" || { echo "FAIL  $1: the crate could not be copied" >&2; exit 1; }
+  python3 -I - "$copy/$2" "$3" "$4" <<'PY' || { echo "FAIL  $1: python3 didn't run, or the text to replace is not in $2 exactly once"; return 1; }
 import sys
 path, old, new = sys.argv[1:]
 text = open(path, encoding="utf-8").read()
@@ -89,6 +90,5 @@ for bug in "${spec_bugs[@]}"; do
     echo "MISSED  $name (status $status); wanted a spec line with [$rule]; got:"; sed 's/^/        /' <<< "$report"
   fi
 done
-rm -rf "$work"
 echo "$caught of $planted planted bugs caught"
 [ $planted -gt 0 ] && [ $caught = $planted ]

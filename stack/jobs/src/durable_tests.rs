@@ -806,3 +806,92 @@ fn a_last_mark_record_with_any_bytes_zero_is_cut_or_whole() {
         assert!(tried > 100, "only {tried} choices");
     }
 }
+
+/// A leftover that somebody else made and still holds open: what `compact` writes must not reach it.
+#[cfg(unix)]
+#[test]
+fn compaction_never_writes_into_a_leftover_that_is_held_open() {
+    use std::io::Read;
+    let dir = tempdir("held");
+    let path = dir.join("queue.log");
+    let mut q = open(&path).unwrap();
+    q.enqueue("a", b"secret", 1).unwrap();
+    std::fs::write(dir.join("queue.log.compact"), b"planted").unwrap();
+    let mut held = std::fs::File::open(dir.join("queue.log.compact")).unwrap();
+    q.compact().unwrap();
+    let mut seen = Vec::new();
+    held.read_to_end(&mut seen).unwrap();
+    assert_eq!(seen, b"planted");
+}
+
+/// The group's permissions open the file to the group it had, not to the one a new file gets. Needs a second group
+/// to give the file to (root, or a supplementary group): it says nothing without one.
+#[cfg(unix)]
+#[test]
+fn compaction_keeps_the_group_that_may_read_the_queue() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = tempdir("group");
+    let path = dir.join("queue.log");
+    let mut q = open(&path).unwrap();
+    q.enqueue("a", b"1", 1).unwrap();
+    let group = std::fs::metadata(&path).unwrap().gid() + 4321;
+    if std::os::unix::fs::chown(&path, None, Some(group)).is_err() {
+        return;
+    }
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    q.compact().unwrap();
+    let now = std::fs::metadata(&path).unwrap();
+    assert_eq!((now.gid(), now.mode() & 0o777), (group, 0o640));
+}
+
+/// A link to a queue and the queue are one queue: one lock, and `compact` through the link leaves it.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_queue_is_the_same_queue() {
+    let dir = tempdir("through");
+    let (link, target) = (dir.join("link.log"), dir.join("queue.log"));
+    std::os::unix::fs::symlink("queue.log", &link).unwrap();
+    let mut q = open(&link).unwrap();
+    q.enqueue("a", b"1", 1).unwrap();
+    assert!(matches!(Durable::open(&target), Err(Error::Locked)), "opened twice");
+    q.compact().unwrap();
+    q.enqueue("b", b"2", 1).unwrap();
+    drop(q);
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced");
+    assert_eq!(open(&target).unwrap().pending(), 2);
+}
+
+/// Compaction by root must not take the queue from the user it serves. Says nothing unless it runs as root.
+#[cfg(unix)]
+#[test]
+fn compaction_by_root_keeps_the_owner() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = tempdir("owner");
+    let path = dir.join("queue.log");
+    let mut q = open(&path).unwrap();
+    q.enqueue("a", b"1", 1).unwrap();
+    if std::os::unix::fs::chown(&path, Some(4321), None).is_err() {
+        return;
+    }
+    q.compact().unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().uid(), 4321);
+}
+
+/// Another user's link in a shared folder is not followed where the system would refuse to (Linux's
+/// `protected_symlinks`). Says nothing unless it runs as root on such a system.
+#[cfg(unix)]
+#[test]
+fn a_link_that_the_system_refuses_to_follow_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("planted");
+    let shared = dir.join("shared");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let link = shared.join("queue.log");
+    std::os::unix::fs::symlink(dir.join("own.log"), &link).unwrap();
+    let planted = std::os::unix::fs::lchown(&link, Some(4321), None).is_ok();
+    let guarded = std::fs::read_to_string("/proc/sys/fs/protected_symlinks").is_ok_and(|on| on.trim() == "1");
+    if planted && guarded {
+        assert!(Durable::open(&link).is_err(), "another user's link was followed");
+    }
+}

@@ -247,6 +247,9 @@ impl String {
         panics_only_if { len < length self.old × ¬ (specs.str.IsBoundary self.old len) }
     {
         if len < self.len() {
+            if !self.as_str().is_char_boundary(len) {
+                core::panicking::abort("assertion failed: self.is_char_boundary(new_len)");
+            }
             self.as_str().split_at(len);
             self.bytes.truncate(len);
         }
@@ -258,6 +261,9 @@ impl String {
         ensures rest { result ≡ drop position self.old }
         panics_only_if { ¬ (specs.str.IsBoundary self.old position) }
     {
+        if !self.as_str().is_char_boundary(position) {
+            core::panicking::abort("assertion failed: self.is_char_boundary(at)");
+        }
         let rest = String::from(self.as_str().split_at(position).1);
         self.bytes.truncate(position);
         rest
@@ -267,6 +273,9 @@ impl String {
         ensures { self.new ≡ (take position self.old ++ text.now) ++ drop position self.old }
         panics_only_if { ¬ (specs.str.IsBoundary self.old position) }
     {
+        if !self.as_str().is_char_boundary(position) {
+            core::panicking::abort("assertion failed: self.is_char_boundary(idx)");
+        }
         self.as_str().split_at(position);
         self.replace_between(position, position, text);
     }

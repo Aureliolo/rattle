@@ -26,9 +26,9 @@ caches=$(bootstrap/recheck/caches.sh compiler/cli/verified) &&
   bootstrap/recheck/recheck.sh verified build/verified $caches
 ```
 
-Build `verified` without `--config=small-disk` (see [Less disk](../../README.md#less-disk)): that option drops the caches that `caches.sh` lists, and it refuses to list none.
+Build `verified` with `--config=keep-caches` (see [Less disk](../../README.md#less-disk)): without it each step removes the cache that `caches.sh` lists, and it refuses to list none.
 
-Each step has passed, but with other scripts in place of Bazel and `listing.sh`. These commands use no sandbox. To rule out a hostile stage, set `KERNEL=both`, set `RUN_UNDER` to a sandbox for steps 1, 4 and 5, and run step 2 in one. It has to end all of a step's processes before it returns. Even so, Cargo runs outside the sandbox on two files that stage 1 writes, `antt.shims` and `rattle.imports`. So a hostile stage 1 can have the compiler's binary include any file that you can read.
+Each step has passed, but with other scripts in place of Bazel and `listing.sh`. These commands use no sandbox. To rule out a hostile stage, set `KERNEL=both`, set `RUN_UNDER` to a sandbox for steps 1, 4 and 5, and run step 2 in one. It has to end all of a step's processes before it returns. `bootstrap.sh` also runs Cargo under it, which compiles two files that stage 1 writes, `antt.shims` and `rattle.imports`, and writes only below `build/stage2/image-build`. Those files can name any file that the sandbox lets Cargo read, and the compiler's binary then includes it. So the sandbox also has to hide what is private.
 
 | Step | What it gives | What it trusts, besides the list below |
 |---|---|---|

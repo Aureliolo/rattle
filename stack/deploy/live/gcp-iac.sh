@@ -13,9 +13,12 @@
 # The service runs as a service account without rights and has at most one instance.
 source "$(dirname "$0")/gcp.sh"
 
+# What gets your token is pinned: the image by its digest, the provider by the hashes in gcp-iac.lock.hcl.
+tofu_image=ghcr.io/opentofu/opentofu:1.10@sha256:0c3fd5d7f8901a5d4273504f2becae9df77e6fe570d68669d739534f622de57f
+lock=$(cat "$root/stack/deploy/live/gcp-iac.lock.hcl")
 tf() {
-  { gc auth print-access-token; cat main.tf; } | dk run -i --rm --name "$id-tofu" --cpus 2 --memory 4g -v "$id-tofu:/w" -w /w \
-    --entrypoint sh ghcr.io/opentofu/opentofu:1.10 -c 'IFS= read -r GOOGLE_OAUTH_ACCESS_TOKEN; export GOOGLE_OAUTH_ACCESS_TOKEN; cat > main.tf; tofu "$@"' tofu "$@" >&2
+  { gc auth print-access-token; cat main.tf; } | dk run -i --rm --name "$id-tofu" --cpus 2 --memory 4g -v "$id-tofu:/w" -w /w -e "LOCK=$lock" \
+    --entrypoint sh "$tofu_image" -c 'IFS= read -r GOOGLE_OAUTH_ACCESS_TOKEN; export GOOGLE_OAUTH_ACCESS_TOKEN; cat > main.tf; printf "%s\n" "$LOCK" > .terraform.lock.hcl; tofu "$@"' tofu "$@" >&2
 }
 apply() { tf apply -auto-approve -input=false -no-color -var "project_id=$PROJECT" -var "region=$REGION" "$@"; }
 destroy() {
@@ -34,7 +37,7 @@ grep -q service_account main.tf
 # The provider itself needs this one to be on.
 gc services enable serviceusage.googleapis.com >&2
 later destroy
-tf init -input=false -no-color
+tf init -lockfile=readonly -input=false -no-color
 apply "-target=google_artifact_registry_repository.$id"
 account push; push=$account
 may_write "$id" "$push"

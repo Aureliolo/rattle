@@ -35,7 +35,7 @@ definition that now shadows an imported name, is a row.
 |---|---|---|
 | weaker | an `ensures` removed or shortened, a premise added to one, made trivial; a `requires` added; a mark gained (`partial`, `unconfined`, `ignore`) or lost (`total`, `never_panics`); `proved = False`; `unproved`, `axioms` grew; a new axiom | yes |
 | unknown | a clause changed in a way it cannot order; a spec definition that a contract cites, or in `specs/Allows.antt` and `specs/Impls.antt`, which the compiler reads; a clause other than `requires`, `ensures` and `always`; the invariant of a type; a clause of more than 300 conjuncts; a link; a function, test, macro, file or target removed; a file too large or too odd to read | yes |
-| note | stronger (a premise dropped, a `requires` removed); a spec nobody cites; an axiom in a test folder or removed | no |
+| note | stronger (a premise dropped, a `requires` removed, `#[never_panics]` replaced by `#[total]` on the same function); a spec nobody cites; an axiom in a test folder or removed | no |
 | added | an `ensures` or a function with contracts added | no |
 
 A row is named when the `## Contracts` section of the pull request text says its function or
@@ -79,8 +79,12 @@ of the change, and the text of the pull request reaches it through `env`.
   (a changed default of `proved`), and a CI step that no longer runs the proofs. A rule built by a
   Starlark function or a variable is compared by its written text: `proved = P2` is a note, whatever `P2` is.
 - **Citations.** A name is matched as a word, so a common name can cite too much and a contract that
-  reaches a spec through a crate that is two steps away, or beyond the search limits (150 definitions, 3000
-  files, three steps), is missed. The row stays unknown; the citation list is help, not proof.
+  reaches a spec through a crate that is two steps away, is missed; the citation list is help, not proof. A
+  definition that the search limits keep from being searched in full (150 definitions, 3000 files, 12 steps,
+  a one-letter name; not `_`, which nothing can cite) stays unknown and says so.
+- **Limits.** With `--merge-base` and several merge bases, the base is compared with the merged tree; a
+  conflict there is exit 2. Exit 2 also for a file whose names write out or whose brackets nest beyond the
+  limits, and for a comparison that takes more than 300 seconds.
 - **Contracts that stay but stop applying.** A trait method overridden in an `impl` without the trait's
   contract, a default method replaced, an `impl` that a `#[path = "..."]`, `include!` or a generated file
   hides, and a function called through a macro (the function that went is a row; what the macro makes is not

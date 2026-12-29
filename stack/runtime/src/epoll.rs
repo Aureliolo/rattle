@@ -28,19 +28,52 @@ const EPOLLIN: u32 = 0x1;
 const EPOLLOUT: u32 = 0x4;
 const EPOLLONESHOT: u32 = 1 << 30;
 
-/// `struct epoll_event`, which the kernel packs on x86-64 only.
-#[cfg_attr(target_arch = "x86_64", repr(C, packed))]
-#[cfg_attr(not(target_arch = "x86_64"), repr(C))]
+/// `struct epoll_event`. The kernel packs it on x86-64 only: there `data` starts at byte 4 and the record has 12
+/// bytes, elsewhere `data` starts at byte 8 and it has 16. Rattle takes no `repr(packed)`, so on x86-64 `data` is
+/// written as its two halves, the low one first, which is how that processor stores a `u64`.
+#[repr(C)]
 #[derive(Clone, Copy)]
 struct Event {
     events: u32,
-    data: u64,
+    data: Data,
+}
+
+#[cfg(target_arch = "x86_64")]
+type Data = [u32; 2];
+#[cfg(not(target_arch = "x86_64"))]
+type Data = u64;
+
+#[cfg(target_arch = "x86_64")]
+fn data_of(value: u64) -> Data {
+    [value as u32, (value >> 32) as u32]
+}
+#[cfg(not(target_arch = "x86_64"))]
+fn data_of(value: u64) -> Data {
+    value
+}
+
+#[cfg(target_arch = "x86_64")]
+fn value_of(data: Data) -> u64 {
+    u64::from(data[0]) | u64::from(data[1]) << 32
+}
+#[cfg(not(target_arch = "x86_64"))]
+fn value_of(data: Data) -> u64 {
+    data
 }
 
 unsafe extern "C" {
     fn epoll_create1(flags: i32) -> i32;
     fn epoll_ctl(epoll: i32, what: i32, fd: i32, event: *mut Event) -> i32;
     fn epoll_wait(epoll: i32, events: *mut Event, count: i32, timeout_ms: i32) -> i32;
+    /// Where the C library keeps this thread's `errno` (glibc and musl).
+    fn __errno_location() -> *const i32;
+}
+
+/// The error of the call that just failed. Not `io::Error::last_os_error`, which Rattle's standard library does
+/// not have on Linux.
+fn last_error() -> io::Error {
+    // SAFETY: the address is that of this thread's `errno`, which lives as long as the thread.
+    io::Error::from_raw_os_error(unsafe { *__errno_location() })
 }
 
 /// How long a wait lasts at most while some socket could not be given to the kernel (`epoll_ctl` refused it): those
@@ -64,7 +97,7 @@ impl Reactor {
         // SAFETY: the call takes a flag and gives a new descriptor or -1.
         let fd = unsafe { epoll_create1(EPOLL_CLOEXEC) };
         if fd < 0 {
-            return Err(io::Error::last_os_error());
+            return Err(last_error());
         }
         // SAFETY: `fd` was just opened and nothing else holds it.
         let reactor = Reactor { epoll: unsafe { OwnedFd::from_raw_fd(fd) }, waiting: BTreeMap::new(), unarmed: BTreeSet::new(), retried: Instant::now(), next_key: 0 };
@@ -73,11 +106,11 @@ impl Reactor {
     }
 
     fn control(&self, what: i32, fd: Raw, events: u32) -> io::Result<()> {
-        let mut event = Event { events, data: fd as u64 };
+        let mut event = Event { events, data: data_of(fd as u64) };
         // SAFETY: `event` is a live record that the call reads and keeps no pointer to; a descriptor that is
         // not open is refused.
         let result = unsafe { epoll_ctl(self.epoll.as_raw_fd(), what, fd, &mut event) };
-        if result < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+        if result < 0 { Err(last_error()) } else { Ok(()) }
     }
 
     /// Asks the kernel again for what the waits on `fd` are for, or sets them aside if it will not.
@@ -135,7 +168,7 @@ impl Reactor {
     /// task whose side is not ready waits again. A waker from another thread
     /// ends the wait through `notify`.
     pub(crate) fn wait(&mut self, timeout: Option<Duration>, notify: &Notify) -> Vec<Waker> {
-        let mut events = [Event { events: 0, data: 0 }; 128];
+        let mut events = [Event { events: 0, data: data_of(0) }; 128];
         let timeout = if self.unarmed.is_empty() { timeout } else { Some(timeout.map_or(UNARMED_WAIT, |timeout| timeout.min(UNARMED_WAIT))) };
         // SAFETY: `events` is a live, exclusively borrowed array of that many records, which the call writes
         // from the first on, as many as it returns, and keeps no pointer to.
@@ -143,7 +176,7 @@ impl Reactor {
             epoll_wait(self.epoll.as_raw_fd(), events.as_mut_ptr(), events.len() as i32, milliseconds(timeout))
         };
         if count < 0 {
-            let error = io::Error::last_os_error();
+            let error = last_error();
             notify.stop_waiting(true);
             if error.kind() == io::ErrorKind::Interrupted {
                 return Vec::new();
@@ -155,7 +188,7 @@ impl Reactor {
         let mut written = false;
         let mut woken = Vec::new();
         for event in &events[..count as usize] {
-            let (fd, ready) = (event.data as Raw, event.events);
+            let (fd, ready) = (value_of(event.data) as Raw, event.events);
             written |= fd == notify.fd();
             // As `poll(2)` was read: what a wait on the other side is for says nothing here, and an error or a
             // hang-up is ready for both.
@@ -179,5 +212,20 @@ impl Reactor {
             }
         }
         woken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The kernel's record: 12 bytes with `data` at 4 on x86-64, 16 bytes with `data` at 8 elsewhere.
+    #[test]
+    fn an_event_is_laid_out_as_the_kernel_lays_it_out() {
+        let (size, data) = if cfg!(target_arch = "x86_64") { (12, 4) } else { (16, 8) };
+        let event = Event { events: 0, data: data_of(0) };
+        assert_eq!(std::mem::size_of::<Event>(), size);
+        assert_eq!(&event.data as *const Data as usize - &event as *const Event as usize, data);
+        assert_eq!(value_of(data_of(0x0102_0304_0506_0708)), 0x0102_0304_0506_0708);
     }
 }

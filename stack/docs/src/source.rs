@@ -84,7 +84,8 @@ fn blank(line: &[char], mut open: Open) -> (Vec<char>, Open) {
                 }
             }
             Open::Raw(hashes) => {
-                if c == '"' && line[i + 1..].iter().take(hashes).filter(|&&h| h == '#').count() == hashes {
+                // The first other character ends the look: the whole rest, for each quote, is quadratic.
+                if c == '"' && line.get(i + 1..i + 1 + hashes).is_some_and(|after| after.iter().all(|&h| h == '#')) {
                     open = Open::Code;
                     i += 1 + hashes;
                 } else {

@@ -61,7 +61,7 @@
 //!
 //! A `101` hands over the `TlsStream` itself (a `Wire`), so a WebSocket route works over TLS as over plain HTTP.
 //!
-//! Not here: a TLS client (`wss://` from `client`), reloading a certificate (restart), client
+//! Not here: a TLS client (that is `client`, for `https://` and `wss://`), reloading a certificate (restart), client
 //! certificates, resumption, SNI-based choice of certificate (one is served), OCSP stapling, keys that are not P-256. `tls` is plain Rust, tested and not proved, and has had no
 //! outside review: put a proxy in front of a public server until it has.
 

@@ -46,11 +46,14 @@ fn bind() -> (TcpListener, SocketAddr) {
 }
 
 /// An address where nobody listens and that nobody else is given while the second part lives: it is the local port of
-/// an open connection. A port read from a listener that was then dropped is free for the next test that binds port 0.
-fn closed_address() -> (SocketAddr, (TcpListener, std::net::TcpStream)) {
+/// an accepted connection whose listener is gone. A port read from a listener that was then dropped is free for the
+/// next test that binds port 0, and the calling end's port may be given to a second outgoing call, which then
+/// reaches itself.
+fn closed_address() -> (SocketAddr, (std::net::TcpStream, std::net::TcpStream)) {
     let quiet = TcpListener::bind("127.0.0.1:0").unwrap();
-    let held = std::net::TcpStream::connect(quiet.local_addr().unwrap()).unwrap();
-    (held.local_addr().unwrap(), (quiet, held))
+    let calling = std::net::TcpStream::connect(quiet.local_addr().unwrap()).unwrap();
+    let held = quiet.accept().unwrap().0;
+    (held.local_addr().unwrap(), (calling, held))
 }
 
 /// Accepts one connection, reads the request (head and body), then sends
@@ -288,6 +291,20 @@ fn presign_produces_the_x_amz_query_parameters() {
     let sig = params.iter().find(|p| p.key == "X-Amz-Signature").unwrap();
     assert_eq!(sig.value.len(), 64);
     assert!(sig.value.chars().all(|c| c.is_ascii_hexdigit()));
+}
+
+#[test]
+fn presign_signs_the_callers_parameters_and_does_not_return_them() {
+    let presign = |query: &[(String, String)]| {
+        sigv4::presign(&example_credentials(), "GET", "/b/k", query, &example_date(), "us-east-1", "s3", "s3.amazonaws.com", 3600)
+    };
+    let query = [("X-Amz-Meta".to_string(), "one".to_string()), ("other".to_string(), "2".to_string())];
+    let (with, mut without) = (presign(&query), presign(&[]));
+    assert_ne!(with.last(), without.last(), "the signature has to cover the caller's parameters");
+    // Nothing but the signature differs.
+    assert_eq!(with.len(), 6);
+    *without.last_mut().unwrap() = with.last().unwrap().clone();
+    assert_eq!(with, without);
 }
 
 #[test]
@@ -839,4 +856,13 @@ fn a_run_of_spaces_counts_as_one_and_a_header_given_twice_is_signed_once() {
     let (canonical, signed) = sigv4::canonical_request_for_test("GET", "/", "", &headers, "hash");
     assert_eq!(signed, "host;my-header1");
     assert_eq!(canonical, "GET\n/\n\nhost:example.com\nmy-header1:a b c,d\n\nhost;my-header1\nhash");
+}
+
+#[test]
+fn a_scheme_in_capitals_never_turns_into_plain_http() {
+    let store = Store::new(test_config("HTTPS://s3.example.com".to_string()));
+    let url = store.presign_get("a", &example_date(), 60).unwrap();
+    assert!(url.starts_with("HTTPS://s3.example.com/my-bucket/a?"), "{url}");
+    let store = Store::new(test_config("ftp://s3.example.com".to_string()));
+    assert!(store.presign_get("a", &example_date(), 60).map_or(true, |url| url.starts_with("ftp://")));
 }

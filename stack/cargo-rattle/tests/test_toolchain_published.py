@@ -16,6 +16,7 @@ import http.server
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -549,6 +550,44 @@ class NotTheRelease(Case):
         except AssertionError:
             self.skipTest("this account may not make symbolic links")
         self.assertIn("a linked folder", self.tc("install", "0.1.0-preview.2", code=1))
+
+
+class FromTheInstallScript(Case):
+    """The site's install.sh unpacks into versions/TAG and records the sha256 of the archive."""
+
+    def script_folder(self, sha256, version="0.1.0-preview.2"):
+        folder = self.home / "versions" / ("v" + version)
+        (folder / "std").mkdir(parents=True)
+        for file, data, bits in FILES:
+            (folder / file).write_bytes(data)
+            os.chmod(folder / file, bits)
+        if sha256 is not None:
+            (folder / ".rattle-toolchain.json").write_text(
+                json.dumps({"format_version": 1, "sha256": sha256}))
+        return folder
+
+    def test_the_folder_with_the_releases_sha256_is_taken_and_nothing_is_downloaded(self):
+        os.environ.pop("RATTLE_HOME", None)
+        self.publish("0.1.0-preview.2")
+        sha = hashlib.sha256(tar_xz(FILES)).hexdigest()
+        there = self.script_folder(sha)
+        record = (there / ".rattle-toolchain.json").read_bytes()
+        self.assertIn("not downloaded", self.tc("install", "0.1.0-preview.2"))
+        self.assertEqual(self.server.downloads(), [])
+        self.assertEqual((self.folder() / "std/std.rti").read_bytes(), b"std")
+        self.assertIn(sha, (self.folder() / ".rattle-toolchain.json").read_text())
+        self.assertEqual((there / ".rattle-toolchain.json").read_bytes(), record)
+
+    def test_without_a_record_or_with_another_sha256_it_is_downloaded_as_before(self):
+        os.environ.pop("RATTLE_HOME", None)
+        for sha in (None, "0" * 64):
+            with self.subTest(sha):
+                self.publish("0.1.0-preview.2")
+                there = self.script_folder(sha)
+                before = len(self.server.downloads())
+                self.tc("install", "0.1.0-preview.2", "--force")
+                self.assertEqual(len(self.server.downloads()), before + 1)
+                shutil.rmtree(there)
 
 
 class Together(Case):

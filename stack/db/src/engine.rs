@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use crate::aggregate;
 use crate::join::{self, Exprs};
-use crate::parse::{ColumnDef, Expr, Op, Pick, Statement};
+use crate::parse::{self, ColumnDef, Expr, Op, Pick, Statement, MAX_DEPTH};
 use crate::value::Value;
 
 /// The most rows one table may hold.
@@ -56,8 +56,22 @@ impl Table {
     fn check_added(&self, added: &[Vec<Value>]) -> Result<(), String> {
         let mut keys = vec![BTreeSet::new(); self.columns.len()];
         for (i, _) in self.columns.iter().enumerate().filter(|(_, column)| column.primary_key) {
-            let wanted: BTreeSet<&Value> = added.iter().map(|row| &row[i]).collect();
-            keys[i] = self.rows.iter().map(|row| &row[i]).filter(|value| wanted.contains(value)).collect();
+            // The keys that `added` gives this column, each once and in order, so that a row of the table is looked
+            // for among them by bisection. One key alone needs no list to search: it is compared with each row.
+            let mut wanted: Vec<&Value> = added.iter().map(|row| &row[i]).collect();
+            wanted.sort_unstable();
+            wanted.dedup();
+            if wanted.is_empty() {
+                continue;
+            }
+            if wanted.len() == 1 {
+                let key = wanted[0];
+                if self.rows.iter().any(|row| row[i] == *key) {
+                    keys[i].insert(key);
+                }
+            } else {
+                keys[i] = self.rows.iter().map(|row| &row[i]).filter(|value| wanted.binary_search(value).is_ok()).collect();
+            }
         }
         check_rows(&self.columns, added.iter(), keys)
     }
@@ -286,23 +300,66 @@ fn column_names(table: &Table, picks: &[Pick]) -> Vec<String> {
     columns
 }
 
+/// Refuses a statement with an expression deeper than the parser would build, before anything here walks one by
+/// recursion: a caller may have built the statement itself. This walks them with a stack of its own.
+fn check_depth(statement: &Statement) -> Result<(), String> {
+    let mut exprs: Vec<&Expr> = Vec::new();
+    match statement {
+        Statement::Insert { rows, .. } => exprs.extend(rows.iter().flatten()),
+        Statement::Select { joins, picks, filter, group, having, order, limit, offset, .. } => {
+            exprs.extend(joins.iter().map(|join| &join.on));
+            exprs.extend(picks.iter().filter_map(|pick| match pick {
+                Pick::Expr(expr, _) => Some(expr),
+                Pick::All | Pick::Count => None,
+            }));
+            exprs.extend(group);
+            exprs.extend(order.iter().map(|(expr, _)| expr));
+            exprs.extend([filter, having, limit, offset].into_iter().flatten());
+        }
+        Statement::Update { set, filter, .. } => {
+            exprs.extend(set.iter().map(|(_, expr)| expr));
+            exprs.extend(filter);
+        }
+        Statement::Delete { filter, .. } => exprs.extend(filter),
+        Statement::CreateTable { .. } | Statement::DropTable { .. } | Statement::Begin | Statement::Commit | Statement::Rollback => {}
+    }
+    exprs.into_iter().try_for_each(within_depth)
+}
+
+/// Refuses an expression deeper than the parser would build. For every public function that walks one by recursion.
+pub(crate) fn within_depth(expr: &Expr) -> Result<(), String> {
+    if parse::expr_depth(expr) > MAX_DEPTH {
+        return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
+    }
+    Ok(())
+}
+
 /// Runs one statement that is not BEGIN, COMMIT or ROLLBACK (those belong
 /// to the caller, who owns the copies).
 pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Result<Output, String> {
-    match statement {
+    run_changed(tables, statement, params).map(|(output, _)| output)
+}
+
+/// Runs one statement that is not BEGIN, COMMIT or ROLLBACK, and says whether it left the tables as they were. A
+/// caller that holds another copy of them needs that answer, and gets it here for nothing: comparing the two would
+/// read every table whole to find them alike.
+pub(crate) fn run_changed(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Result<(Output, bool), String> {
+    check_depth(statement)?;
+    Ok(match statement {
         Statement::CreateTable { name, columns, if_not_exists } => {
             if tables.contains_key(name) {
-                return if *if_not_exists { Ok(Output::default()) } else { Err(format!("table {name} is there already")) };
+                return if *if_not_exists { Ok((Output::default(), false)) } else { Err(format!("table {name} is there already")) };
             }
             check_columns(columns)?;
             tables.insert(name.clone(), Arc::new(Table { columns: columns.clone(), rows: Vec::new() }));
-            Ok(Output::default())
+            (Output::default(), true)
         }
         Statement::DropTable { name, if_exists } => {
-            if tables.remove(name).is_none() && !if_exists {
+            let there = tables.remove(name);
+            if there.is_none() && !if_exists {
                 return Err(format!("no table {name}"));
             }
-            Ok(Output::default())
+            (Output::default(), there.is_some())
         }
         Statement::Insert { table: name, columns, rows } => {
             let table = tables.get_mut(name).ok_or_else(|| format!("no table {name}"))?;
@@ -310,8 +367,14 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                 Some(names) => names.iter().map(|n| table.column(n)).collect::<Result<_, _>>()?,
                 None => (0..table.columns.len()).collect(),
             };
-            if targets.iter().collect::<BTreeSet<_>>().len() != targets.len() {
-                return Err("a column is named twice".into());
+            // A column is named twice when its number is met twice. The numbers are all below the width of the table,
+            // so one flag each finds the repeat in one walk, where looking back over the list takes its square.
+            let mut named = vec![false; table.columns.len()];
+            for &target in &targets {
+                if named[target] {
+                    return Err("a column is named twice".into());
+                }
+                named[target] = true;
             }
             if table.rows.len() + rows.len() > MAX_ROWS {
                 return Err(format!("a table holds {MAX_ROWS} rows at most"));
@@ -329,19 +392,27 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                 added.push(row);
             }
             table.check_added(&added)?;
-            Arc::make_mut(table).rows.append(&mut added);
-            Ok(Output { changed: rows.len(), ..Output::default() })
+            // Appending no row leaves the table as it was, and copying it to append nothing would copy every row.
+            let changed = !added.is_empty();
+            if changed {
+                Arc::make_mut(table).rows.append(&mut added);
+            }
+            (Output { changed: rows.len(), ..Output::default() }, changed)
         }
         Statement::Update { table: name, set, filter } => {
             let table = tables.get_mut(name).ok_or_else(|| format!("no table {name}"))?;
             let targets: Vec<(usize, &Expr)> = set.iter().map(|(n, e)| Ok((table.column(n)?, e))).collect::<Result<_, String>>()?;
             let mut changed = Vec::new();
+            // A row whose values the SET leaves as they were is no change, and the caller need not write the file
+            // for it: of its cells only those that the SET names can differ, so those are the ones compared.
+            let mut differs = false;
             for (at, old) in table.rows.iter().enumerate() {
                 if keeps(filter, table, Scope::Row(&old[..]), params)? {
                     let mut new = old.clone();
                     for (target, expr) in &targets {
                         new[*target] = eval(expr, table, Scope::Row(&old[..]), params)?.into_owned();
                     }
+                    differs |= targets.iter().any(|(target, _)| new[*target] != old[*target]);
                     changed.push((at, new));
                 }
             }
@@ -361,7 +432,7 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                     rows[at] = new;
                 }
             }
-            Ok(Output { changed: count, ..Output::default() })
+            (Output { changed: count, ..Output::default() }, differs)
         }
         Statement::Delete { table: name, filter } => {
             let table = tables.get_mut(name).ok_or_else(|| format!("no table {name}"))?;
@@ -374,15 +445,18 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                 let mut goes = goes.into_iter();
                 Arc::make_mut(table).rows.retain(|_| goes.next() != Some(true));
             }
-            Ok(Output { changed, ..Output::default() })
+            (Output { changed, ..Output::default() }, changed > 0)
         }
-        Statement::Select { .. } => read(tables, statement, params),
-        Statement::Begin | Statement::Commit | Statement::Rollback => Err("BEGIN, COMMIT and ROLLBACK are run by the database".into()),
-    }
+        Statement::Select { .. } => (read(tables, statement, params)?, false),
+        Statement::Begin | Statement::Commit | Statement::Rollback => {
+            return Err("BEGIN, COMMIT and ROLLBACK are run by the database".into())
+        }
+    })
 }
 
 /// Runs a SELECT, which changes nothing.
 pub fn read(tables: &Tables, statement: &Statement, params: &[Value]) -> Result<Output, String> {
+    check_depth(statement)?;
     match statement {
         Statement::Select { table: name, alias, joins, picks, filter, group, having, order, limit, offset } => {
             // The names are rewritten first, so what follows sees one table

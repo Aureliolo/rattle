@@ -112,12 +112,19 @@ def make_plan(changed, tree_paths, has_build, full_reason=None):
             pkg = package_of(path, ws, has_build)
             if pkg is None:
                 plan.left_out.append((path, f"in no Bazel package of {ws}"))
+            elif not PLAIN_PACKAGE.fullmatch(pkg):
+                plan.widen(f"{path!r}: a package whose name cannot be written in a query", [ws] if ws != RATTLE else None)
             elif ws == RATTLE:
                 plan.rattle_packages.add(pkg)
                 plan.packages[RATTLE].add(pkg)
             else:
                 plan.packages[ws].add(pkg)
     return plan
+
+
+# A package's folder as it can stand in a Bazel query word. Another name (a parenthesis, a space, a quote) would be read as
+# part of the query and could take targets out of it, so it selects everything that it could reach instead.
+PLAIN_PACKAGE = re.compile(r"[A-Za-z0-9_./~@-]*")
 
 
 def label_set(ws, pkgs, via_rattle=False):
@@ -132,19 +139,26 @@ ALL_RATTLE = '(tests(//...) except attr(tags, "\\bmanual\\b", //...)) union test
 ALL_STACK = "kind('rule', //...)"
 
 
+def affected_rules(plan, ws):
+    """The reverse dependencies before restricting the answer to tests or libraries."""
+    if ws in plan.full:
+        return "//..."
+    sets = label_set(ws, plan.packages[ws])
+    if ws != RATTLE and plan.rattle_packages:
+        sets += label_set(ws, plan.rattle_packages, via_rattle=True)
+    return f"rdeps(//..., set({' '.join(sets)}))" if sets else None
+
+
 def selection_queries(plan, ws):
     """(reach, everything): two Bazel query expressions for a workspace. `reach` is None when no changed path reaches the
     workspace; it equals `everything` when the workspace is selected as a whole. The driver intersects `reach` with `everything`
     (a manual test that is not in //compiler:proved is not run)."""
     everything = ALL_RATTLE if ws == RATTLE else ALL_STACK
+    reach = affected_rules(plan, ws)
+    if reach is None:
+        return None, everything
     if ws in plan.full:
         return everything, everything
-    sets = label_set(ws, plan.packages[ws])
-    if ws != RATTLE and plan.rattle_packages:
-        sets += label_set(ws, plan.rattle_packages, via_rattle=True)
-    if not sets:
-        return None, everything
-    reach = f"rdeps(//..., set({' '.join(sets)}))"
     return (f"tests({reach})" if ws == RATTLE else f"kind('rule', {reach})"), everything
 
 

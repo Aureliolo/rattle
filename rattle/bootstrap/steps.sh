@@ -4,7 +4,8 @@
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
 # Each compiler runs under $RUN_UNDER, if that is set. That has to let it write only to its stage's folder,
-# and end all of its processes before it returns.
+# and end all of its processes before it returns. So does the Cargo that compiles what stage 1 wrote for the image,
+# whose folder is stage 2's. Such a command keeps from the compiler only the files that it can't read.
 
 export LC_ALL=C PATH=$PWD/build/cargo/release:$PATH CARGO_TARGET_DIR=$PWD/build/cargo
 RUSTFLAGS=$(grep -o -- '-C[^"]*' bazel/rust.bzl | xargs)
@@ -13,8 +14,10 @@ unset CARGO_ENCODED_RUSTFLAGS
 # These would choose another antt, or other limits than the compiler's.
 unset ANTT TIME MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH
 musl=x86_64-unknown-linux-musl
-workspace=build/cargo/image
+# in the folder of a stage, since Cargo compiles here what a stage wrote
+workspace=build/stage2/image-build
 image=build/cargo/$musl/release/image
+dev_image=build/cargo/$musl/dev-image/image
 
 name() {
   echo "${1##*[/:]}"
@@ -88,15 +91,22 @@ require_same_crates() {
     ../antt/Cargo.lock "$1" >&2 || { echo "error: $1 has crates that antt's lock file lacks" >&2; exit 1; }
 }
 
-# build_antt OPTION... Cargo runs in antt's folder, which chooses the toolchain.
-# Its copy of antt's lock file changes only in the allocator.
+# build_antt PACKAGE OPTION... Cargo runs in antt's folder, which chooses the toolchain.
+# Its copy of antt's lock file changes only in the allocator. Cargo hashes the path of a crate from
+# outside the workspace into its symbols, so the allocator is reached through a link in antt's
+# target/, which Git ignores. With for-musl.sh, the executable then does not depend on where the
+# checkout, Cargo's home or the toolchain lies.
 build_antt() {
+  local antt
+  antt=$(cd ../antt && pwd -P)
   install -D -m 644 ../antt/Cargo.lock build/cargo/antt/Cargo.lock
-  env -C ../antt cargo build --release --package antt --target $musl "$@" \
+  mkdir -p "$antt/target"
+  ln -sfn "$PWD/bootstrap/image/for-antt" "$antt/target/for-antt"
+  env -C ../antt cargo build --release --package "$1" --target $musl "${@:2}" \
     --config "resolver.lockfile-path='$PWD/build/cargo/antt/Cargo.lock'" \
-    --config "patch.crates-io.mimalloc.path='$PWD/bootstrap/image/for-antt'"
+    --config "patch.crates-io.mimalloc.path='$antt/target/for-antt'"
   require_same_crates build/cargo/antt/Cargo.lock
-  install -D build/cargo/$musl/release/antt build/cargo/release/antt
+  install -D build/cargo/$musl/release/"$1" build/cargo/release/"$1"
 }
 
 # Writes the three crates that are computed from other sources. Their build files do the same.
@@ -169,14 +179,23 @@ hash_logic() {
 
 # compile_with_antt OUTPUT. Each job takes up to 4 GiB.
 compile_with_antt() {
-  local crate dependency fit
-  for crate in $(crates compiler/cli/bootstrap); do
-    echo "$(name "$crate") $PWD/$(root "$crate")" $(for dependency in $(dependencies "$crate"); do name "$dependency"; done)
-  done > "$1.crates"
-
-  fit=$(awk '/^MemAvailable/ { print ($2 < 4.3e6 ? 1 : int($2 / 4.3e6)) }' /proc/meminfo)
-  JOBS=${JOBS:-$((fit < $(nproc) ? fit : $(nproc)))} WORK=$PWD/$1.work SKIPPED=$PWD/bootstrap/skipped UNCOMPILED=$PWD/bootstrap/uncompiled \
+  write_manifest $(crates compiler/cli/bootstrap) > "$1.crates"
+  JOBS=${JOBS:-$(jobs_that_fit)} WORK=$PWD/$1.work SKIPPED=$PWD/bootstrap/skipped UNCOMPILED=$PWD/bootstrap/uncompiled \
     reference/stage0/stage0.sh --unproved "$1.crates" "$1"
+}
+
+# write_manifest CRATE...: the lines that stage0.sh reads, for crates listed each after its dependencies.
+write_manifest() {
+  local crate dependency
+  for crate; do
+    echo "$(name "$crate") $PWD/$(root "$crate")" $(for dependency in $(dependencies "$crate"); do name "$dependency"; done)
+  done
+}
+
+jobs_that_fit() {
+  local fit
+  fit=$(awk '/^MemAvailable/ { print ($2 < 4.3e6 ? 1 : int($2 / 4.3e6)) }' /proc/meminfo)
+  echo $((fit < $(nproc) ? fit : $(nproc)))
 }
 
 # A compiler may be hostile, so a link or a folder that it left is never moved, copied or followed.
@@ -287,15 +306,32 @@ lay_out_image() {
 
 # From stage 2 on they share one image. So that everyone's is the same, it gets none of the caller's
 # variables. Cargo still reads its configuration files.
+# What it compiles is stage 1's, which may name any file, so Cargo runs under $RUN_UNDER and writes only
+# below $workspace. A stage may have left a link there, so it starts from nothing.
+#
+# `build_image dev-image` makes $dev_image instead, for work on the compiler: it is built sooner and runs
+# slower. The mark in it goes into every compiler that is linked with it, release.sh refuses that one, and
+# bootstrap.sh never makes one.
 build_image() {
+  local profile=${1:-release} mark=() dest=$image
+  case $profile in
+    release) ;;
+    dev-image) mark=(--cfg dev_image); dest=$dev_image ;;
+    *) echo "error: there is no image $profile" >&2; return 1 ;;
+  esac
+  local built=$workspace/target/$musl/$profile/image
+  rm -rf $workspace
   lay_out_image
   require_plain_files build/stage2/{antt.shims,rattle.imports}
   cp build/stage2/{antt.shims,rattle.imports} $workspace
-  env -i -C ../antt PATH="$PATH" HOME="$HOME" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
+  mkdir $workspace/tmp
+  ${RUN_UNDER:-} env -i -C ../antt PATH="$PATH" HOME="$HOME" TMPDIR="$PWD/$workspace/tmp" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
     RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" \
-    cargo rustc --release --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
-    --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
+    cargo rustc --profile "$profile" --offline --target $musl --target-dir "$PWD/$workspace/target" \
+    --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1 "${mark[@]}"
+  require_plain_files $workspace/Cargo.lock $built
   require_same_crates $workspace/Cargo.lock
+  install -D $built $dest
 }
 
 # link COMPILER FOLDER NAME OPTION..

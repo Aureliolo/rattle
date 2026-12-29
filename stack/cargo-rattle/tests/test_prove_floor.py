@@ -163,6 +163,7 @@ class Sealing(SealBase):
     def test_a_file_of_the_kit_that_was_written_a_moment_ago_keeps_the_kit_from_being_sealed(self):
         path = self.kit / "prebuilt/library/core/core.contracts"
         path.write_bytes(path.read_bytes())  # same bytes, a new time: the compiler stays old
+        os.utime(path, (time.time() + 3600,) * 2)  # still young after a slow load
         with mock.patch.object(cargo_rattle, "_KIT_SEAL_AGE_NS", int(AGE * 2)):
             self.assertTrue(self.loads_whole())
             self.assertEqual(self.sealed(), [])

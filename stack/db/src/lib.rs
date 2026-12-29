@@ -29,7 +29,8 @@
 //! - SELECT may `[INNER] JOIN ... ON` further tables, each known by its
 //!   alias or its name; a column may be written `t.col`, a plain name that
 //!   two tables have is an error even when no row is read, and the joins are
-//!   bounded in work (`MAX_JOIN_WORK`), width and rows;
+//!   bounded in work (`MAX_JOIN_WORK`), width, rows and bytes of text
+//!   (`MAX_JOIN_TEXT`);
 //! - values from the program go in only as `?` parameters, one for each,
 //!   and are data however they read;
 //! - typing is strict: a value that does not fit its column, a NULL in a

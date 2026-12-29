@@ -1,6 +1,6 @@
 # tools/library: our library beside Rust's
 
-`compare.py` lists what Rust's library has and ours lacks. `rust_tests.py` runs the tests of Rust's library with ours.
+`compare.py` lists what Rust's library has and ours lacks. `rust_tests.py` runs the tests of Rust's library with ours. `std_methods.py` lists the public method names that differ.
 
 ## compare.py
 
@@ -36,6 +36,22 @@ what they are made from, and rustdoc writes them in a minute:
 What it doesn't ask: an impl for `str`, a slice, a `dyn` or every type, an unstable item, a method whose types have no plain
 text, and the items of other systems and processors. A type parameter is `u8` or what its bound needs, so an impl that holds only
 of other types is asked about at one of them. `table.json` has each line, its answer and how many items were left out.
+
+## What Rust's library has that ours lacks, by name, and the other way round
+
+`std_methods.py` lists the public inherent methods that differ, as `A TYPE NAME` (Rust's `std` has it and ours lacks it),
+`B TYPE NAME` (ours has it and Rust's lacks it) and `T TYPE NAME TRAIT` (ours has it inherent and Rust has it only as a
+method of `TRAIT`). It asks no compiler about types: it reads rustdoc's JSON for Rust and `rattle contract-list` for ours.
+`rattle lint` reads the result (`std_name_collision`) to warn of an `impl` whose method would run in one language and not
+in the other. A type is named by its last path segment, and a name that two types of one side share is left out.
+
+    python3 tools/library/std_methods.py --rustdoc DOC --contracts CONTRACTS --rust-version TEXT \
+      --output rattle/compiler/cli/rattle/src/lint/std_methods.rt
+    python3 tools/library/std_methods.py --check rattle/compiler/cli/rattle/src/lint/std_methods.rt
+    python3 -m unittest discover -s tools/library -p 'test_*.py'
+
+`DOC` is as above (the nightly's `rust-docs-json` has the same files), and `CONTRACTS` holds `core.contracts`,
+`alloc.contracts` and `std.contracts`, which `rattle contract-list` writes for each crate (`make-std.sh` runs it).
 
 ## rust_tests.py
 

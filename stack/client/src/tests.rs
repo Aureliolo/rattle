@@ -55,6 +55,69 @@ fn urls_split_into_host_port_and_target() {
     }
 }
 
+/// The examples of RFC 3986 section 5.4 that stay `http`, fragments dropped.
+#[test]
+fn a_reference_is_read_at_a_url_as_rfc_3986_says() {
+    let base = url("http://a/b/c/d;p?q");
+    let cases = [
+        ("g", "http://a/b/c/g"),
+        ("./g", "http://a/b/c/g"),
+        ("g/", "http://a/b/c/g/"),
+        ("/g", "http://a/g"),
+        ("//g", "http://g/"),
+        ("?y", "http://a/b/c/d;p?y"),
+        ("g?y", "http://a/b/c/g?y"),
+        ("#s", "http://a/b/c/d;p?q"),
+        ("g?y#s", "http://a/b/c/g?y"),
+        (";x", "http://a/b/c/;x"),
+        ("", "http://a/b/c/d;p?q"),
+        (".", "http://a/b/c/"),
+        ("./", "http://a/b/c/"),
+        ("..", "http://a/b/"),
+        ("../g", "http://a/b/g"),
+        ("../..", "http://a/"),
+        ("../../g", "http://a/g"),
+        ("../../../../g", "http://a/g"),
+        ("/./g", "http://a/g"),
+        ("/../g", "http://a/g"),
+        ("g.", "http://a/b/c/g."),
+        ("..g", "http://a/b/c/..g"),
+        ("./../g", "http://a/b/g"),
+        ("./g/.", "http://a/b/c/g/"),
+        ("g/../h", "http://a/b/c/h"),
+        ("g;x=1/../y", "http://a/b/c/y"),
+        ("g?y/../x", "http://a/b/c/g?y/../x"),
+        ("g#s/../x", "http://a/b/c/g"),
+        ("g//h", "http://a/b/c/g//h"),
+    ];
+    for (reference, text) in cases {
+        let joined = base.join(reference).unwrap_or_else(|e| panic!("{reference:?} gave {e:?}"));
+        assert_eq!(joined.to_string(), text, "{reference:?}");
+        assert_eq!(Url::parse(text), Ok(joined), "{reference:?}");
+    }
+}
+
+#[test]
+fn a_reference_keeps_what_it_does_not_name_and_obeys_the_rules_of_a_url() {
+    let base = url("https://[::1]:8443/a/b");
+    let cases = [
+        ("c", "https://[::1]:8443/a/c"),
+        ("/x:y", "https://[::1]:8443/x:y"),
+        ("./x:y", "https://[::1]:8443/a/x:y"),
+        ("//other:9/p", "https://other:9/p"),
+        ("//other", "https://other/"),
+        ("HTTP://other/x/../y", "http://other/y"),
+    ];
+    for (reference, text) in cases {
+        let joined = base.join(reference).unwrap_or_else(|e| panic!("{reference:?} gave {e:?}"));
+        assert_eq!(joined.to_string(), text, "{reference:?}");
+    }
+    let refused = ["ftp://other/", "mailto:a@b", "http:g", "//user@other/", "///p", "a b", "/a\r\nb", "?\u{e9}", "//ho st/"];
+    for reference in refused {
+        assert!(matches!(base.join(reference), Err(Error::BadUrl(_))), "{reference:?} gave {:?}", base.join(reference));
+    }
+}
+
 #[test]
 fn urls_that_are_not_http_or_https_are_refused() {
     let bad = [
@@ -533,11 +596,14 @@ fn bind() -> (TcpListener, SocketAddr) {
 }
 
 /// An address where nobody listens and that nobody else is given while the second part lives: it is the local port of
-/// an open connection. A port read from a listener that was then dropped is free for the next test that binds port 0.
-fn closed_address() -> (SocketAddr, (TcpListener, std::net::TcpStream)) {
+/// an accepted connection whose listener is gone. A port read from a listener that was then dropped is free for the
+/// next test that binds port 0, and the calling end's port may be given to a second outgoing call, which then
+/// reaches itself.
+fn closed_address() -> (SocketAddr, (std::net::TcpStream, std::net::TcpStream)) {
     let quiet = TcpListener::bind("127.0.0.1:0").unwrap();
-    let held = std::net::TcpStream::connect(quiet.local_addr().unwrap()).unwrap();
-    (held.local_addr().unwrap(), (quiet, held))
+    let calling = std::net::TcpStream::connect(quiet.local_addr().unwrap()).unwrap();
+    let held = quiet.accept().unwrap().0;
+    (held.local_addr().unwrap(), (calling, held))
 }
 
 #[test]

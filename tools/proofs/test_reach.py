@@ -90,5 +90,19 @@ class Selection(unittest.TestCase):
         self.assertEqual(reach.built_not_tested(plan("rattle/compiler/lemmas/x.antt"), "stack/http"), [])
 
 
+class NamesInQueries(unittest.TestCase):
+    """A folder name is a word of a query only if it cannot be read as part of the query."""
+
+    def test_a_package_whose_name_cannot_be_written_in_a_query_selects_everything(self):
+        for name in ("x:*))except(set(//...", "a b", "c)", "d'e", "f+(g"):
+            with self.subTest(name=name):
+                plan = reach.make_plan([f"rattle/{name}/a.rt"], ["rattle/MODULE.bazel", "rattle/BUILD.bazel", f"rattle/{name}/BUILD.bazel"],
+                                       lambda d: True)
+                self.assertIn("rattle", plan.full)
+                query, everything = reach.selection_queries(plan, "rattle")
+                self.assertEqual(query, everything)
+                self.assertNotIn(name, query)
+
+
 if __name__ == "__main__":
     unittest.main()

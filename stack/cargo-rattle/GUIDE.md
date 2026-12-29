@@ -122,7 +122,7 @@ $ cargo rattle watch --run --prove
 
 `check` makes no program and proves nothing; its last line says so. `watch` shows three answers that stay
 apart: `check` (the code reads), `run` and `test` (with `--run`, `--test`) and `proof` (`PROVED` only when
-`cargo rattle prove` proved these very files, otherwise `NOT PROVED` and which functions changed). With
+`cargo rattle prove` proved these very files, otherwise `NOT PROVED` and why). With
 `--prove` the proof runs by itself when you stop typing (Linux). Editors use
 `--message-format json`. The README has the details.
 
@@ -144,25 +144,23 @@ it, not that it behaves as it does in rustc, and nothing is proved. A program th
 
 ## Test and time it
 
-`test` and `bench` need a toolchain that this guide cannot give you in one line. Build the compiler first ([Rattle's README](../../rattle/README.md#building-from-source)).
+In a package from `new`, `test` needs the compiler and nothing else. `new` writes one test.
 
 ```console
-$ cargo rattle test                         # the rattle_test targets of a Bazel module
+$ cargo rattle test                         # the #[test] functions, then the doc tests
+$ cargo rattle test doubles                 # those whose name has this text
+$ cargo rattle test -- --nocapture          # show what passing tests print
 $ cargo rattle test --doc --compiler DIR    # only the examples in /// comments
 $ cargo rattle bench --compiler DIR         # the programs in benches/
 ```
 
-- `test` looks for a `MODULE.bazel` above the current folder, finds the `rattle_test` targets and runs `bazel test`. Without a module it stops:
-
-      cargo rattle: no MODULE.bazel in ... or above it: run this inside a Bazel module with Rattle crates (the stack/ crates run with stack/rattle.sh instead)
-
+- `test` runs `#[test]` functions in `src/` and `tests/`, each in a process of its own, and prints what `cargo test` prints. It proves nothing: `prove` proves, your own package's test functions too. [The README](README.md#running-tests) has the flags.
+- In a Bazel module (a `MODULE.bazel` above the current folder), it runs the `rattle_test` targets with `bazel test`. There a filter picks a test target, not a single test.
 - Doc tests build each example with `rattle build --unproved`. `DIR` holds `rattle` and `std/`, and `$RATTLE_COMPILER` names it too. `cargo rattle toolchain link NAME DIR` and `toolchain default NAME` save typing it ([the README](README.md#toolchains)). Without a compiler, the command refuses and exits 1:
 
       cargo rattle: 1 doc test in `tiny`, and no compiler to run them: name a compiler package (`rattle` and `std/`) with --compiler or $RATTLE_COMPILER, choose one with `cargo rattle toolchain`, or leave them out with --no-doc
 
 - `bench` times whole programs, `benches/NAME.rt` or `benches/NAME/main.rt`, with criterion's lines. Nothing is proved there. The README says what is measured and what is not.
-
-A filter picks a test target, not a single test, because the test harness cannot run one test alone.
 
 ## Use a package
 

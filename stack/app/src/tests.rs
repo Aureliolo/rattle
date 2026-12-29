@@ -6,6 +6,9 @@ use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
+use http::request::{parse, Parsed};
+use http::router::Found;
+
 use crate::args::{self, Command};
 use crate::doctor::{self, Answer, Ask, State, System};
 use crate::{complete, package, page, run, template, watch};
@@ -13,10 +16,21 @@ use crate::{complete, package, page, run, template, watch};
 mod deb;
 
 /// A fresh empty folder under the system's temporary folder.
+/// A new folder that only this user can look into. One that is there already, which may be anyone's, is
+/// never used or emptied: the next name is tried.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("app-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut new = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+    let dir = (0..)
+        .map(|number| std::env::temp_dir().join(format!("app-{}-{name}-{number}", std::process::id())))
+        .find(|dir| match new.create(dir) {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(error) => panic!("{}: {error}", dir.display()),
+        })
+        .unwrap();
     dir
 }
 
@@ -172,7 +186,7 @@ fn serve_answers_a_folder_with_its_index_and_leaves_the_rest_to_files() {
     fs::write(dir.join(".secret"), "hidden").unwrap();
     let router = run::router(&dir).unwrap();
     let top = get(&router, "/");
-    let tag = watch::SCRIPT_TAG;
+    let tag = watch::script_tag(&watch::mark(&run::snapshot(&dir)));
     assert!(top.starts_with("HTTP/1.1 200") && top.ends_with(&format!("top page{tag}")), "{top}");
     let docs = get(&router, "/docs/");
     assert!(docs.starts_with("HTTP/1.1 200") && docs.ends_with(&format!("docs page{tag}")), "{docs}");
@@ -309,9 +323,9 @@ fn a_change_is_a_style_swap_a_page_patch_or_a_reload() {
 
 #[test]
 fn the_reload_script_goes_before_the_last_body_end() {
-    let tag = watch::SCRIPT_TAG;
-    assert_eq!(watch::inject("<body>a</body><!--</BODY>--></BODY>"), format!("<body>a</body><!--</BODY>-->{tag}</BODY>"));
-    assert_eq!(watch::inject("bare"), format!("bare{tag}"));
+    let tag = "<script src=\"/__app/reload.js\" data-seen=\"12ab\"></script>";
+    assert_eq!(watch::inject("<body>a</body><!--</BODY>--></BODY>", "12ab"), format!("<body>a</body><!--</BODY>-->{tag}</BODY>"));
+    assert_eq!(watch::inject("bare", "12ab"), format!("bare{tag}"));
 }
 
 #[test]
@@ -323,7 +337,7 @@ fn serve_streams_each_change_and_never_watches_dot_files_or_dist() {
     fs::write(dir.join("index.html"), "x").unwrap();
     let shot = run::snapshot(&dir);
     assert_eq!(shot.keys().cloned().collect::<Vec<_>>(), ["assets/style.css", "index.html"]);
-    let stream = run::changes(dir.clone(), std::time::Duration::from_millis(20));
+    let stream = run::changes(dir.clone(), std::time::Duration::from_millis(20), None);
     assert!(stream.headers().iter().any(|(n, v)| n == "Content-Type" && v == "text/event-stream"));
     assert_eq!(stream.next_piece().unwrap().unwrap(), b": watching\n\n");
     fs::write(dir.join("dist/x.css"), "ignored").unwrap();
@@ -390,6 +404,26 @@ fn serve_answers_for_this_machine_only() {
     }
 }
 
+/// An edit can land after the page was read and before its script asks for the changes.
+#[test]
+fn an_edit_before_the_page_asks_for_changes_reloads_it() {
+    let dir = folder("early-edit");
+    fs::write(dir.join("index.html"), "old").unwrap();
+    let router = run::router(&dir).unwrap();
+    let page = get(&router, "/");
+    let mark = page.split("data-seen=\"").nth(1).unwrap().split('"').next().unwrap();
+    let first = |mark: &str| {
+        let head = format!("GET /__app/changes?seen={mark} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        let Ok(Parsed::Done(request, _)) = parse(head.as_bytes()) else { panic!("not a request") };
+        let Found::Route(handler, params) = router.find("GET", &request.path) else { panic!("no such route") };
+        let stream = handler(&server::Call { request: &request, params, body: b"", peer: None });
+        String::from_utf8(stream.next_piece().unwrap().unwrap()).unwrap()
+    };
+    assert_eq!(first(mark), ": watching\n\n");
+    fs::write(dir.join("index.html"), "edited").unwrap();
+    assert_eq!(first(mark), "event: reload\ndata: \n\n");
+}
+
 #[test]
 fn a_package_command_names_one_program() {
     let plain = Command::Package { program: "shop".into(), config: "app.json".into(), out: "dist".into(), sign: None, dmg: false };
@@ -430,7 +464,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
         assert!(with(key, good).is_ok(), "{key} {good:?} was refused");
     }
     let longer = "a".repeat(package::MAX_NAME + 1);
-    for (key, bad) in [("name", ""), ("name", ".Shop"), ("name", "Shop."), ("name", " Shop"), ("name", "a/b"), ("name", "a:b"), ("name", "a\nb"),
+    for (key, bad) in [("name", ""), ("name", ".Shop"), ("name", "Shop."), ("name", " Shop"), ("name", "a/b"), ("name", "a:b"), ("name", "..\\\\x"), ("name", "\\\\b"), ("name", "a\nb"),
                        ("name", ".."), ("name", &longer), ("id", "shop"), ("id", ""), ("id", "com..shop"), ("id", "com.shop."), ("id", "com.my_shop"),
                        ("id", "com.é"), ("version", ""), ("version", "1.2.3.4"), ("version", "1."), ("version", "v1"), ("version", "01"),
                        ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop"),
@@ -1043,4 +1077,15 @@ fn a_bundle_takes_no_file_through_a_link() {
     assert!(run::bundle(&app, None).is_err());
     fs::remove_file(app.join("assets/notes.txt")).unwrap();
     assert!(run::bundle(&app, None).is_ok());
+}
+
+#[test]
+fn a_folder_that_is_there_is_left_alone() {
+    let first = folder("taken");
+    std::fs::write(first.join("theirs"), "x").unwrap();
+    let second = folder("taken");
+    assert_ne!(first, second);
+    assert!(first.join("theirs").is_file() && !second.join("theirs").exists());
+    std::fs::remove_dir_all(&first).unwrap();
+    std::fs::remove_dir_all(&second).unwrap();
 }

@@ -4,10 +4,21 @@
 use super::*;
 
 /// A fresh empty folder under the system's temporary folder.
+/// A new folder that only this user can look into. One that is there already, which may be anyone's, is
+/// never used or emptied: the next name is tried.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("assets-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut new = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+    let dir = (0..)
+        .map(|number| std::env::temp_dir().join(format!("assets-{}-{name}-{number}", std::process::id())))
+        .find(|dir| match new.create(dir) {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(error) => panic!("{}: {error}", dir.display()),
+        })
+        .unwrap();
     dir
 }
 
@@ -256,7 +267,9 @@ fn nothing_is_written_through_a_link_that_came_with_the_project() {
     };
     // The output folder, a folder on the way to it, and a folder in it.
     assert!(link(&mine, &output));
-    for out in [output.clone(), output.join("assets"), output.join("")] {
+    // The last is the same folder, by a way that leaves the project's folder and comes back.
+    let around = root.join("new").join("..").join(output.strip_prefix(&root).unwrap());
+    for out in [output.clone(), output.join("assets"), output.join(""), around] {
         let error = build(&source, &out).unwrap_err();
         assert!(matches!(&error, AssetError::Write { error, .. } if error.contains("is a link")), "{error:?}");
         kept();
@@ -781,4 +794,27 @@ fn srcset_takes_only_names_with_a_plain_width() {
     assert_eq!(manifest.srcset("", "a.jpg").unwrap(), "/a.9w.3.jpg 9w, /a.10w.2.jpg 10w, /a.100w.4.jpg 100w");
     assert_eq!(manifest.srcset("", "LICENSE"), None);
     assert_eq!(width_name("img/a.b.jpg", 5), "img/a.b.5w.jpg");
+}
+
+#[test]
+fn a_very_long_chain_of_imports_is_followed_and_a_circle_at_its_end_is_named() {
+    let chain = 100_000;
+    let mut files: BTreeMap<String, Vec<u8>> =
+        (0..chain).map(|at| (format!("{at}.css"), format!("@import \"{}.css\";", at + 1).into_bytes())).collect();
+    files.insert(format!("{chain}.css"), Vec::new());
+    assert_eq!(crate::hash_all(&files, &Options::default()).unwrap().len(), chain + 1);
+    files.insert(format!("{chain}.css"), format!("@import \"{}.css\";", chain - 1).into_bytes());
+    let Err(AssetError::Circle { sheets }) = crate::hash_all(&files, &Options::default()) else { panic!("no circle") };
+    assert_eq!(sheets, [format!("{}.css", chain - 1), format!("{chain}.css"), format!("{}.css", chain - 1)]);
+}
+
+#[test]
+fn a_folder_that_is_there_is_left_alone() {
+    let first = folder("taken");
+    std::fs::write(first.join("theirs"), "x").unwrap();
+    let second = folder("taken");
+    assert_ne!(first, second);
+    assert!(first.join("theirs").is_file() && !second.join("theirs").exists());
+    std::fs::remove_dir_all(&first).unwrap();
+    std::fs::remove_dir_all(&second).unwrap();
 }

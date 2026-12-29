@@ -34,8 +34,11 @@
 //! open. The file itself stays: removing it would let two openers lock two
 //! different files. A job that is done is dropped from memory at once, but
 //! its records stay in the file until `compact`, so call it now and then.
+//! A path that is a link stands for the file behind it, as it was at `open`:
+//! the lock is beside that file, and `compact` leaves the link.
 //! On Unix a new queue and its lock file are for their owner alone (mode
-//! 0600), and `compact` keeps the permissions the queue's file has.
+//! 0600), and `compact` keeps the permissions and the group the queue's file has, or fails where the group may
+//! read the file and can't be given to the new one.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
@@ -152,6 +155,8 @@ impl Durable {
     /// and is cut too: then a job, or the word that one is done, is lost. The
     /// only sign of it is `cut_bytes`, so look at it when there was no crash.
     pub fn open(path: &Path) -> Result<Durable, Error> {
+        // Once, before the lock: a link and the file behind it are one queue, with one lock.
+        let path = &follow_links(path)?;
         let lock = private().write(true).create(true).truncate(false).open(with_suffix(path, ".lock"))?;
         match lock.try_lock() {
             Ok(()) => {}
@@ -328,7 +333,11 @@ impl Durable {
     pub fn compact(&mut self) -> Result<(), Error> {
         self.compact_into(|tmp, old| {
             let out = create_beside(tmp)?;
-            out.set_permissions(old.metadata()?.permissions())?;
+            let old = old.metadata()?;
+            // Before the permissions, which may open the file to its group, and before anything is written.
+            #[cfg(unix)]
+            keep_group(&out, &old)?;
+            out.set_permissions(old.permissions())?;
             Ok(out)
         })
     }
@@ -414,23 +423,58 @@ fn private() -> OpenOptions {
     options
 }
 
-/// Makes an empty file at `path`, for its owner alone, or empties the one that an interrupted compaction left
-/// there. Anything else in its place is removed first: a link would lead the writes to another file, and so would
-/// a second name of one.
-fn create_beside(path: &Path) -> std::io::Result<File> {
-    if std::fs::symlink_metadata(path).is_ok_and(|there| !is_plain(&there)) {
-        std::fs::remove_file(path)?;
+/// `path` with the links at its end followed, to the file that they stand for, whether it is there or not. A new
+/// file is put beside that one and renamed over it: renamed over a link, it would take the link's place, and the file
+/// behind the link would be written no more.
+fn follow_links(path: &Path) -> std::io::Result<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..40 {
+        // Through the system first: `read_link` alone would get around what it refuses to follow (Linux's
+        // `protected_symlinks`: another user's link in a shared folder such as /tmp).
+        match std::fs::metadata(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        if !std::fs::symlink_metadata(&path).is_ok_and(|there| there.file_type().is_symlink()) {
+            return Ok(path);
+        }
+        let to = std::fs::read_link(&path)?;
+        path = match path.parent() {
+            Some(folder) => folder.join(to),
+            None => to,
+        };
     }
-    private().write(true).create(true).truncate(true).open(path)
+    Err(std::io::Error::other("too many links, one behind the other"))
 }
 
-/// Whether this is a file with one name.
-fn is_plain(there: &std::fs::Metadata) -> bool {
-    #[cfg(unix)]
-    if std::os::unix::fs::MetadataExt::nlink(there) != 1 {
-        return false;
+/// Makes a new file at `path`, for its owner alone. Whatever is there (what an interrupted compaction left, a link,
+/// a file that somebody else made and may still hold open) is removed, never opened; and if something is put there
+/// between the two steps, this fails (`create_new` follows no link and takes no file that is there).
+fn create_beside(path: &Path) -> std::io::Result<File> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
-    there.is_file()
+    private().write(true).create_new(true).open(path)
+}
+
+/// Gives `new` the group of the file it takes the place of, so that the group's permissions open it to the same
+/// people. Where they give the group nothing, a group that can't be given is left.
+#[cfg(unix)]
+fn keep_group(new: &File, old: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    // The owner too, where this user may give a file away (root): else one run by root takes the file from the
+    // user it serves. Anyone else becomes the owner of what they write.
+    if new.metadata()?.uid() != old.uid() {
+        let _ = std::os::unix::fs::fchown(new, Some(old.uid()), None);
+    }
+    if new.metadata()?.gid() != old.gid() {
+        let given = std::os::unix::fs::fchown(new, None, Some(old.gid()));
+        if old.mode() & 0o070 != 0 {
+            given?;
+        }
+    }
+    Ok(())
 }
 
 /// `path` with `suffix` appended to its file name.

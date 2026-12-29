@@ -120,7 +120,9 @@ def controls_in(path, text):
 
 
 def _is_controls(node):
-    return isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "CONTROLS" for t in node.targets)
+    """`CONTROLS = ...` and nothing else: with a second target (`CONTROLS = other = [..]`) the statement does more than
+    hold the list, so it is code like the rest."""
+    return isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", None) == "CONTROLS"
 
 
 def changed_rows(before, after, folders):
@@ -133,6 +135,8 @@ def changed_rows(before, after, folders):
         (rest_old, lists_old), (rest_new, lists_new) = parts
         if len(lists_old) != 1 or len(lists_new) != 1:
             return None
+        if old.body.index(lists_old[0]) != new.body.index(lists_new[0]):
+            return None  # moved past the code that reads it
         if [ast.dump(n) for n in rest_old] != [ast.dump(n) for n in rest_new]:
             return None
         rows_old, rows_new = ast.literal_eval(lists_old[0].value), ast.literal_eval(lists_new[0].value)

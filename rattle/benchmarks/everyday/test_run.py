@@ -123,15 +123,40 @@ class Files(unittest.TestCase):
 
     def test_the_readme_lists_each_function_and_its_block_is_what_run_py_prints_for_that_table(self):
         text = read(HERE / "README.md")
-        rows = re.findall(r"^\| \[`(\w+)`\]\(functions/(\w+)/lib\.rt\) \|[^|]*\| (yes|no) \| [^|]* \|$", text, re.M)
-        self.assertEqual([r[0] for r in rows], R.names())
-        self.assertEqual([r[0] for r in rows], [r[1] for r in rows])
+        names = []
+        for section in text.split("\n## "):
+            rows = re.findall(
+                r"^\| \[`(\w+)`\]\(functions/(\w+)/lib\.rt\) \| [^|\n]+ \| \d+ \| ([^|\n]+) \| ([^|\n]+) \| [^|\n]+ \|$",
+                section, re.M)
+            if rows:
+                batch = [r[0] for r in rows]
+                self.assertEqual(batch, [r[1] for r in rows])
+                self.assertEqual(batch, sorted(batch))
+                names.extend(batch)
+                self.check_summary(section, rows)
+        self.assertEqual(sorted(names), R.names())
+
+    def check_summary(self, text, rows):
         read_as = lambda name, plan: R.open_goals(name, plan["status"], "\n".join(map(json.dumps, plan["lines"])).replace("NAME", name), "found 1 error\n")  # noqa: E731
         results = {}
-        for name, _, proved in rows:
-            right, wrong = (YES, SUGGESTED) if proved == "yes" else (WHILE, WHILE) if name == "merge" else (LOOP, LOOP)
+        # A refusal need not suggest values, and a missing invariant is only one reason a proof can fail.
+        plans = {
+            ("proved", "with values"): (YES, SUGGESTED),
+            ("proved", "without values"): (YES, NO),
+            ("no invariant", "both unproved"): (LOOP, LOOP),
+            ("no measure", "both unproved"): (WHILE, WHILE),
+            ("no proof", "both unproved"): (NO, NO),
+        }
+        for name, _, outcome, mistake in rows:
+            self.assertIn((outcome, mistake), plans, name)
+            right, wrong = plans[outcome, mistake]
             results[name] = {"right": read_as(name, right), "wrong": read_as(name, wrong)}
         self.assertIn("\n" + R.summary(results) + "\n```\n", text)
+
+    def test_the_second_spec_of_count_words_is_compared_with_the_first_as_it_is(self):
+        folder = HERE / "spec-checks/src"
+        self.assertEqual((folder / "CountWords/First.antt").read_bytes(), (R.FUNCTIONS / "count_words/specs.antt").read_bytes())
+        self.assertIn("\npub specs_agree : (text : List ℕ) → word_count text ≡ piece_count text\n", read(folder / "CountWords.antt"))
 
 
 STAND_IN = r"""
@@ -388,6 +413,13 @@ class Compiler(unittest.TestCase):
     def test_a_contract_that_does_not_compile_is_no_result(self):
         with self.assertRaisesRegex(R.Broken, "`sixty` is not in scope"):
             self.prove(lambda text: text.replace("result.1 < 60", "result.1 < sixty"))
+
+    def test_the_two_specs_of_count_words_agree_and_nothing_is_assumed(self):
+        command = [str(R.find_compiler(None) / "antt"), "report", "--no-cache", str(HERE / "spec-checks/src/CountWords.antt")]
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        said = json.loads(done.stdout)
+        self.assertEqual((said["verdict"], said["trust"]["assumed"], said["trust"]["on_trust"]), ("accepted", [], []))
 
 
 if __name__ == "__main__":
