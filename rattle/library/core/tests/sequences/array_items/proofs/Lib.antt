@@ -33,3 +33,14 @@ ends-returns it a b c same =
     let first : (it.next.result ≡ some a) × (it.borrow-next.new ≡ [ b, c ]) = grind in
     let last = last_of_two b c _ _ (rw first.1 at it.next_back.ensures.value.lower) in
     grind only (first, last, it.len.ensures)
+
+pub one-returns : needs.one-returns-goal
+one-returns _ it = (it.repeat-only.ensures.value 0 it.take-only.result.0 grind).1 omega
+
+pub tagged-returns : needs.tagged-returns-goal
+tagged-returns it =
+    let at = it.repeat-a.ensures.value in
+    let first = (at 0 it.take-a.result.0 grind).0 omega in
+    let second = (at 1 it.take-b.result.0 grind).0 omega in
+    let last = (at 2 it.take-c.result.0 grind).1 omega in
+    grind only (first, second, last)
