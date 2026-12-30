@@ -2133,6 +2133,12 @@ files:
   - {"path": "rattle/tests/prover/BUILD.bazel", "change": "edited", "why": "The test `words`: a step does the same with its words in a file (#791)"}
   - {"path": "rattle/examples/exprc/README.md", "change": "edited", "why": "Say that the theorem is for runs whose writes succeed"}
   - {"path": "skills/antt/SKILL.md", "change": "edited", "why": "Show the typed `let` form for `ap f` with `omega`, since bare `ap f omega` fails on unfolding `abbrev`s like `drop` or `take`"}
+  - {"path": "rattle/third_party/rust/compiler/elaborate/src/walk/control.rt", "change": "edited", "why": "What `if let` and `while let` look at is captured as what a `match` looks at"}
+  - {"path": "rattle/compiler/elaborate/src/walk/task.rt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/lemmas/Waiting.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/specs/Internal/Parts.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/specs/Internal/Tasks.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/tests/cases/lib.rt", "change": "edited", "why": "A closure with an `if let` captures only what its pattern binds"}
   - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "Include body-local closure and async-block impls in `closure_types` (#1040)"}
   - {"path": "rattle/compiler/proving/prover/src/layouts/closures.rt", "change": "edited", "why": "Record typing headers for body-local closure impls alongside closure types (#1040)"}
   - {"path": "rattle/compiler/proving/prover/src/layouts.rt", "change": "edited", "why": "Emit `impl_header` when importing a body-local closure impl from a dependency (#1040)"}
