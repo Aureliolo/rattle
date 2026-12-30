@@ -71,7 +71,7 @@ For QPACK, the whole conversation of RFC 9204 Appendix B comes out the same byte
 ## Fuzzing
 
 ```sh
-sh fuzz/run.sh frame 1200   # or qpack, packet
+sh fuzz/run.sh frame 1200   # or qpack, packet, conn
 ```
 
 libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate).
@@ -81,7 +81,8 @@ libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no c
 | `frame` | any bytes as the frames of a stream | a stream cut into any pieces gives the same frames and the same end |
 | `qpack` | any bytes as QPACK; fields made from them | what is written with the dynamic table reads back |
 | `packet` | any bytes as QUIC frames | each frame written and read again is the same |
+| `conn` | any bytes as the payloads of a client's Initial packets, sealed and coalesced | the ClientHello comes out at most once, nothing after the end, and each reply is one ACK or close that opens |
 
-On Linux (2 vCPUs of an Intel Xeon at 2.20 GHz, rustc 1.90.0, clang 18.1.3), each target ran 5 minutes under libFuzzer (`frame` 4.8 million inputs, `qpack` 0.39 million, `packet` 5.8 million), and nothing was found.
+On Linux (2 vCPUs of an Intel Xeon at 2.20 GHz, rustc 1.90.0, clang 18.1.3), each target but `conn` ran 5 minutes under libFuzzer (`frame` 4.8 million inputs, `qpack` 0.39 million, `packet` 5.8 million), and nothing was found.
 rustc 1.100.1 crashes with the coverage flags of
 `run.sh`; `RUSTUP_TOOLCHAIN=1.90.0` works.

@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Coverage-guided fuzzing of stack/http3, with rustc and the libFuzzer that comes with clang (on Debian or Ubuntu:
 # apt install clang libclang-rt-dev). No crate is used.
-#   sh fuzz/run.sh frame|qpack|packet [seconds]
+#   sh fuzz/run.sh frame|qpack|packet|conn [seconds]
 set -eu
-target=${1:?name a target: frame|qpack|packet}
+target=${1:?name a target: frame|qpack|packet|conn}
 seconds=${2:-60}
 here=$(cd "$(dirname "$0")" && pwd)
 # A program is built here and run from here, so no other user may write to it: not a fixed name in /tmp.

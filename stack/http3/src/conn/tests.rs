@@ -319,3 +319,102 @@ fn a_hello_with_a_legacy_session_id_is_refused() {
     bytes[3] += 1;
     closed(&mut connection(), 0, crypto(0, &bytes), ErrorCode::PROTOCOL_VIOLATION, 6);
 }
+
+#[test]
+fn a_short_number_is_restored_from_the_largest_opened() {
+    let (client, _) = protect::initial_keys(ORIGINAL);
+    let header = Header::Initial { dcid: ORIGINAL.to_vec(), scid: PEER.to_vec(), token: Vec::new() };
+    let mut c = connection();
+    c.receive(&initial(0, Frame::Ping), 0);
+    c.receive(&initial(255, Frame::Ping), 1);
+    // One byte of the number 256: alone it reads as 0.
+    let next = client.seal(&header, 256, 1, &[1; 1200]).unwrap();
+    assert_eq!(reply(&c.receive(&next, 2), 2), ack(&[(255, 256), (0, 0)]));
+}
+
+#[test]
+fn a_dropped_packet_does_not_hide_the_next_one() {
+    let mut c = connection();
+    let first = packet(0, ORIGINAL, PEER, Frame::Ping, 600);
+    let mut forged = packet(1, ORIGINAL, PEER, Frame::Ping, 600);
+    forged[599] ^= 1;
+    let bytes = [first.clone(), forged, first, packet(2, ORIGINAL, PEER, Frame::Ping, 600)].concat();
+    assert_eq!(reply(&c.receive(&bytes, 0), 0), ack(&[(2, 2), (0, 0)]));
+    assert_eq!((c.failed, c.end()), (1, None));
+}
+
+#[test]
+fn reserved_bits_close_only_behind_a_good_tag() {
+    let (client, _) = protect::initial_keys(ORIGINAL);
+    let header = Header::Initial { dcid: ORIGINAL.to_vec(), scid: PEER.to_vec(), token: Vec::new() };
+    let mut plain = header.write(0, 4, 1200 + TAG_LEN).unwrap();
+    plain[0] |= 0x04;
+    let good = client.seal_after(plain, 0, 4, &[1; 1200]).unwrap();
+    let mut bad = good.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    let mut c = connection();
+    assert!(c.receive(&bad, 0).datagram.is_none());
+    assert_eq!(c.end(), None);
+    let close = Frame::Close { code: ErrorCode::PROTOCOL_VIOLATION, frame_type: 0, reason: Vec::new() };
+    assert_eq!(reply(&c.receive(&good, 1), 0), close);
+}
+
+#[test]
+fn every_range_of_an_ack_and_the_peers_code_are_read() {
+    let mut c = connection();
+    c.receive(&initial(0, Frame::Ping), 0);
+    closed(&mut c, 1, ack(&[(2, 2), (0, 0)]), ErrorCode::PROTOCOL_VIOLATION, 2);
+    let mut c = connection();
+    let close = Frame::Close { code: ErrorCode::from_alert(40), frame_type: 0, reason: Vec::new() };
+    assert!(c.receive(&initial(0, close), 1).datagram.is_none());
+    assert_eq!(c.end(), Some(End::Peer(ErrorCode::from_alert(40))));
+}
+
+#[test]
+fn overlapping_crypto_must_agree_before_delivery_too() {
+    let bytes = hello();
+    let mut c = connection();
+    c.receive(&initial(0, crypto(50, &bytes[50..])), 0);
+    // The byte at 60 waits behind a gap. Neither the old nor the new value may win.
+    let mut other = bytes[..61].to_vec();
+    other[60] ^= 1;
+    closed(&mut c, 1, crypto(0, &other), ErrorCode::PROTOCOL_VIOLATION, 6);
+}
+
+#[test]
+fn a_hello_may_fill_all_16_kib() {
+    // An unknown extension at the end makes up the length.
+    let long = |total: usize| {
+        let mut bytes = hello();
+        let fill = total - bytes.len() - 4;
+        bytes.extend([0x7a, 0x7a, (fill >> 8) as u8, fill as u8]);
+        bytes.resize(total, 0);
+        for (at, len) in [(2, total - 4), (47, total - 49)] {
+            bytes[at..at + 2].copy_from_slice(&(len as u16).to_be_bytes());
+        }
+        bytes
+    };
+    let bytes = long(16_384);
+    let mut c = connection();
+    let mut last = None;
+    for (i, part) in bytes.chunks(1100).enumerate() {
+        assert!(last.is_none());
+        last = c.receive(&initial(i as u64, crypto(1100 * i, part)), i as u64).hello;
+    }
+    assert_eq!(last.unwrap().message.as_bytes(), bytes);
+    // One byte more is refused as soon as the header is there.
+    closed(&mut connection(), 0, crypto(0, &long(16_385)[..4]), ErrorCode::from_alert(50), 0);
+}
+
+#[test]
+fn a_client_sends_its_own_parameters_only() {
+    let bytes = hello();
+    let id = bytes.windows(PEER.len()).position(|w| w == PEER).unwrap();
+    let idle = bytes.windows(3).position(|w| w == [1, 4, 0x80]).unwrap();
+    // Its source ID under an unknown name, then max_idle_timeout as retry_source_connection_id.
+    for (at, name) in [(id - 2, 0x21), (idle, 0x10)] {
+        let mut bytes = bytes.clone();
+        bytes[at] = name;
+        closed(&mut connection(), 0, crypto(0, &bytes), ErrorCode::TRANSPORT_PARAMETER_ERROR, 0);
+    }
+}
