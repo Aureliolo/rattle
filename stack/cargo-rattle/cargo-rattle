@@ -5213,7 +5213,7 @@ def build_tests(job, target):
     """Build one program of tests: the crates below as `build` does, the crate under test with its
     tests, and the harness. Fills `target`; ends the command if the compiler refuses something."""
     project, crate = job.project, target.crate
-    folder = job.out / "test"
+    folder = job.tests_folder()
     folder.mkdir(parents=True, exist_ok=True)
     guard(project, folder / ".fingerprint")
     drop_links_in(folder)
@@ -5262,9 +5262,9 @@ def _tree_sum(package, folder):
 
 
 def link_harness(job, target, io):
-    """The program that runs one test of `target`, in target/PROFILE/test."""
+    """The program that runs one test of `target`, in `tests_folder`."""
     project, tested = job.project, target.crate
-    folder = job.out / "test"
+    folder = job.tests_folder()
     name = "%s_%s_%s" % ("io_harness" if io else "harness", target.kind, tested.name)
     source = folder / (name + "-crate") / "src" / "main.rt"
     guard(project, source.parent)
@@ -9845,11 +9845,18 @@ class Build:
                     "checks a pointer or a length that the caller gives")
         print("note: no verdict covers `%s`, %s" % (self.path(final), says), file=sys.stderr)
 
+    def tests_folder(self):
+        """Where `test` puts what it builds: target/PROFILE/test, or test.d if a crate of this package is named `test`.
+        Its program goes to target/PROFILE/test, unless there is a src/lib.rt, and that can come and go."""
+        crate = self.project.crates.get("test")
+        ours = crate is not None and crate.package is self.project.package  # `build` puts no other package's program there
+        return self.out / ("test.d" if ours else "test")
+
     # a library, or a check: the steps of the compiler, each crate after its dependencies
     def steps(self, order, upto, tested=None, placed=()):
         """Run `interface`, `bodies` and (for `upto` == "object") `object` for each crate, or for
         `upto` == "interface" only that one. True when all succeeded. For `test`, the crate `tested` keeps
-        its tests, and the crates of `placed` have their files in the folder test/ of the profile."""
+        its tests, and the crates of `placed` have their files in `tests_folder`."""
         self.out.mkdir(parents=True, exist_ok=True)
         libs = self.libraries()
         std = self.compiler.std
@@ -9862,7 +9869,7 @@ class Build:
                     "standard library, and this package's std folder has no %s: build without --release, "
                     "or use a package that has them" % ", ".join(lacking))
         def folder_of(name):
-            return self.out / "test" if name in placed else self.out
+            return self.tests_folder() if name in placed else self.out
 
         for name in order:
             crate = self.project.crates[name]
