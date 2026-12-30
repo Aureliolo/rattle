@@ -198,12 +198,14 @@ itself, never followed. While a `prove` runs with that `target`, `clean` says so
 
 A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
 refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:
-`build`, `check` and `run` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
+`build`, `check`, `run` and `test` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
 and its `recheck`), the `packages` folder of a download, `bench` (`target/rattle-bench`) and `fuzz`
 (`target/rattle-fuzz`). A link is also looked for inside the profile folder: there it is removed
 itself, and what it leads to is left alone. These are the person's own choice and are not checked: a
-folder named with `--target-dir` (or `vendor --out`, `new`, `init`, `pack`'s output and the `install` root), since the person
-named it. `test` and `install` have no target folder.
+folder named with `--target-dir`, the one that `new` or `init` gets, the one that `pack` writes into, and the
+`install` root. A link is refused in the PATH of `vendor` when that is below the project's folder or the current one,
+at `src` for `init`, and at the archive's own name for `pack`. A package's `test` uses the target folder too. A Bazel
+`test` and `install` use Bazel's output tree.
 
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
@@ -270,8 +272,9 @@ feature set is another program). A feature selects optional dependencies and `cf
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
 would change the language and needs an RFC.
 
-Not yet: other C libraries and C sources for a program that calls foreign code, `fix`, `test_deps`, workspaces for `build`, and a cache across crates (each build compiles the crates below the program
-again; for a small program that is 0.3 seconds).
+Not yet: other C libraries and C sources for a program that calls foreign code, `fix`, `test_deps`,
+workspaces for `build`, and reuse of separately built dependencies when rebuilding a program.
+An unchanged program is reused. When it changes, `rattle build` takes the sources of the program and its dependencies together.
 
 A package with both `src/lib` and `src/main` is two crates, as in Cargo: the library `NAME`, and the program `NAME_main`
 above it, which reads the same `src/` ([GUIDE.md](GUIDE.md) says what each command does with it).
@@ -1682,7 +1685,7 @@ The programs and samples are written into `target/` of the package, and `pack` l
 folder out of an archive, as `cargo package` does.
 
 Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks of a package
-that needs a crate of another package (refused), `#[bench]` functions inside a library, and
+whose library needs a crate of another package (refused), `#[bench]` functions inside a library, and
 benchmarks of a package that is not a folder with a `Rattle.json`.
 
 ## Installing a program
