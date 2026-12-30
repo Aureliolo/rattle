@@ -233,11 +233,14 @@ def refuse_proof_file(where, rel):
         die("the file %s of %s %s, and the compiler cannot take such a file: rename it" % (q(rel), where, why))
 
 
+_ROOM = ".rattle-room-"  # what `write_plain` makes beside a file for a moment, and a `kill` can leave
+
+
 def _skip(path, folder):
     rel = path.relative_to(folder)
     if holds_git(rel):
         return True
-    if path.suffix == ".bzl":
+    if path.suffix == ".bzl" or path.name.startswith(_ROOM):
         return True
     if rel.parts[0] == "target" and len(rel.parts) > 1:
         return True  # what `bench` writes (and, as in `cargo package`, no build output ships)
@@ -318,6 +321,10 @@ def explain_os_error(error):
     """Words for an OSError that a person can mend by a folder (one that cannot be written, or whose path is
     too long), or None for any other: that one is a fault of this tool, and keeps its traceback."""
     path = str(error.filename) if error.filename else ""
+    if error.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None)):
+        path = str(error.filename2 or path)  # a copy names what it reads first
+        return ("cannot write %s: there is no space left on its disk, or for you on it. Make room, and run the command "
+                "again" % (os.path.abspath(path) if path else "a file"))
     try:
         full = os.path.abspath(path) if path else os.getcwd()
     except OSError:
@@ -483,14 +490,67 @@ def read_regular(path, most, follow=False):
 def write_plain(path, data):
     """Write `data` (text or bytes) to `path`, which must be a plain file or not there yet. A folder that
     came with a cloned project can hold a link where a command writes, and the write would then change
-    the file that it leads to, which can be any file of yours."""
+    the file that it leads to, which can be any file of yours.
+
+    A write that fails (a full disk) or is stopped by Ctrl+C leaves the old text or the new one, whole, and no file where
+    there was none. If the old text can't go back (it could not be read, is over MOST_BYTES, or the disk refuses it too),
+    or a new file can't be removed, a note says that the file is not whole. The file is never replaced by another one, so
+    its owner, group, rights, attributes and second names stay."""
     path = Path(path)
+    data = data.encode("utf-8") if type(data) is str else data
     if is_link(path):
         die("%s is a link, so writing it would change the file that it leads to. Remove the link, or run "
             "the command where the file itself is" % path)
     if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
         die("%s is not a plain file, so it is not written" % path)
-    path.write_bytes(data.encode("utf-8") if type(data) is str else data)
+    try:
+        old, new = None, not os.path.lexists(path)
+        if not new:
+            # Another file first: a full disk is found here, while the old text is whole. Its name is known before it is
+            # made, so that Ctrl+C never leaves it. It is for your eyes only, as the old file may be. It says nothing of a
+            # file that is mounted from another disk.
+            room = str(path.with_name(_ROOM + os.urandom(8).hex()))
+            try:
+                with open(room, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+                    if os.lstat(room).st_dev == os.lstat(path).st_dev:
+                        f.write(data)
+                        f.flush()
+                        os.fsync(f.fileno())
+            except OSError as error:
+                # `open` names the file: it could not be made, which says nothing of the old one. And some disks have no
+                # `fsync`.
+                if error.filename is None and error.errno not in (errno.EINVAL, errno.ENOTSUP):
+                    raise
+            finally:
+                try:  # and no call before this one: Python looks for Ctrl+C at each
+                    os.unlink(room)
+                except OSError:
+                    pass
+            with contextlib.suppress(PermissionError):  # a file that you may write and not read
+                if os.lstat(path).st_size <= MOST_BYTES:  # `pack` can find any file under the name of its archive
+                    old = path.read_bytes()
+        with _not_to_be_stopped(later=True):
+            try:
+                path.write_bytes(data)
+            except BaseException as why:
+                if getattr(why, "filename", None) is None:  # else `open` failed: nothing was written
+                    whole = new or old is not None
+                    try:
+                        if new:
+                            path.unlink(missing_ok=True)
+                        elif whole:
+                            path.write_bytes(old)
+                    except OSError:  # the first error is the one to tell
+                        whole = False
+                    if not whole:
+                        with contextlib.suppress(OSError):  # the messages may go to the same full disk
+                            print("note: %s is not whole: the write stopped in the middle, and %s" % (
+                                path, "the file could not be removed" if new else "what was there before could not be put back"),
+                                file=sys.stderr)
+                raise
+    except OSError as error:
+        error.filename = str(path)  # `write` and `fsync` name none
+        raise
 
 
 _MANIFEST_READS = {}  # {absolute path: SHA-256 of the bytes} of the manifests that a proof's project was made from
@@ -699,22 +759,26 @@ def pack_folder(folder):
                   len(hidden), "" if len(hidden) == 1 else "s", ", ".join(q(rel, 100) for rel in hidden[:5]),
                   ", ..." if len(hidden) > 5 else "", "it" if len(hidden) == 1 else "them"), file=sys.stderr)
 
+    least = sum(path.stat().st_size for _, path in members)
+    if least > MOST_BYTES:  # said before gigabytes are read
+        die("%s would be over %d bytes; a package can have %d" % (out, least, MOST_BYTES))
+
     # The manifest at the root of the one top folder, where the build reads it. All is read before the archive is
     # touched: a file that can't be read leaves an earlier archive as it was.
     contents = ([(MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))]
                 + [(rel, _packed_bytes(path)) for rel, path in members])
-    write_plain(out, b"")  # not through a link that has the archive's name
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_STORED) as z:
         for entry, data in contents:
             info = zipfile.ZipInfo(top + "/" + entry, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_STORED
             info.external_attr = 0o644 << 16
             info.create_system = 3  # Unix, whatever system packs: Windows writes 0 here
             z.writestr(info, data)
-
-    size = out.stat().st_size
+    size = packed.seek(0, 2)
     if size > MOST_BYTES:
-        die("%s is %d bytes; a package can have %d" % (out, size, MOST_BYTES))
+        die("%s would be %d bytes; a package can have %d" % (out, size, MOST_BYTES))
+    write_plain(out, packed.getvalue())  # not through a link that has the archive's name
     return out, manifest, synth
 
 
@@ -16361,14 +16425,15 @@ def _stop_unwinds(once=False):
 
 
 @contextlib.contextmanager
-def _not_to_be_stopped():
-    """While proofs/ is put back, or programs are ended, a second Ctrl+C or SIGTERM does not leave it half done."""
-    was = {}
+def _not_to_be_stopped(later=False):
+    """While proofs/ is put back, or programs are ended, a second Ctrl+C or SIGTERM does not leave it half done. With LATER
+    they are not lost: they count at the end."""
+    was, came = {}, []
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)
         if number is not None:
             try:
-                was[number] = signal.signal(number, signal.SIG_IGN)
+                was[number] = signal.signal(number, (lambda n, _: came.append(n)) if later else signal.SIG_IGN)
             except ValueError:
                 pass
     try:
@@ -16377,6 +16442,8 @@ def _not_to_be_stopped():
         for number, handler in was.items():
             if handler is not None:
                 signal.signal(number, handler)
+        for number in came:  # one that is ignored (`nohup`) does not take the place of the next
+            signal.raise_signal(number)
 
 
 def _fill_record(folder, new):
