@@ -333,6 +333,12 @@ def explain_os_error(error):
     if isinstance(error, PermissionError) and os.name == "nt" and path.lower().endswith(".exe"):
         return ("cannot write %s: permission denied. If the program is still running, stop it and run "
                 "the command again" % full)  # Windows lets nobody remove a program that runs
+    if error.errno == errno.EROFS:
+        return ("cannot write %s: that disk is read-only (a mounted image can be, and on a Mac the folder / is). Use a "
+                "folder on another disk; a build can also write to one with --target-dir" % (full if path else "here"))
+    reading = os.R_OK | (os.X_OK if os.path.isdir(full) else 0)
+    if isinstance(error, PermissionError) and os.path.exists(full) and not os.access(full, reading):
+        return "cannot open %s: permission denied. Change its permissions" % (full if path else "here")
     if isinstance(error, PermissionError):
         return ("cannot write %s: permission denied. The folder or file is read-only or locked (a folder of "
                 "OneDrive, a virus scanner or another program can do this). Use a folder that you may write "
@@ -555,12 +561,33 @@ def _ignored_by_git(folder):
     return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
 
 
+def _refuse_unreadable(path):
+    """Stop at a folder that may not be read: `rglob` leaves out what is in it, without a word."""
+    if not os.path.isdir(path):
+        return
+    try:
+        with os.scandir(path):
+            readable = os.access(path, os.X_OK)
+    except PermissionError:
+        readable = False
+    if not readable:
+        die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
+
+
+def _packed_bytes(path):
+    try:
+        return path.read_bytes()
+    except PermissionError:
+        die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
+
+
 def pack_folder(folder):
     """Make NAME-VERSION.zip in the current folder from a package folder.
     Returns (archive path, manifest, whether the manifest was synthesised)."""
     folder = Path(folder or ".")
     if not folder.is_dir():
         die("%s is not a folder" % folder)
+    _refuse_unreadable(folder)
     manifest, synth = package_manifest(folder)
     name = manifest.get("name")
     version = manifest.get("version")
@@ -595,6 +622,9 @@ def pack_folder(folder):
     members = []
     whole = folder.resolve()
     for path in folder.rglob("*"):
+        rel = path.relative_to(folder)
+        if rel.parts[0] != "target" and not holds_git(rel) and not is_link(path):
+            _refuse_unreadable(path)
         if _skip(path, folder):
             continue
         # Checked before anything is read: what a link leads to would be published with the package.
@@ -627,11 +657,13 @@ def pack_folder(folder):
                   len(hidden), "" if len(hidden) == 1 else "s", ", ".join(q(rel, 100) for rel in hidden[:5]),
                   ", ..." if len(hidden) > 5 else "", "it" if len(hidden) == 1 else "them"), file=sys.stderr)
 
+    # The manifest at the root of the one top folder, where the build reads it. All is read before the archive is
+    # touched: a file that can't be read leaves an earlier archive as it was.
+    contents = ([(MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))]
+                + [(rel, _packed_bytes(path)) for rel, path in members])
     write_plain(out, b"")  # not through a link that has the archive's name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
-        # The manifest at the root of the one top folder, where the build reads it.
-        for entry, data in ([(MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))]
-                            + [(rel, path.read_bytes()) for rel, path in members]):
+        for entry, data in contents:
             info = zipfile.ZipInfo(top + "/" + entry, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_STORED
             info.external_attr = 0o644 << 16
@@ -6048,9 +6080,44 @@ def _output_of(done):
     return (done.stdout or "") + (done.stderr or "")
 
 
-def run_doc_test(test, compiler, crates, folder, index, features=None):
+class _DocProcesses:
+    """What the examples start. After `stop`, which ends what runs, none of them starts anything more."""
+
+    def __init__(self):
+        import threading
+        self.lock, self.running, self.stopped = threading.Lock(), set(), False
+
+    def run(self, command, timeout, **options):
+        """`subprocess.run` for text that is read, or KeyboardInterrupt after `stop`."""
+        with self.lock:
+            if self.stopped:
+                raise KeyboardInterrupt
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace", **options)
+            self.running.add(proc)
+        try:
+            with proc:  # which closes the pipe, and doesn't read on: a child of `proc` may hold it open
+                try:
+                    out, _ = proc.communicate(timeout=timeout)
+                except BaseException:
+                    proc.kill()
+                    raise
+        finally:
+            with self.lock:
+                self.running.discard(proc)
+        return subprocess.CompletedProcess(command, proc.returncode, out)
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            for proc in self.running:
+                proc.kill()
+
+
+def run_doc_test(test, compiler, crates, folder, index, features=None, processes=None):
     """(verdict, text) for one example: verdict is "ok", "ignored" or "FAILED", and text is
     what the compiler or the program printed, for a failure."""
+    processes = processes or _DocProcesses()
     if "ignore" in test.flags:
         return "ignored", ""
     if "test_harness" in test.flags:
@@ -6061,9 +6128,7 @@ def run_doc_test(test, compiler, crates, folder, index, features=None):
     program = folder / ("example%d.bin" % index)
     command = build_command(compiler, crates, test, example, program, features=features)
     try:
-        built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, encoding="utf-8", errors="replace",
-                               timeout=_DOC_BUILD_SECONDS, check=False)
+        built = processes.run(command, _DOC_BUILD_SECONDS)
     except subprocess.TimeoutExpired:
         return "FAILED", "the build took more than %d seconds" % _DOC_BUILD_SECONDS
     if "compile_fail" in test.flags:
@@ -6075,9 +6140,7 @@ def run_doc_test(test, compiler, crates, folder, index, features=None):
     if "no_run" in test.flags:
         return "ok", ""
     try:
-        ran = subprocess.run([str(program)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                             errors="replace", timeout=_DOC_RUN_SECONDS, check=False)
+        ran = processes.run([str(program)], _DOC_RUN_SECONDS, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return "FAILED", "the example ran for more than %d seconds" % _DOC_RUN_SECONDS
     if "should_panic" in test.flags:
@@ -6179,10 +6242,15 @@ def run_doc_tests(package, args):
         print("\nrunning %d doc test%s" % (len(chosen), "" if len(chosen) == 1 else "s"))
         with tempfile.TemporaryDirectory(prefix="cargo-rattle-doc-") as scratch:
             with ThreadPoolExecutor(max_workers=max(1, args.jobs or min(4, os.cpu_count() or 1))) as pool:
-                futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
-                                       crate_features)
-                           for i, t in enumerate(chosen)]
-                results = [f.result() for f in futures]
+                processes = _DocProcesses()
+                try:
+                    futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
+                                           crate_features, processes)
+                               for i, t in enumerate(chosen)]
+                    results = [f.result() for f in futures]
+                except KeyboardInterrupt:
+                    processes.stop()  # else the examples that wait would still run
+                    raise
         failures = []
         for test, (verdict, text) in zip(chosen, results):
             print("test %s ... %s" % (visible(test.name), verdict))
@@ -9968,7 +10036,7 @@ class Build:
 # crate's source: `mod-name`, `Trait-name`, `impl-Type-name`, `impl-Trait-for-Type-name`), and `status`
 # takes a function as proved only if its spelling is there, once, and nothing on it, its impl, trait,
 # module or file (`cfg`, `cfg_attr`, `path`, an attribute with a path) says that the compiler may have
-# read other text. With no list from the compiler, only the second rule is left.
+# read other text. With no list from the compiler, no function is taken as proved.
 
 STATUS_FORMAT = 1
 # The theorem step has one target, independent of the host and the build target.
@@ -10879,13 +10947,21 @@ def _named_functions(theorem, pieces=False):
         data = read_regular(_exports_of(theorem), _PROVE_CRATE_BYTES)
         line = next(ln for ln in data.split(b"\n") if ln.startswith(b"--@ interface "))
         module = json.loads(line[len(b"--@ interface "):].decode("utf-8"))
+        if type(module["exports"]) is not list:
+            return None
         names = [e["spelling"] for e in module["exports"]]
-        if pieces:  # a `use` of anything else is of another module, such as one of `core`, and says nothing
-            own = _exports_of(theorem).stem + ".piece'"
-            names += [u["spelling"] for u in module["uses"] if u["pub"] and u["of"].startswith(own)]
+        if pieces:
+            # The root interface is retained even by --proved when pieces are not.
+            # Only its public re-exports of this crate's own numbered pieces count.
+            own = re.escape(_exports_of(theorem).stem) + r"\.piece'(0|[1-9][0-9]*)\..+"
+            uses = module.get("uses", [])
+            if type(uses) is not list:
+                return None
+            names += [u["spelling"] for u in uses
+                      if u["pub"] is True and re.fullmatch(own, u["of"])]
         spellings = sorted(set(names))
         return spellings if all(type(x) is str for x in spellings) else None
-    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
 
 
@@ -11165,11 +11241,12 @@ def status_report(project, target, everything=False, compiler=None):
         functions = []
         # The functions that the proof names. `proved` comes only from them: what the scan finds and the
         # proof does not name was perhaps never compiled (a `cfg` that is off), and a verdict says
-        # nothing of it. With no list, only a function with no doubt on it is taken.
+        # nothing of it. With no list, no function is taken as proved.
         named = None
         if state == "proved":
-            named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
-            named = None if named is None else set(named.get(name, ()))
+            raw_named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
+            if isinstance(raw_named, dict) and raw_named.get(name) is not None:
+                named = set(raw_named[name])
         for fn in sorted(scan.functions, key=lambda f: (f.file, f.line)):
             if fn.kind == "test":
                 counts["tests"] += 1
@@ -11183,7 +11260,9 @@ def status_report(project, target, everything=False, compiler=None):
             elif state == "proved":
                 if fn.doubts:
                     why_not_seen = "under " + ", ".join(fn.doubts) + ", so the compiler may not have seen it as written"
-                elif named is not None and fn.spelling not in named:
+                elif named is None:
+                    why_not_seen = "the proof record has no list of named functions from the compiler"
+                elif fn.spelling not in named:
                     why_not_seen = "the proof names no function `%s`" % fn.spelling
                 else:
                     why_not_seen = None
@@ -11711,6 +11790,75 @@ def _kit_path_ok(rel):
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
 
 
+# On Windows `verdict` keeps the tables of its workers in a temporary file, of which it writes little, if the disk has this much
+# free (FREE_ON_DISK in zeroed.windows.rt). Otherwise each worker takes memory for all of its own, 7.6 GB.
+_FREE_FOR_TABLES = 8 << 30
+_WORKERS_OF_A_VERDICT = 8  # the most that it has (MAX_LIBRARY_WORKERS)
+_PROVE_FOLDER = "cargo-rattle-prove-"  # and eight more characters
+_LONGEST_TEMPORARY = 259 - len("\\%s12345678\\rattle-%032d.tmp" % (_PROVE_FOLDER, 0))  # Windows opens no longer path for the compiler. In units of UTF-16
+
+
+def _has_sparse_files(folder):
+    """Whether the disk of FOLDER has files that take no room where nothing was written, and is one of this computer. The compiler
+    asks the same of its file (`can_be_sparse`). Only for Windows."""
+    import ctypes
+    kernel, root, flags = ctypes.WinDLL("kernel32"), ctypes.create_unicode_buffer(1 << 15), ctypes.c_uint32()
+    return bool(kernel.GetVolumePathNameW(folder, root, len(root)) and kernel.GetDriveTypeW(root) != 4  # DRIVE_REMOTE
+                and kernel.GetVolumeInformationW(root, None, 0, None, None, ctypes.byref(flags), None, 0)
+                and flags.value & 0x40)  # FILE_SUPPORTS_SPARSE_FILES
+
+
+def _tables_in_memory(threads):
+    """What to tell a person whose folder for temporary files can't hold the tables of a proof with THREADS, or None. Python
+    takes that folder from TMPDIR before TEMP, on Windows too."""
+    if not IS_WINDOWS:
+        return None
+    folder = tempfile.gettempdir()
+    if len(folder.encode("utf-16-le", "surrogatepass")) // 2 > _LONGEST_TEMPORARY:
+        why, mend = "the path %s is too long for the compiler's temporary files", "set TMPDIR to a folder with a shorter one"
+    elif not _has_sparse_files(folder):
+        why, mend = "the disk of %s has no sparse files or is on another computer", "set TMPDIR to a folder on an NTFS disk of this one"
+    elif shutil.disk_usage(folder).free < _FREE_FOR_TABLES:
+        why = "the disk of %s has less than " + _human_bytes(_FREE_FOR_TABLES) + " free"
+        mend = "free some room, or set TMPDIR to a folder on another disk"
+    else:
+        return None
+    return "%s, so the proof of a program can take %d GB of memory: %s" % (why % folder, 8 * min(threads, _WORKERS_OF_A_VERDICT), mend)
+
+
+@contextlib.contextmanager
+def _temporary_folder():
+    """A folder for the temporary files of one run's steps, which goes when the run ends. None but on Windows, where the
+    compiler makes such files.
+
+    A run that is killed can't remove its folder, so a later one does. A run that goes on keeps a file open in its own, which
+    Windows removes with the process that opened it, and a folder with a file in it stays. So does a new one, whose run may be
+    about to open that file."""
+    if not IS_WINDOWS:
+        yield None
+        return
+    for old in Path(tempfile.gettempdir()).glob(_PROVE_FOLDER + "?" * 8):
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > 60:
+                old.rmdir()
+    folder = tempfile.mkdtemp(prefix=_PROVE_FOLDER)
+    try:
+        with tempfile.NamedTemporaryFile(dir=folder):
+            yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)  # a folder that something still looks into is no reason for a no
+
+
+def _step_environment(temporary):
+    """The environment of a step: the one that Bazel gives it (`env -` and the allocator's tuning). Nothing of the caller's is
+    passed on, so no variable of theirs can change what is checked. With TEMPORARY, what `_temporary_folder` made, the step
+    gets that too: without a name for one Windows says its own folder, where most accounts may make no file."""
+    env = {"GLIBC_TUNABLES": _PROVE_TUNING}
+    if temporary is not None:
+        env.update(TEMP=temporary, TMP=temporary)
+    return env
+
+
 def _hash_file(path):
     with open(path, "rb", buffering=0) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -11957,6 +12105,8 @@ class _WindowsJob:
     process starts for them is outside, as a service does.) It stops them at the latest when this process ends, however it
     ends. An OSError if Windows refuses."""
 
+    patience = 5  # how many seconds to wait at most for the end of what is in it
+
     def __init__(self, memory=None):
         """MEMORY: how many bytes each of the processes may have."""
         import ctypes
@@ -12018,16 +12168,21 @@ class _WindowsJob:
             return self.numbers(8 * room)
         return listed.ids[:listed.here]
 
-    def __exit__(self, *_):
-        """Stops what is in the job and waits for its end: up to then a process keeps its files and its folder open."""
+    def __exit__(self, wrong=None, *_):
+        """Stops what is in the job and waits for its end: up to then a process keeps its files and its folder open. It looks
+        until the job is empty, since a process can start another one between a look and the stop."""
         from ctypes import wintypes
-        synchronize = 0x100000
-        left = [self.kernel.OpenProcess(synchronize, False, wintypes.DWORD(number)) for number in self.numbers()]
-        self.kernel.TerminateJobObject(self.job, 1)
-        for process in map(wintypes.HANDLE, filter(None, left)):
-            self.kernel.WaitForSingleObject(process, 5000)
-            self.kernel.CloseHandle(process)
+        synchronize, end = 0x100000, time.monotonic() + self.patience
+        while (left := self.numbers()) and time.monotonic() < end:
+            processes = [self.kernel.OpenProcess(synchronize, False, wintypes.DWORD(number)) for number in left]
+            self.kernel.TerminateJobObject(self.job, 1)
+            for process in map(wintypes.HANDLE, filter(None, processes)):
+                self.kernel.WaitForSingleObject(process, max(0, int(1000 * (end - time.monotonic()))))
+                self.kernel.CloseHandle(process)
+            time.sleep(0.001)
         self.kernel.CloseHandle(self.job)
+        if left and wrong is None:
+            raise OSError("what the program started does not end")
 
 
 _CREATE_SUSPENDED = 4
@@ -12970,6 +13125,7 @@ class Prove:
         self.programs = []  # [(a program that this run put in target/prove/bin, its `_stat_key`)]
         self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
         self.owns_out = False  # the lock of the target folder is held and the folder is ours (set by `run_steps`)
+        self.temporary = None  # the folder for the temporary files of the steps (set by `run`)
         self.json = None
         self.assumed = []  # the foreign functions that a `Proved` takes on trust
         self.alone = []  # the libraries that no program with a verdict uses: they were proved, and in no program
@@ -13008,9 +13164,14 @@ class Prove:
         say(verb, text, self.quiet)
 
     def env(self):
-        """The environment of a step: the one that Bazel gives it (`env -` and the allocator's tuning).
-        Nothing of the caller's is passed on, so no variable of theirs can change what is checked."""
-        return {"GLIBC_TUNABLES": _PROVE_TUNING}
+        return _step_environment(self.temporary)
+
+    def tell_tables_in_memory(self, wanted):
+        """Before the first step, for a program: its verdict can take more memory than the computer has."""
+        if any(self.project.crates[name].kind == "bin" for name in wanted):
+            why = _tables_in_memory(self.threads)
+            if why is not None:
+                print("note: " + why, file=sys.stderr)
 
     def contract_lint_flags(self, crate):
         """`["--lint-contracts"]` (plus "--lint-contracts-more" if asked) when this crate should be linted:
@@ -14070,7 +14231,8 @@ class Prove:
         it would stand there like a proved one (the last steps, which look for a file that changed meanwhile,
         come after the program is copied)."""
         try:
-            return self.run_steps()
+            with _temporary_folder() as self.temporary:
+                return self.run_steps()
         except BaseException as why:
             if self.owns_out:  # not when another `prove` holds the lock: that is its folder
                 self.drop_programs()
@@ -14093,6 +14255,7 @@ class Prove:
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
         self.check_named_packages(order)
+        self.tell_tables_in_memory(wanted)
         self.kit.logic_words(False, self.project.folder)  # says so if the kit lies where the compiler can't name it
         compiler_word("Lib.antt", self.path(self.out / "in"), self.project.folder)
         self.take_lock()
@@ -14185,7 +14348,7 @@ class Prove:
                     files[key] = _hash_file(path)
             manifests = {k: self.manifest_sums[k]
                          for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
-            lists = {c: _named_functions(self.items[c]["pc"].theorem) for c in closure}
+            lists = {c: _named_functions(self.items[c]["pc"].theorem, pieces=True) for c in closure}
             entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
                              "manifests": manifests,
                              "features": {c: self.project.crate_features(c) for c in closure},
@@ -15027,7 +15190,8 @@ def _bb_exec(command, seconds):
                     _bb_end(proc)
                     raise
                 _bb_end(proc, wait=code is None)  # and what the program started and left behind
-            if code is None or (os.name == "posix" and code in (-24, -25)):  # ended by our own limit (time, size): that says nothing
+            # Ended by our own limit (time, size), or what it left behind went over that: this says nothing.
+            if code is None or (os.name == "posix" and code in (-24, -25)) or os.fstat(out.fileno()).st_size > _BB_OUTPUT:
                 return None, "stopped by a limit"
             out.seek(0)
             return code, out.read(_BB_OUTPUT).decode("utf-8", "replace")
@@ -15771,10 +15935,13 @@ _FILL_PENDING = "target/fill-pending"  # a line with the process id, then a line
 
 
 @contextlib.contextmanager
-def _stop_unwinds():
+def _stop_unwinds(once=False):
     """SIGTERM and SIGHUP stop as Ctrl+C does, so the `finally` that puts proofs/ back runs. A signal that
-    somebody has set to be ignored (`nohup`) stays so."""
+    somebody has set to be ignored (`nohup`) stays so. With ONCE the first is the only one that counts: the system and
+    the shell each send a SIGHUP when a terminal is closed."""
     def stop(*_):
+        for number in was if once else ():
+            signal.signal(number, signal.SIG_IGN)
         raise KeyboardInterrupt
 
     was = {}
@@ -15794,7 +15961,7 @@ def _stop_unwinds():
 
 @contextlib.contextmanager
 def _not_to_be_stopped():
-    """While proofs/ is put back, a second Ctrl+C or SIGTERM does not leave it half done."""
+    """While proofs/ is put back, or programs are ended, a second Ctrl+C or SIGTERM does not leave it half done."""
     was = {}
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)
@@ -16009,6 +16176,25 @@ def exit_text(code):
     return "exit status: %d" % code
 
 
+@contextlib.contextmanager
+def _passed_on_to(proc):
+    """A `kill` of this process reaches it alone: SIGTERM and SIGHUP go on to PROC, which decides what to do. A signal
+    that somebody has set to be ignored (`nohup`) stays so."""
+    was = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) == signal.SIG_DFL:
+            try:
+                was[number] = signal.signal(number, lambda got, _: proc.send_signal(got))
+            except ValueError:  # not the main thread
+                pass
+    try:
+        yield
+    finally:
+        for number, handler in was.items():
+            signal.signal(number, handler)
+
+
 def cmd_run(args):
     job, programs = run_build(args, "run")
     program = programs[0]
@@ -16022,12 +16208,13 @@ def cmd_run(args):
                 "shorter folder, such as C:\\work, or name a short one with --target-dir"
                 % (program, len(str(program))))
         die("could not start %s: %s" % (program, e))
-    while True:
-        try:  # Ctrl+C reaches the program as well; it decides what to do, and so do we after it
-            code = proc.wait()
-            break
-        except KeyboardInterrupt:
-            continue
+    with _passed_on_to(proc):
+        while True:
+            try:  # Ctrl+C reaches the program as well; it decides what to do, and so do we after it
+                code = proc.wait()
+                break
+            except KeyboardInterrupt:
+                continue
     if code != 0:
         print("error: process didn't exit successfully: `%s` (%s)" % (shown, exit_text(code)),
               file=sys.stderr)
@@ -16079,7 +16266,6 @@ def _st_term_name(name):
 
 
 _ST_MARK = re.compile(r"//\s*strength:\s*loose:\s*(.*)$")
-_ST_SLICE = re.compile(r"\[([^;]+)\]")
 _ST_UINTS = {"u8": 8, "u16": 16, "u32": 32, "u64": 64, "u128": 128, "usize": 64}
 _ST_SINTS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "i128": 128, "isize": 64}
 _ST_PORTION = 90  # helpers in one run when the compiler cut its list of errors, which it does at 100
@@ -16418,6 +16604,35 @@ def _st_type_args(kind):
     return [x for x in out if x]
 
 
+def _st_bracket(kind):
+    """If `kind` is `[T]` or `[T; N]`, return `(T, N or None)`; otherwise None."""
+    if not (kind.startswith("[") and kind.endswith("]")):
+        return None
+    inner = kind[1:-1]
+    depth, semi = 0, -1
+    for i, c in enumerate(inner):
+        depth += (c in "([<") - (c in ")]>")
+        if depth < 0:
+            return None
+        if c == ";" and depth == 0:
+            if semi != -1:
+                return None
+            semi = i
+    if depth != 0:
+        return None
+    if semi == -1:
+        elem = inner.strip()
+        return (elem, None) if elem else None
+    elem, size = inner[:semi].strip(), inner[semi + 1:].strip()
+    return (elem, size) if elem and re.fullmatch(r"\w+", size) else None
+
+
+def _st_slice_elem(kind):
+    """If `kind` is a slice `[T]` (not a fixed-size array `[T; N]`), return `T`; otherwise None."""
+    bracket = _st_bracket(kind)
+    return bracket[0] if bracket and bracket[1] is None else None
+
+
 class _StNoValues(Exception):
     pass
 
@@ -16633,13 +16848,16 @@ class _StTypes:
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
             return [("None",)] + [("Some", v) for v in self.values(option.group(1), depth + 1)[:5]]
-        array = re.match(r"^\[(.+);\s*(\w+)\]$", kind)
-        if array and self.length(array.group(2)) is not None:
-            each, n = self.values(array.group(1), depth + 1), self.length(array.group(2))
+        bracket = _st_bracket(kind)
+        if bracket and bracket[1] is not None:
+            n = self.length(bracket[1])
+            if n is None:
+                raise _StNoValues(kind)
+            each = self.values(bracket[0], depth + 1)
             return [[each[0]] * n, [each[1 % len(each)]] * n, [each[i % len(each)] for i in range(n)]]
-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+)\])$", kind)
-        if listed:
-            each = self.values(listed.group(1) or listed.group(2), depth + 1)
+        vec = re.match(r"^Vec\s*<(.+)>$", kind)
+        if vec or (bracket and bracket[1] is None):
+            each = self.values(vec.group(1).strip() if vec else bracket[0], depth + 1)
             a, b = each[0], each[1 % len(each)]
             out = [[], [a], [b], [a, b], [b, a]]
             if len(self.numbers) > 1:  # what a clause names, as a list
@@ -16731,17 +16949,17 @@ class _StTypes:
             return "%s::%s(%s)" % (value["made"], value["by"].name, ", ".join(
                 {"own": "", "ref": "&"}[how] + self.code(k, v)
                 for (_, k, how), v in zip(value["by"].params, value["args"])))
-        array = re.match(r"^\[(.+);\s*(\w+)\]$", kind)
-        if array:
-            return "[%s]" % ", ".join(self.code(array.group(1), v) for v in value)
-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+)\])$", kind)
-        if listed:
-            if listed.group(2):
-                return "[%s]" % ", ".join(self.code(listed.group(2), v) for v in value)
+        bracket = _st_bracket(kind)
+        if bracket:
+            return "[%s]" % ", ".join(self.code(bracket[0], v) for v in value)
+        vec = re.match(r"^Vec\s*<(.+)>$", kind)
+        if vec:
             if not value:
                 return "Vec::new()"
             return "{ let mut list = Vec::new(); %s list }" % " ".join(
-                "list.push(%s);" % self.code(listed.group(1), v) for v in value)
+                "list.push(%s);" % self.code(vec.group(1).strip(), v) for v in value)
+        if kind not in self.structs:
+            raise _StNoValues(kind)
         return "%s { %s }" % (kind, ", ".join("%s: %s" % (n, self.code(t, v))
                                              for (n, t), (_, v) in zip(self.structs[kind], value["fields"])))
 
@@ -16784,25 +17002,33 @@ class _StTypes:
         return out
 
     def term(self, kind, value):
+        kind = re.sub(r"^&\s*(?:'\w+\s+)?", "", kind)
         if isinstance(value, dict) and "made" in value:
             raise _StNoValues(kind)
+        if kind in _ST_UINTS:
+            return str(value)
+        if kind in _ST_SINTS:
+            return "pos %d" % value if value >= 0 else "(pos 0 -ℤ pos %d)" % -value
+        if kind == "bool":
+            return "true" if value else "false"
         if kind == "()":
             return "tt"
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return "None" if value == ("None",) else "(Some %s)" % self.term(option.group(1), value[1])
+            return "None" if value == ("None",) else "(Some %s)" % self.term(option.group(1).strip(), value[1])
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result:
+            args = _st_type_args(result.group(1))
+            if len(args) != 2:
+                raise _StNoValues(kind)
             tag, payload = value
-            inner = _st_type_args(result.group(1))[tag == "Err"]
+            inner = args[tag == "Err"]
             return f"({tag} ({self.term(inner, payload)}))"
-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+?)(?:;\s*\w+)?\])$", kind)
-        if listed:
-            each = listed.group(1) or listed.group(2)
+        bracket = _st_bracket(kind)
+        vec = re.match(r"^Vec\s*<(.+)>$", kind)
+        if vec or bracket:
+            each = vec.group(1).strip() if vec else bracket[0]
             return "(%s[])" % "".join("%s ∷ " % self.term(each, v) for v in value) if value else "[]"
-        facts = self.facts("x", kind, value)
-        if len(facts) == 1 and facts[0][0] == "x":
-            return facts[0][1]
         raise _StNoValues(kind)
 
 
@@ -16917,9 +17143,9 @@ class _StHelpers:
         body, args = [], []
         for n, ((p, kind, how), v) in enumerate(zip(self.f.params, values)):
             kind = self.concrete(kind)
-            slice_ = _ST_SLICE.fullmatch(kind)
+            slice_elem = _st_slice_elem(kind)
             body.append("let %sa%d%s = %s;" % ("mut " if how == "mut" else "", n,
-                                               "" if slice_ else ": " + kind, self.types.code(kind, v)))
+                                               "" if slice_elem is not None else ": " + kind, self.types.code(kind, v)))
             args.append({"own": "", "ref": "&", "mut": "&mut "}[how] + "a%d" % n)
         returns = self.concrete(self.f.returns) if self.returnable() else ""
         body.append("let r = %s;" % self.call(args))
@@ -16938,8 +17164,8 @@ class _StHelpers:
             if a == b:
                 continue
             # A slice's post-state is a list of the original length. Construct both arrays.
-            slice_ = _ST_SLICE.fullmatch(kind)
-            fields.append("[%s; %d]" % (slice_[1], len(a)) if slice_ else kind)
+            slice_elem = _st_slice_elem(kind)
+            fields.append("[%s; %d]" % (slice_elem, len(a)) if slice_elem is not None else kind)
             left.append(self.types.code(kind, a))
             right.append(self.types.code(kind, b))
 
@@ -16964,12 +17190,12 @@ class _StHelpers:
                       for term, said in self.types.facts(path, kind, v)]
             if how == "mut":
                 final = next(mutable)
-                slice_ = _ST_SLICE.fullmatch(kind)
-                if slice_:
+                slice_elem = _st_slice_elem(kind)
+                if slice_elem is not None:
                     # A slice can change its elements, not the storage it borrows.
                     for i, (old, new) in enumerate(zip(v, final, strict=True)):
                         if old != new:
-                            body.append("%s[%d] = %s;" % (p, i, self.types.code(slice_[1], new)))
+                            body.append("%s[%d] = %s;" % (p, i, self.types.code(slice_elem, new)))
                 else:
                     body.append("*%s = %s;" % (p, self.types.code(kind, final)))
         returns = self.concrete(self.f.returns)
@@ -17311,7 +17537,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
         domains = [types.values(k) for k in kinds]
         result_kind = helpers.concrete(f.returns)
-        mutable = [(i, _ST_SLICE.fullmatch(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
+        mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
         for g in counter:
             for term, value in _BB_PAIR.findall(" ".join(g["notes"])):
@@ -18326,6 +18552,15 @@ def _check_json(args):
     sys.exit(status)
 
 
+def _signal_group(leader, number):
+    """Whether the process group of LEADER took signal NUMBER: there is none when all its processes have ended."""
+    try:
+        os.killpg(leader, number)
+        return True
+    except OSError:
+        return False
+
+
 def _kill_tree(proc):
     """End a child and what it started. Nothing is left running."""
     if proc.poll() is not None:
@@ -18333,16 +18568,20 @@ def _kill_tree(proc):
     if os.name == "nt":  # the system this runs on, not the compiler's target
         subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
     else:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(proc.pid, sig)
-            except OSError:
-                break
-            try:
-                proc.wait(2)
-                break
-            except subprocess.TimeoutExpired:
-                continue
+        # First the child alone: `run` passes the signal on, and its program would get it twice.
+        proc.terminate()
+        try:
+            proc.wait(2)
+            # Then what it left behind, which gets as long.
+            end = time.monotonic() + 2
+            number = signal.SIGTERM
+            while _signal_group(proc.pid, number) and time.monotonic() < end:
+                number = 0  # only asks whether there is one
+                time.sleep(0.01)
+        except subprocess.TimeoutExpired:
+            pass
+        finally:  # also if a Ctrl+C ends the wait
+            _signal_group(proc.pid, signal.SIGKILL)
     try:
         proc.wait(5)
     except subprocess.TimeoutExpired:
@@ -18870,12 +19109,8 @@ class Watch:
         self.out.flush()
 
     # --- the loop
+    @_stop_unwinds(once=True)  # a terminal that is closed sends a SIGHUP
     def run(self, max_cycles=None):
-        previous = signal.getsignal(signal.SIGTERM)
-        try:
-            signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-        except ValueError:  # not the main thread
-            previous = None
         try:
             self.cycle()
             if self.result.problem and self.result.project is None:
@@ -18889,14 +19124,16 @@ class Watch:
         except KeyboardInterrupt:
             pass
         finally:
-            self.stop_phases()
-            if previous is not None:
-                signal.signal(signal.SIGTERM, previous)
-        if self.json:
-            self.report.emit({"reason": "watch-stopped", "cycles": self.cycles})
-        else:
-            self.out.write("\nstopped\n")
-            self.out.flush()
+            with _not_to_be_stopped():
+                self.stop_phases()
+        try:
+            if self.json:
+                self.report.emit({"reason": "watch-stopped", "cycles": self.cycles})
+            else:
+                self.out.write("\nstopped\n")
+                self.out.flush()
+        except OSError:  # the terminal is closed
+            pass
         return 0
 
 
@@ -19730,6 +19967,10 @@ def _doctor_step(args, cwd, compiler):
             _stop_tree(proc)
             proc.communicate()
             return None, "it took more than %d seconds" % _DOCTOR_SECONDS, "", time.time() - start
+        except KeyboardInterrupt:  # outside Windows the step has its own session, which the Ctrl+C doesn't reach
+            _stop_tree(proc)
+            proc.communicate()
+            raise
     out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
     said = [l.strip() for l in (err + "\n" + out).splitlines() if l.strip()]
     errors = [l for l in said if l.startswith(("error", "cargo rattle:", "cargo-rattle:"))]
@@ -19769,11 +20010,14 @@ def _doctor_trial(compiler):
         if _windows_without_kit(compiler):
             return [build, ("skip", "Trial proof", "no proof kit (see Proof kit)", None)]
         status, said, _, seconds = _doctor_step(["prove"], package, compiler)
+        why = _tables_in_memory(_default_threads())
         if status == 0:
-            return [build, ("ok", "Trial proof", "a new package was proved%s in %.0f s"
-                            % (_for_the_target(), seconds), None)]
+            return [build, ("ok" if why is None else "warning", "Trial proof", "a new package was proved%s in %.0f s"
+                            % (_for_the_target(), seconds), why)]
         fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else
                "run `cargo rattle new hello` and `cargo rattle prove` yourself to read the whole message")
+        if why is not None:
+            fix = "%s. If that isn't it, %s" % (why, fix)
         return [build, ("error", "Trial proof", "%s: %s" % ("prove failed" if status else "prove", said), fix)]
 
 
@@ -24374,6 +24618,9 @@ def main():
     _offline = bool(getattr(args, "offline", False) or getattr(args, "frozen", False))
     try:
         args.fn(args)
+    except KeyboardInterrupt:  # Ctrl+C in a command that has nothing of its own to say about it
+        print("\ninterrupted", file=sys.stderr)
+        sys.exit(_BUILD_INTERRUPTED)
     except OSError as error:
         words = explain_os_error(error)
         if words is None:

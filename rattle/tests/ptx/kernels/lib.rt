@@ -424,6 +424,102 @@ pub unsafe extern "C" fn atomics_f64(values: *const f64, sum: *mut f64, flag: *m
     }
 }
 
+/// 16-byte aligned four-float vector for 128-bit (`ld.v4.u32` / `st.v4.u32`) loads and stores.
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+pub struct Float4 {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+}
+
+/// 16-byte aligned two-double vector for 128-bit (`ld.v2.u64` / `st.v2.u64`) loads and stores.
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+pub struct Double2 {
+    a: f64,
+    b: f64,
+}
+
+/// 8-byte aligned two-float vector for 64-bit (`ld.v2.u32` / `st.v2.u32`) loads and stores.
+#[repr(C, align(8))]
+#[derive(Clone, Copy)]
+pub struct Float2 {
+    a: f32,
+    b: f32,
+}
+
+/// Loads, transforms, and stores 16-byte and 8-byte aligned aggregate structs without spilling to local memory.
+///
+/// # Safety
+///
+/// Each pointer leads to `n` aligned elements in the device's memory; each output range is exclusively writable,
+/// mutually disjoint from the other output ranges, and does not overlap any input range.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vec_aggregates(
+    f4_in: *const Float4,
+    f4_out: *mut Float4,
+    d2_in: *const Double2,
+    d2_out: *mut Double2,
+    f2_in: *const Float2,
+    f2_out: *mut Float2,
+    n: u32,
+) {
+    let index = index();
+    if index < n {
+        let at = index as usize;
+        unsafe {
+            let v4 = *f4_in.add(at);
+            let copy4 = v4;
+            *f4_out.add(at) = Float4 {
+                a: copy4.a + 1.0,
+                b: copy4.b * 2.0,
+                c: copy4.c - 3.0,
+                d: copy4.d + copy4.a,
+            };
+            let v2d = *d2_in.add(at);
+            *d2_out.add(at) = Double2 { a: v2d.a + v2d.b, b: v2d.a - v2d.b };
+            let v2f = *f2_in.add(at);
+            *f2_out.add(at) = Float2 { a: v2f.b, b: v2f.a + 0.5 };
+        }
+    }
+}
+
+/// 16-byte aligned aggregate mixing `f64` and `f32` fields: vectorized `ld.v2.u64` / `st.v2.u64` accesses overlap the
+/// narrower `f32` field accesses, so `Writer::accessed_text` keeps the local in `.local` memory.
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+pub struct Mixed16 {
+    a: f64,
+    b: f32,
+    c: f32,
+}
+
+/// Loads, copies, transforms, and stores a 16-byte aligned mixed-width aggregate (`f64` beside two `f32`) through the
+/// `.local` fallback path.
+///
+/// # Safety
+///
+/// Each pointer leads to `n` aligned elements in the device's memory; `out` is exclusively writable and does not
+/// overlap `input`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mixed_aggregate(input: *const Mixed16, out: *mut Mixed16, n: u32) {
+    let index = index();
+    if index < n {
+        let at = index as usize;
+        unsafe {
+            let value = *input.add(at);
+            let copy = value;
+            *out.add(at) = Mixed16 {
+                a: copy.a + (copy.b as f64),
+                b: copy.c + 1.5,
+                c: copy.b - 2.25,
+            };
+        }
+    }
+}
+
 macro_rules! kernels {
     ($($name:ident)*) => {$(
         /// # Safety

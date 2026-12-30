@@ -381,6 +381,20 @@ impl Write for Closing {
 }
 
 #[test]
+fn serve_names_the_address_that_is_taken_and_the_folder_that_is_not_there() {
+    let dir = folder("serve-names");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let error = run::serve(&dir, port).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+    assert!(error.to_string().starts_with(&format!("cannot listen on 127.0.0.1:{port}: ")), "{error}");
+    let gone = dir.join("gone");
+    let error = run::serve(&gone, port).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(error.to_string().starts_with(&format!("{}: ", gone.display())), "{error}");
+}
+
+#[test]
 fn serve_answers_for_this_machine_only() {
     let dir = folder("serve-host");
     fs::write(dir.join("index.html"), "<p>mine</p>").unwrap();
@@ -584,6 +598,51 @@ fn a_packaged_app_has_the_program_its_icon_and_its_files() {
     }
     let plist = fs::read_to_string(app.join("Contents/Info.plist")).unwrap();
     assert!(plist.contains(&format!("<string>{}</string>", inside.file_name().unwrap().to_str().unwrap())));
+}
+
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "only a Mac has these marks")]
+fn the_marks_and_the_lock_that_finder_puts_on_a_file_stay_out_of_the_app() {
+    let dir = settings("package-marks");
+    let prices = dir.join("files/deep/prices.txt");
+    let program_file = dir.join("shop");
+    fs::copy(program(), &program_file).unwrap();
+    let run_tool = |tool: &str, args: &[&str], path: &Path| {
+        assert!(std::process::Command::new(tool).args(args).arg(path).status().unwrap().success(), "{tool} {args:?}");
+    };
+    let marks = |path: &Path| String::from_utf8(std::process::Command::new("/usr/bin/xattr").arg(path).output().unwrap().stdout).unwrap();
+    // "Hide extension" in Finder's window about a file: the byte 0x10 of its flags.
+    let hidden = format!("{}10{}", "00".repeat(8), "00".repeat(23));
+    for path in [&prices, &program_file] {
+        run_tool("/usr/bin/xattr", &["-wx", "com.apple.FinderInfo", &hidden], path);
+        assert!(marks(path).contains("com.apple.FinderInfo"));
+    }
+    run_tool("/usr/bin/chflags", &["uchg"], &prices);
+    let (config, out) = (dir.join("app.json"), dir.join("out"));
+    let ask = run::Package { program: &program_file, config: &config, out: &out, sign: None, dmg: false };
+    let packaged = run::package(&ask).and_then(|_| run::package(&ask)); // the second one replaces the first
+    run_tool("/usr/bin/chflags", &["-R", "nouchg"], &dir); // so that the folder can go
+    let app = packaged.unwrap().app;
+    assert_eq!(names(&out), ["My Shop.app"], "something was left beside the app");
+    for copy in ["Contents/Resources/deep/prices.txt", "Contents/MacOS/shop"] {
+        assert!(!marks(&app.join(copy)).contains("com.apple.FinderInfo"), "{copy}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_resource_that_can_be_run_can_be_run_in_the_app() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = settings("package-modes");
+    for (name, mode) in [("tool.sh", 0o755), ("read-only.txt", 0o444)] {
+        fs::write(dir.join("files").join(name), "x").unwrap();
+        fs::set_permissions(dir.join("files").join(name), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let ask = run::Package { program: &program(), config: &dir.join("app.json"), out: &dir.join("out"), sign: None, dmg: false };
+    let resources = run::package(&ask).unwrap().app.join("Contents/Resources");
+    for (name, mode) in [("tool.sh", 0o755), ("read-only.txt", 0o444)] {
+        assert_eq!(fs::metadata(resources.join(name)).unwrap().permissions().mode() & 0o777, mode, "{name}");
+    }
 }
 
 #[test]

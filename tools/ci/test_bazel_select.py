@@ -35,6 +35,7 @@ def fake_graph(expr, cwd, bazel="bazel"):
 
 
 VERDICTS = set()     # what `kind("_verdict_test rule", ...)` answers
+CRATES = {}          # {package: the proved crates in it}, what `reach.UNTESTED_CRATES` answers for
 
 
 def fake_query(expr, cwd, bazel="bazel"):
@@ -42,8 +43,10 @@ def fake_query(expr, cwd, bazel="bazel"):
         return set(VERDICTS), []
     if expr.startswith("tests(//compiler:proved)"):
         return set(PROVED), []
-    every = {l for ls in TESTS.values() for l in ls}
-    if "rdeps" not in expr:
+    if expr == B.reach.UNTESTED_CRATES:
+        return {l for ls in CRATES.values() for l in ls}, []
+    every = {l for ls in (*TESTS.values(), *CRATES.values()) for l in ls}
+    if expr == B.reach.ALL_RATTLE or "set(//" not in expr:
         return every, []
     named = {p for p in TESTS if f"//{p}:*" in expr}
     todo = list(named)
@@ -52,7 +55,7 @@ def fake_query(expr, cwd, bazel="bazel"):
             if u not in named:
                 named.add(u)
                 todo.append(u)
-    return {l for p in named for l in TESTS[p]}, []
+    return {l for p in named for l in (*TESTS[p], *CRATES.get(p, []))}, []
 
 
 def repo(changed):
@@ -141,9 +144,9 @@ class Local(unittest.TestCase):
         def ask(expr, cwd, bazel, *, local_lockfile):
             if cwd.name == "sample":
                 return {"//:example"}, []
-            if "let libs" in expr:
+            if expr == B.reach.UNTESTED_CRATES:
                 return {"//library/core:standalone"}, []
-            return tests, []
+            return tests | {"//library/core:standalone"}, []
 
         def run(command, cwd):
             path = Path(next(a.split("=", 1)[1] for a in command if a.startswith("--target_pattern_file=")))
@@ -172,7 +175,7 @@ class Local(unittest.TestCase):
 
         def ask(expr, cwd, bazel, *, local_lockfile):
             self.assertEqual(local_lockfile, modes[cwd.name])
-            return {"//:one"}, []
+            return ({"//:crate"} if expr == B.reach.UNTESTED_CRATES else {"//:one", "//:crate"}), []
 
         def run(command, cwd):
             seen.add((cwd.name, command[1]))
@@ -202,6 +205,14 @@ class Selection(unittest.TestCase):
     def test_a_change_to_a_leaf_reaches_only_its_own_tests(self):
         sel = selection(["rattle/tests/x/t.rt"])
         self.assertEqual(sorted(l for _, l in sel["tests"]), ["//tests/x:one_test", "//tests/x:two_test"])
+
+    def test_a_proved_crate_that_no_test_names_is_built_with_the_proofs(self):
+        with mock.patch.dict(CRATES, {"library/core": ["//library/core:alone"]}):
+            sel = selection(["rattle/library/core/a.rt"])
+        self.assertIn(("rattle", "//library/core:alone"), sel["proofs"])
+        self.assertNotIn(("rattle", "//library/core:alone"), sel["tests"])
+        planned = sum(s["seconds"] for s in B.split(sel, timings={"defaults": {"proofs": 1000}})["proofs"])
+        self.assertEqual(planned, B.CRATE_SECONDS)
 
     def test_the_members_of_the_proved_set_are_proofs_not_tests(self):
         sel = selection(["rattle/compiler/c.rt"])
@@ -449,6 +460,52 @@ class Heavy(unittest.TestCase):
             for self.rc, self.out in ((0, ""), (3, "digraph mygraph {\n}\n"), (1, "")):
                 with self.assertRaises(RuntimeError):
                     B.graph_query("deps(//a:b)", t)
+
+
+class FullRun(unittest.TestCase):
+    # `select --all` on the tree of 29 December 2026: (targets, seconds of work) of each workspace, without the 4 heavy proofs.
+    COUNTS = {"tests": {"rattle": (4718, 32502)}, "proofs": {"rattle": (926, 39730), "stack/crypto": (83, 8300), "stack/http": (16, 1600)}}
+
+    def full_selection(self):
+        heavy = [("rattle", f"//compiler/heavy{i}:t") for i in range(4)]
+        sel = {"tests": [], "proofs": list(heavy), "heavy": heavy, "notes": [], "errors": [], "reason": "", "full": {}}
+        seconds = {}
+        for kind, by_ws in self.COUNTS.items():
+            for ws, (count, total) in by_ws.items():
+                for i in range(count):
+                    name = f"{ws}/{kind}{i:04}:t"
+                    sel[kind].append((ws, "//" + name))
+                    seconds[name] = total / count
+        return sel, {"targets": seconds}
+
+    def test_a_full_run_leaves_nothing_out_with_the_numbers_of_ci_and_of_the_night(self):
+        sel, timings = self.full_selection()
+        for workflow in ("ci.yml", "nightly.yml"):
+            text = (B.ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            budget, cap = map(int, re.search(r"--budget (\d+) --max-shards (\d+)", text).groups())
+            out = B.split(sel, timings, budget=budget, cap=cap)
+            self.assertEqual(out["not_run"], [], workflow)
+            self.assertEqual(sum(len(s["labels"]) for s in out["proofs"]), 1029, workflow)
+
+    def test_a_target_left_out_of_a_full_run_makes_the_first_proof_shard_red_after_it_has_run(self):
+        calls = []
+        sh = {"all": True, "not_run": ["stack/crypto://a:b"], "tests": [], "proofs": [{"ws": "rattle", "labels": ["//a:b"], "seconds": 5}] * 2}
+        with tempfile.TemporaryDirectory() as t:
+            run = lambda cmd, cwd: calls.append(cmd) or 0
+            self.assertEqual(B.run_shard(sh, "proofs", 1, t, runner=run, free=lambda p: 100.0), 1)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(B.run_shard(sh, "proofs", 2, t, runner=run, free=lambda p: 100.0), 0)
+            self.assertEqual(B.run_shard(dict(sh, all=False), "proofs", 1, t, runner=run, free=lambda p: 100.0), 0)
+            self.assertEqual(B.run_shard(dict(sh, proofs=[]), "proofs", 1, t, runner=run), 1)
+
+    def test_select_all_says_that_it_is_a_full_run_and_the_summary_says_that_nothing_takes_the_rest(self):
+        tmp, root = repo(["rattle/library/core/a.rt"])
+        with tmp:
+            sel = B.select(root, None, "HEAD", everything=True, query=fake_query, graph=lambda *a, **k: chain_graph([], []), timings={})
+        out = B.split(sel, {}, cap=1)
+        self.assertTrue(out["all"])
+        self.assertIn("nothing takes them later", B.render(dict(out, not_run=["rattle://a:b"])))
+        self.assertIn("The nightly run takes them", B.render(dict(out, all=False, not_run=["rattle://a:b"])))
 
 
 class Warning(unittest.TestCase):

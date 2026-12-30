@@ -102,7 +102,8 @@ def run_step(compiler, work, step):
     what = "%s of %s" % (step["mnemonic"][6:].lower(), step["label"])
     began = time.monotonic()
     try:
-        status, out, err = cargo_rattle._prove_exec([str(compiler)] + step["args"], work, {"GLIBC_TUNABLES": cargo_rattle._PROVE_TUNING}, what)
+        with cargo_rattle._temporary_folder() as temporary:
+            status, out, err = cargo_rattle._prove_exec([str(compiler)] + step["args"], work, cargo_rattle._step_environment(temporary), what)
     except cargo_rattle.StepTimedOut as e:
         die(str(e))
     said = out + "\n" + err  # a note begins its line

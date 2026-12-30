@@ -199,17 +199,23 @@ fn a_link_put_in_place_after_the_check_is_seen_at_the_open() {
 
     std::os::unix::fs::symlink(outside.join("card.rs"), root.join("swapped.rs")).unwrap();
     let error = open_inside(&root.join("swapped.rs"), &root).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+    // (macOS itself refuses a link anywhere in the path, with ELOOP)
+    let refused = if cfg!(target_os = "macos") {
+        io::Error::from_raw_os_error(62).kind()
+    } else {
+        io::ErrorKind::PermissionDenied
+    };
+    assert_eq!(error.kind(), refused, "{error}");
 
-    if cfg!(target_os = "linux") {
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
         std::os::unix::fs::symlink(&outside, root.join("sub")).unwrap();
         let error = open_inside(&root.join("sub/card.rs"), &root).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        assert_eq!(error.kind(), refused, "{error}");
 
         let root = fs::canonicalize(&project).unwrap();
         std::os::unix::fs::symlink(&outside, root.join("components")).unwrap();
         let error = create_inside(&root.join("components/new.rs"), &root).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        assert_eq!(error.kind(), refused, "{error}");
         assert!(!outside.join("new.rs").exists());
     }
     fs::remove_dir_all(&work).unwrap();

@@ -106,6 +106,34 @@ fn public_items_are_listed_with_their_docs_and_declarations() {
 }
 
 #[test]
+fn an_attribute_may_take_several_lines_or_share_one_with_its_item() {
+    let text = r##"/// Over several lines.
+#[derive(
+    Clone,
+    /// Inside.
+    Debug,
+)]
+pub struct Wide;
+
+/// On one line.
+#[inline] #[must_use = "a ] in a string"] pub fn near(a: [u8; 2]) -> u8 { a[0] }
+
+/// Not for the next one.
+#[cfg(test)] use std::fmt;
+pub fn bare() {}
+
+#[cfg_attr(any(), custom(cr#"a" ] pub mod absent; "b"#))]
+pub fn last() {}
+"##;
+    let module = source::parse(text);
+    assert_eq!(names(&module.items), ["struct Wide", "fn near", "fn bare", "fn last"]);
+    assert_eq!(module.items[0].doc, "Over several lines.");
+    assert_eq!(module.items[1].doc, "On one line.");
+    assert_eq!(module.items[1].signature, "pub fn near(a: [u8; 2]) -> u8");
+    assert_eq!(module.items[2].doc, "");
+}
+
+#[test]
 fn braces_in_comments_strings_and_chars_are_not_code() {
     let text = r##"pub fn tricky() {
     let a = "}{ \" }";
@@ -113,6 +141,7 @@ fn braces_in_comments_strings_and_chars_are_not_code() {
     let c = '\'';
     let d = r#"} " }"#;
     let e = br"}\";
+    let g = cr#"} " }"#;
     /* } /* } */ } */
     // }
     let f: &'static str = "x";

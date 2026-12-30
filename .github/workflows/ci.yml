@@ -524,7 +524,7 @@ jobs:
           # is the tip of the base branch when the pull request was opened, and main has moved since. A run that was
           # started by hand has no base: it checks everything.
           if [ "$EVENT" = pull_request ]; then range=(--base "$(git rev-parse HEAD^1)" --head HEAD); else range=(--all); fi
-          python3 -B "$TOOLS/tools/ci/bazel_select.py" select --root . "${range[@]}" --budget 2700 --max-shards 18 \
+          python3 -B "$TOOLS/tools/ci/bazel_select.py" select --root . "${range[@]}" --budget 2700 --max-shards 26 \
             --out "$RUNNER_TEMP/shards" \
             --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Every manual test that no run reaches has a reason in rattle/tests/manual-tests.txt
@@ -532,9 +532,11 @@ jobs:
           EVENT: ${{ github.event_name }}
           TOOLS: ${{ steps.bazel.outputs.tools }}
         run: |
-          # Only a change that can add or move a manual test (a BUILD or .bzl file of rattle/) or the list itself. A run that
-          # was started by hand checks. The base's copy of the tool is used; a base that has none yet means no check this time.
-          if [ "$EVENT" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -qE '^rattle/(.*/)?(BUILD\.bazel|[^/]*\.bzl|MODULE\.bazel)$|^rattle/tests/manual-tests\.txt$'; then
+          # Check manual tests and select keys when a BUILD or .bzl file of rattle/ changes, or the list itself.
+          # Let Git match the paths, including names it would quote. A rename away counts as a deletion too.
+          if [ "$EVENT" = pull_request ] && git diff --quiet --no-renames HEAD^1 HEAD -- \
+              ':(glob)rattle/**/BUILD' ':(glob)rattle/**/BUILD.bazel' ':(glob)rattle/**/*.bzl' \
+              ':(glob)rattle/**/MODULE.bazel' rattle/tests/manual-tests.txt; then
             echo "No BUILD or .bzl file and not the list: nothing to check."; exit 0
           fi
           if [ ! -f "$TOOLS/tools/ci/manual_tests.py" ]; then echo "The base has no manual_tests.py yet: not checked this time."; exit 0; fi

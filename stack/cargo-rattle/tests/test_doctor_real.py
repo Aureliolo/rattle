@@ -331,6 +331,7 @@ class TrialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = _fake_compiler(tmp, with_prove_kit=kit)
             with mock.patch.object(cargo_rattle, "_doctor_step", side_effect=step), \
+                 mock.patch.object(cargo_rattle, "_tables_in_memory", return_value=None), \
                  mock.patch.object(cargo_rattle, "IS_WINDOWS", windows):
                 return cargo_rattle._doctor_trial(compiler), steps
 

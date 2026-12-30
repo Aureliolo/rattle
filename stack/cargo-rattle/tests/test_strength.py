@@ -168,6 +168,39 @@ class Values(unittest.TestCase):
         with self.assertRaises(cargo_rattle._StNoValues):
             facts("x", "Result<Pair, u8>", ("Ok", self.types.values("Pair")[0]))
 
+    def test_nested_arrays_and_array_slices(self):
+        types = self.types
+        self.assertEqual(cargo_rattle._st_bracket("[[i32; 2]; 3]"), ("[i32; 2]", "3"))
+        self.assertEqual(cargo_rattle._st_bracket("[[i32; 2]]"), ("[i32; 2]", None))
+        self.assertIsNone(cargo_rattle._st_bracket("[u8][u8]"))
+        self.assertIsNone(cargo_rattle._st_bracket("[]"))
+
+        grid_vals = types.values("[[u8; 2]; 2]")
+        self.assertEqual(grid_vals[0], [[0, 0], [0, 0]])
+        self.assertEqual(types.code("[[u8; 2]; 2]", [[1, 2], [3, 4]]), "[[1u8, 2u8], [3u8, 4u8]]")
+        self.assertEqual(types.facts("g", "[[u8; 2]; 2]", [[1, 2], [3, 4]]),
+                         [("g", "((1 ∷ 2 ∷ []) ∷ (3 ∷ 4 ∷ []) ∷ [])")])
+        self.assertEqual(types.term("&[[i32; 2]; 1]", [[-1, 2]]),
+                         "(((pos 0 -ℤ pos 1) ∷ pos 2 ∷ []) ∷ [])")
+
+        slice_vals = types.values("&[[u8; 2]]")
+        self.assertIn([], slice_vals)
+        self.assertIn([[0, 0]], slice_vals)
+        self.assertEqual(types.code("&[[u8; 2]]", [[1, 2]]), "[[1u8, 2u8]]")
+        self.assertEqual(types.facts("s.now", "&[[u8; 2]]", [[1, 2]]),
+                         [("s.now", "((1 ∷ 2 ∷ []) ∷ [])")])
+
+        with self.assertRaises(cargo_rattle._StNoValues):
+            types.values("[[u8; 2]; 100]")
+        with self.assertRaises(cargo_rattle._StNoValues):
+            types.term("UnknownType", 0)
+        with self.assertRaises(cargo_rattle._StNoValues):
+            types.facts("x", "UnknownType", 0)
+        with self.assertRaises(cargo_rattle._StNoValues):
+            types.term("[(u8, [u16; 2]); 2]", [(0, [1, 2]), (3, [4, 5])])
+        with self.assertRaises(cargo_rattle._StNoValues):
+            types.code("UnknownType", 0)
+
     def test_a_clause_that_is_false_drops_a_candidate_and_an_unknown_one_does_not(self):
         f = read_one("pub fn f(a: u32) -> u32\n    requires { a < 3 }\n    ensures { specs.odd result } { a }", "f")
         self.assertTrue(cargo_rattle._st_hopeless(f, "requires", {"a": 5}))
@@ -192,6 +225,17 @@ class Helpers(unittest.TestCase):
         self.assertIn("f(a__2, v__2, s);", text)
         self.assertIn("prove! { strength_r1 ≡ strength_r2 };", text)
         self.assertNotIn("ensures { v.new ≡ a }", text)  # a helper gets nothing from the callee but by the call
+
+    def test_array_slice_helpers_emit_valid_types_and_assignments(self):
+        h = self.helpers("pub fn f(rows: &mut [[u8; 2]]) -> u8\n    ensures { result ≤ 255 } { 0 }")
+        caller = h.inputs("c0", ([[1, 2]],))
+        self.assertIn("let mut a0 = [[1u8, 2u8]];", caller)
+        self.assertNotIn("let mut a0: [[u8; 2]]", caller)
+        twin = h.twin("t0", ([[1, 2]],), (0, ([[3, 4]],)))
+        self.assertIn("rows[0] = [3u8, 4u8];", twin)
+        self.assertIn("requires { rows.old ≡ ((1 ∷ 2 ∷ []) ∷ []) }", twin)
+        apart = h.apart("a0", (0, ([[1, 2]],)), (0, ([[3, 4]],)))
+        self.assertIn("-> ([[u8; 2]; 1], [[u8; 2]; 1])", apart)
 
     def test_a_twin_has_the_contract_the_inputs_and_another_body(self):
         source = "pub fn f(a: u32) -> u32\n    requires { a < 3 }\n    ensures { a ≤ result } { a }"
@@ -823,6 +867,45 @@ pub fn padded() -> (u8, Zero)
             pair = {choice["witness"][side] for side in ("first", "second")}
             self.assertIn("result = Id::new(2)", pair)
             self.assertTrue(pair & {"result = Id::new(0)", "result = Id::new(1)"}, pair)
+
+    def test_nested_fixed_arrays_and_array_slices_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            (package / "src").mkdir()
+            shutil.copy(CASES / "Rattle.json", package)
+            shutil.copytree(CASES / "proofs", package / "proofs")
+            (package / "src" / "lib.rt").write_text('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn grid_lax(w: &[[i32; 2]; 2]) -> u32
+    ensures { result ≤ 1 }
+{
+    if w[0][0] >= 0 { 1 } else { 0 }
+}
+
+#[total]
+pub fn grid_fixed(w: &[[i32; 2]; 2]) -> u32
+    ensures { result ≡ 4 }
+{
+    let _ = w[0][0];
+    4
+}
+
+#[total]
+pub fn slice_of_arrays_lax(rows: &[[u8; 2]]) -> u8
+    ensures { result ≤ 255 }
+{
+    if rows.len() > 0 { rows[0][0] } else { 0 }
+}
+''', encoding="utf-8")
+            run = subprocess.run([sys.executable, str(TOOL), "strength", "--message-format", "json",
+                                  "--compiler", real_compiler()], cwd=package, capture_output=True, text=True,
+                                 encoding="utf-8", timeout=1800)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
+            self.assertEqual(found["grid_lax"]["verdict"], "loose", found["grid_lax"])
+            self.assertEqual(found["grid_fixed"]["verdict"], "fixed", found["grid_fixed"])
+            self.assertEqual(found["slice_of_arrays_lax"]["verdict"], "loose", found["slice_of_arrays_lax"])
 
 
 if __name__ == "__main__":
