@@ -2173,3 +2173,8 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/io.rt", "change": "edited", "why": "`std::io::read` states that it only reads from the descriptor that it is given, as `write` states for writes (#1077)"}
   - {"path": "rattle/tests/programs/allowing/variants.sh", "change": "edited", "why": "A `main` limited to reading standard input is refused if it reads from another descriptor (#1077)"}
   - {"path": "rattle/tests/programs/BUILD.bazel", "change": "edited", "why": "The variants of `allowing` also use `allowing/input` (#1077)"}
+  - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "In the Rust dialect, `format_args!` is written with constructors where it can be, so that a `let` keeps its temporaries"}
+  - {"path": "rattle/third_party/rust/compiler/syntax/expand/src/built_in/template.rt", "change": "edited", "why": "What a hole written with constructors needs: its wrapper type, and whether it has options"}
+  - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "Adds `ByDisplay`, and gives the other wrappers their bounds, so that `format_args!` can build them without a call"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say that the Rust dialect keeps the temporaries of `format_args!`"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say which temporaries of `format_args!` a `let` still drops early"}

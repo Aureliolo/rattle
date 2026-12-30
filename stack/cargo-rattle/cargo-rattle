@@ -16211,7 +16211,6 @@ def _st_term_name(name):
 
 
 _ST_MARK = re.compile(r"//\s*strength:\s*loose:\s*(.*)$")
-_ST_SLICE = re.compile(r"\[([^;]+)\]")
 _ST_UINTS = {"u8": 8, "u16": 16, "u32": 32, "u64": 64, "u128": 128, "usize": 64}
 _ST_SINTS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "i128": 128, "isize": 64}
 _ST_PORTION = 90  # helpers in one run when the compiler cut its list of errors, which it does at 100
@@ -16550,6 +16549,35 @@ def _st_type_args(kind):
     return [x for x in out if x]
 
 
+def _st_bracket(kind):
+    """If `kind` is `[T]` or `[T; N]`, return `(T, N or None)`; otherwise None."""
+    if not (kind.startswith("[") and kind.endswith("]")):
+        return None
+    inner = kind[1:-1]
+    depth, semi = 0, -1
+    for i, c in enumerate(inner):
+        depth += (c in "([<") - (c in ")]>")
+        if depth < 0:
+            return None
+        if c == ";" and depth == 0:
+            if semi != -1:
+                return None
+            semi = i
+    if depth != 0:
+        return None
+    if semi == -1:
+        elem = inner.strip()
+        return (elem, None) if elem else None
+    elem, size = inner[:semi].strip(), inner[semi + 1:].strip()
+    return (elem, size) if elem and re.fullmatch(r"\w+", size) else None
+
+
+def _st_slice_elem(kind):
+    """If `kind` is a slice `[T]` (not a fixed-size array `[T; N]`), return `T`; otherwise None."""
+    bracket = _st_bracket(kind)
+    return bracket[0] if bracket and bracket[1] is None else None
+
+
 class _StNoValues(Exception):
     pass
 
@@ -16765,13 +16793,16 @@ class _StTypes:
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
             return [("None",)] + [("Some", v) for v in self.values(option.group(1), depth + 1)[:5]]
-        array = re.match(r"^\[(.+);\s*(\w+)\]$", kind)
-        if array and self.length(array.group(2)) is not None:
-            each, n = self.values(array.group(1), depth + 1), self.length(array.group(2))
+        bracket = _st_bracket(kind)
+        if bracket and bracket[1] is not None:
+            n = self.length(bracket[1])
+            if n is None:
+                raise _StNoValues(kind)
+            each = self.values(bracket[0], depth + 1)
             return [[each[0]] * n, [each[1 % len(each)]] * n, [each[i % len(each)] for i in range(n)]]
-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+)\])$", kind)
-        if listed:
-            each = self.values(listed.group(1) or listed.group(2), depth + 1)
+        vec = re.match(r"^Vec\s*<(.+)>$", kind)
+        if vec or (bracket and bracket[1] is None):
+            each = self.values(vec.group(1).strip() if vec else bracket[0], depth + 1)
             a, b = each[0], each[1 % len(each)]
             out = [[], [a], [b], [a, b], [b, a]]
             if len(self.numbers) > 1:  # what a clause names, as a list
@@ -16863,17 +16894,17 @@ class _StTypes:
             return "%s::%s(%s)" % (value["made"], value["by"].name, ", ".join(
                 {"own": "", "ref": "&"}[how] + self.code(k, v)
                 for (_, k, how), v in zip(value["by"].params, value["args"])))
-        array = re.match(r"^\[(.+);\s*(\w+)\]$", kind)
-        if array:
-            return "[%s]" % ", ".join(self.code(array.group(1), v) for v in value)
-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+)\])$", kind)
-        if listed:
-            if listed.group(2):
-                return "[%s]" % ", ".join(self.code(listed.group(2), v) for v in value)
+        bracket = _st_bracket(kind)
+        if bracket:
+            return "[%s]" % ", ".join(self.code(bracket[0], v) for v in value)
+        vec = re.match(r"^Vec\s*<(.+)>$", kind)
+        if vec:
             if not value:
                 return "Vec::new()"
             return "{ let mut list = Vec::new(); %s list }" % " ".join(
-                "list.push(%s);" % self.code(listed.group(1), v) for v in value)
+                "list.push(%s);" % self.code(vec.group(1).strip(), v) for v in value)
+        if kind not in self.structs:
+            raise _StNoValues(kind)
         return "%s { %s }" % (kind, ", ".join("%s: %s" % (n, self.code(t, v))
                                              for (n, t), (_, v) in zip(self.structs[kind], value["fields"])))
 
@@ -16916,25 +16947,33 @@ class _StTypes:
         return out
 
     def term(self, kind, value):
+        kind = re.sub(r"^&\s*(?:'\w+\s+)?", "", kind)
         if isinstance(value, dict) and "made" in value:
             raise _StNoValues(kind)
+        if kind in _ST_UINTS:
+            return str(value)
+        if kind in _ST_SINTS:
+            return "pos %d" % value if value >= 0 else "(pos 0 -ℤ pos %d)" % -value
+        if kind == "bool":
+            return "true" if value else "false"
         if kind == "()":
             return "tt"
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return "None" if value == ("None",) else "(Some %s)" % self.term(option.group(1), value[1])
+            return "None" if value == ("None",) else "(Some %s)" % self.term(option.group(1).strip(), value[1])
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result:
+            args = _st_type_args(result.group(1))
+            if len(args) != 2:
+                raise _StNoValues(kind)
             tag, payload = value
-            inner = _st_type_args(result.group(1))[tag == "Err"]
+            inner = args[tag == "Err"]
             return f"({tag} ({self.term(inner, payload)}))"
-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+?)(?:;\s*\w+)?\])$", kind)
-        if listed:
-            each = listed.group(1) or listed.group(2)
+        bracket = _st_bracket(kind)
+        vec = re.match(r"^Vec\s*<(.+)>$", kind)
+        if vec or bracket:
+            each = vec.group(1).strip() if vec else bracket[0]
             return "(%s[])" % "".join("%s ∷ " % self.term(each, v) for v in value) if value else "[]"
-        facts = self.facts("x", kind, value)
-        if len(facts) == 1 and facts[0][0] == "x":
-            return facts[0][1]
         raise _StNoValues(kind)
 
 
@@ -17049,9 +17088,9 @@ class _StHelpers:
         body, args = [], []
         for n, ((p, kind, how), v) in enumerate(zip(self.f.params, values)):
             kind = self.concrete(kind)
-            slice_ = _ST_SLICE.fullmatch(kind)
+            slice_elem = _st_slice_elem(kind)
             body.append("let %sa%d%s = %s;" % ("mut " if how == "mut" else "", n,
-                                               "" if slice_ else ": " + kind, self.types.code(kind, v)))
+                                               "" if slice_elem is not None else ": " + kind, self.types.code(kind, v)))
             args.append({"own": "", "ref": "&", "mut": "&mut "}[how] + "a%d" % n)
         returns = self.concrete(self.f.returns) if self.returnable() else ""
         body.append("let r = %s;" % self.call(args))
@@ -17070,8 +17109,8 @@ class _StHelpers:
             if a == b:
                 continue
             # A slice's post-state is a list of the original length. Construct both arrays.
-            slice_ = _ST_SLICE.fullmatch(kind)
-            fields.append("[%s; %d]" % (slice_[1], len(a)) if slice_ else kind)
+            slice_elem = _st_slice_elem(kind)
+            fields.append("[%s; %d]" % (slice_elem, len(a)) if slice_elem is not None else kind)
             left.append(self.types.code(kind, a))
             right.append(self.types.code(kind, b))
 
@@ -17096,12 +17135,12 @@ class _StHelpers:
                       for term, said in self.types.facts(path, kind, v)]
             if how == "mut":
                 final = next(mutable)
-                slice_ = _ST_SLICE.fullmatch(kind)
-                if slice_:
+                slice_elem = _st_slice_elem(kind)
+                if slice_elem is not None:
                     # A slice can change its elements, not the storage it borrows.
                     for i, (old, new) in enumerate(zip(v, final, strict=True)):
                         if old != new:
-                            body.append("%s[%d] = %s;" % (p, i, self.types.code(slice_[1], new)))
+                            body.append("%s[%d] = %s;" % (p, i, self.types.code(slice_elem, new)))
                 else:
                     body.append("*%s = %s;" % (p, self.types.code(kind, final)))
         returns = self.concrete(self.f.returns)
@@ -17443,7 +17482,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
         domains = [types.values(k) for k in kinds]
         result_kind = helpers.concrete(f.returns)
-        mutable = [(i, _ST_SLICE.fullmatch(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
+        mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
         for g in counter:
             for term, value in _BB_PAIR.findall(" ".join(g["notes"])):
