@@ -123,6 +123,13 @@ CONTROLS = [
      'test_workflow_rules', 'test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request'),
     ('.github/workflows/contracts.yml', "      - name: Compare the contracts with the base\n        if: ${{ github.event_name == 'pull_request' }}\n", '      - name: Compare the contracts with the base\n',
      'test_workflow_rules', 'test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request'),
+    # --- check.py: the slowest steps start first
+    ("tools/check.py", "for step in sorted(quick, key=S.start_order)}", "for step in quick}",
+     "test_steps", "test_the_slowest_steps_start_first_and_the_report_keeps_the_order_of_the_list"),
+    (CI + "steps.py", 'SLOWEST = ("tests-cargo-rattle", ', 'SLOWEST = ("tests-cargo", ',
+     "test_steps", ("test_the_slowest_steps_start_first_and_the_report_keeps_the_order_of_the_list",
+                    "test_every_step_named_as_slowest_is_a_step_of_the_scripts")),
+
     # --- check.py: a failing step must not fill the summary past what GitHub takes
     ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
      "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),

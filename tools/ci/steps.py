@@ -261,5 +261,16 @@ def quick(step):
     return step.group in ("repo", "workflows", "scripts", "ci-controls")
 
 
+# The slowest steps that build nothing, slowest first (in CI on 30 Dec 2026: 330, 308, 259 and 135 s of the 1,275 s of the
+# group `scripts`). They start before the others: started where the list has them, on four processors the last of them ended
+# about two minutes after everything else.
+SLOWEST = ("tests-cargo-rattle", "tests-fuzz", "tests-ci", "tests-repo-scripts")
+
+
+def start_order(step):
+    """The key that sorts the steps into the order they start in; the rest keep the order of the list."""
+    return SLOWEST.index(step.id) if step.id in SLOWEST else len(SLOWEST)
+
+
 def env_for(step):
     return {**os.environ, **step.env}
