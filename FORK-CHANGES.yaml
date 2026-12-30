@@ -2178,3 +2178,14 @@ files:
   - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "Adds `ByDisplay`, and gives the other wrappers their bounds, so that `format_args!` can build them without a call"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say that the Rust dialect keeps the temporaries of `format_args!`"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say which temporaries of `format_args!` a `let` still drops early"}
+  - {"path": "rattle/library/core/src/third_party/unicode.rt", "change": "edited", "why": "`marks` is gone, since `escape_debug` no longer needs it"}
+  - {"path": "rattle/library/core/src/third_party/unicode/marks.rt", "change": "deleted", "why": "`escape_debug` no longer needs a list of the combining marks"}
+  - {"path": "rattle/library/core/src/third_party/unicode/properties.rt", "change": "edited", "why": "The data of Unicode 18.0.0, as in Rust 1.100"}
+  - {"path": "rattle/library/core/src/third_party/unicode/tables.rt", "change": "edited", "why": "The data of Unicode 18.0.0, as in Rust 1.100"}
+  - {"path": "rattle/library/third_party/bstr/core/src/str/encodings.rt", "change": "edited", "why": "`str::escape_debug` escapes each combining mark, as in Rust 1.100"}
+  - {"path": "rattle/library/third_party/rust/core/src/char.rt", "change": "edited", "why": "`UNICODE_VERSION` is 18.0.0"}
+  - {"path": "rattle/library/third_party/rust/core/src/char/escape.rt", "change": "edited", "why": "`str::escape_debug` escapes each combining mark, as in Rust 1.100"}
+  - {"path": "rattle/tests/library/text/escapes.stdout", "change": "edited", "why": "What rustc 1.100.1 prints"}
+  - {"path": "rattle/tests/library/text/unicode.stdout", "change": "edited", "why": "What rustc 1.100.1 prints"}
+  - {"path": "rattle/library/core/proofs/Values/Text/Char/Properties.antt", "change": "edited", "why": "How many blocks each level of the table has with Unicode 18"}
+  - {"path": "rattle/library/core/proofs/Values/Text/Escape.antt", "change": "edited", "why": "Without the proof about the list of marks, which is gone"}
