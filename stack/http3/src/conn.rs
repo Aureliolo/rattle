@@ -297,6 +297,10 @@ impl Crypto {
         if !hello.offers_tls13() {
             return Err(alert(AlertDescription::ProtocolVersion));
         }
+        // QUIC has no middlebox compatibility mode (RFC 9001 section 8.4).
+        if !hello.legacy_session_id.is_empty() {
+            return Err(error(ErrorCode::PROTOCOL_VIOLATION, 6));
+        }
         let raw = hello
             .extensions
             .and_then(|ext| ext.get(QUIC_TRANSPORT_PARAMETERS))

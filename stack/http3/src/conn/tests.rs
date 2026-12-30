@@ -308,3 +308,14 @@ fn a_tls_hello_offering_only_an_older_version_is_refused() {
     bytes[version + 6] = 3;
     closed(&mut connection(), 0, crypto(0, &bytes), ErrorCode::from_alert(70), 0);
 }
+
+#[test]
+fn a_hello_with_a_legacy_session_id_is_refused() {
+    let mut bytes = hello();
+    // Its length follows the 4-byte header, the version and 32 random bytes.
+    assert_eq!(bytes[38], 0);
+    bytes[38] = 1;
+    bytes.insert(39, 0);
+    bytes[3] += 1;
+    closed(&mut connection(), 0, crypto(0, &bytes), ErrorCode::PROTOCOL_VIOLATION, 6);
+}
