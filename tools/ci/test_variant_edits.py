@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+import contextlib
+import io
+import pathlib
+import shutil
+import tempfile
+import unittest
+
+import variant_edits
+
+MAIN = '''programs=${VARIANTS:-"quadratic library_callers"}
+source "$scripts/library_variants.sh"
+check_quadratic() {
+    :
+}
+'''
+LIBRARY = '''refuses() {
+    echo "$1 proves, and shouldn't"
+    return 1
+}
+check_library_callers() {
+    check_unchecked
+}
+check_unchecked() {
+    edit core/src/a.rt 'one' 'two'
+    refuses core a
+    false
+}
+check_moves() {
+    local source=core/src/a.rt
+    edit $source 'three
+four' 'five'
+    edit $source 'five' 'six'
+    refuses core b
+}
+'''
+NIGHTLY = '''        include:
+          - shard: 1
+            groups: "moves"
+'''
+
+
+@unittest.skipUnless(shutil.which("bash"), "bash is not installed")
+class VariantEdits(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        self.write(variant_edits.PROGRAMS + "/variants.sh", MAIN)
+        self.write(variant_edits.PROGRAMS + "/library_variants.sh", LIBRARY)
+        self.write(variant_edits.NIGHTLY, NIGHTLY)
+        self.write("rattle/library/core/src/a.rt", "one\nthree\nfour\n")
+
+    def write(self, path, text):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8", newline="\n")
+
+    def check(self):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            status = variant_edits.main(["--root", str(self.root)])
+        return status, said.getvalue()
+
+    def test_edits_that_find_their_text_pass(self):
+        status, said = self.check()
+        self.assertEqual(status, 0, said)
+        self.assertIn("0 without their text", said)
+        self.assertEqual((self.root / "rattle/library/core/src/a.rt").read_text(), "one\nthree\nfour\n")
+
+    def test_a_text_that_left_is_named(self):
+        self.write("rattle/library/core/src/a.rt", "one\nthree and four\n")
+        status, said = self.check()
+        self.assertEqual(status, 1, said)
+        self.assertIn("moves: core/src/a.rt does not have: three", said)
+
+    def test_a_link_written_as_a_file_is_followed(self):
+        self.write("rattle/third_party/a.rt", "one\nthree\nfour\n")
+        self.write("rattle/library/core/src/a.rt", "../../../third_party/a.rt")
+        status, said = self.check()
+        self.assertEqual(status, 0, said)
+
+    def test_a_file_that_left_is_named(self):
+        (self.root / "rattle/library/core/src/a.rt").unlink()
+        status, said = self.check()
+        self.assertEqual(status, 1, said)
+        self.assertIn("no file core/src/a.rt", said)
+
+    def test_a_script_that_edits_nothing_fails(self):
+        self.write(variant_edits.PROGRAMS + "/library_variants.sh", "check_moves() {\n    :\n}\n")
+        status, said = self.check()
+        self.assertEqual(status, 1, said)
+
+    def test_a_group_that_no_shard_runs_is_named(self):
+        self.write(variant_edits.NIGHTLY, '            groups: ""\n')
+        status, said = self.check()
+        self.assertEqual(status, 1, said)
+        self.assertIn("no shard runs the variant group moves", said)
+
+    def test_a_shard_that_names_no_group_of_the_night_is_named(self):
+        self.write(variant_edits.NIGHTLY, '            groups: "moves quadratic moves"\n')
+        status, said = self.check()
+        self.assertEqual(status, 1, said)
+        self.assertIn("quadratic is not a variant group that needs a shard", said)
+        self.assertIn("moves runs twice", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

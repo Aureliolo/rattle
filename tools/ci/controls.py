@@ -35,6 +35,11 @@ ORDER_BAD = "      - id: ask\n        env:\n          GH_TOKEN: ${{ github.token
 
 
 CONTROLS = [
+    # --- variant_edits.py: an edit without its text, and a variant group that no shard of the night runs, must be named
+    (CI + "variant_edits.py", "missing=$((missing + 1)); return 0; fi\n    mkdir", "return 0; fi\n    mkdir",
+     "test_variant_edits", "test_a_text_that_left_is_named"),
+    (CI + "variant_edits.py", "for name in want if name not in listed]", "for name in want if False]",
+     "test_variant_edits", "test_a_group_that_no_shard_runs_is_named"),
     (".github/workflows/cache.yml", '      - "antt/**"\n', "",
      "test_workflow_rules.TriggersOfMain", "test_the_cache_is_built_when_antt_changes_and_once_a_day"),
     (".github/workflows/cache.yml", "          workspaces: antt\n          shared-key: antt-check\n",
