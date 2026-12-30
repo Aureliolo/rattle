@@ -832,7 +832,7 @@ files:
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call of a variadic import calls its own import (#879)"}
   - {"path": "rattle/compiler/elaborate/src/emit.rt", "change": "edited", "why": "Give a call its result type (#879)"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
-  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879). State when derived Option equality terminates (#452)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/foreign.rt", "change": "edited", "why": "No verdict covers a variadic import (#879)"}
   - {"path": "rattle/compiler/proving/statements/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name (#879)"}
@@ -2212,3 +2212,5 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it"}
+  - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Describe equality of two Some payloads for derived Option equality (#452)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Require termination only for the two payloads compared by derived Option equality (#452)"}
