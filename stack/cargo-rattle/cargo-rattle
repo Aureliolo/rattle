@@ -5243,6 +5243,7 @@ def _test_crate(project, name, file):
             deps += [d for d in crate.deps if d not in deps and (
                 d not in project.crates or project.crates[d].kind == "lib")]
     project.crates[crate_name] = Crate(crate_name, package.folder, file, "lib", deps, package, {})
+    project.crates[crate_name].is_test_file = True
     return project.crates[crate_name]
 
 
@@ -8252,6 +8253,7 @@ def cargo_dependency_names(folder):
 
 
 _NOT_IN_SCOPE = re.compile(r"nothing named `([A-Za-z_][A-Za-z0-9_]*)` is in scope")
+_NOT_IN_SCOPE_AT = re.compile(_NOT_IN_SCOPE.pattern + r"\n *--> .*\n *\|\n *\d+ \| (.*)")  # and the line of source below it
 
 
 def cargo_dependency_help(folder, text):
@@ -8268,6 +8270,34 @@ def cargo_dependency_help(folder, text):
             "maraca` (an index that others run; `cargo-rattle search NAME` says more), copy the source that you "
             "need into this package, or add a package from a folder with `cargo rattle add --path DIR`"
             % (", ".join("`%s`" % n for n in listed), "is listed" if len(listed) == 1 else "are listed"))
+
+
+def _is_named_as_crate(name, line):
+    """Whether this line of source has NAME where a crate can be: first in a path or in a `use`. A variable, a function
+    or a type that isn't in scope can have the name of a crate (`heap`, `access`), and `deps` don't mend that."""
+    first = r"(?<![\w:])%s\b" % re.escape(name)
+    return re.search(r"%s\s*::|\b(?:use|extern\s+crate)\b[^;]*%s" % (first, first), line) is not None
+
+
+def unlisted_crate_help(job, crate, text):
+    """One `help:` line when a build says that a name is not in scope and that name is a library that CRATE could
+    use: `add` puts a package into `packages`, and a crate sees another only if its own `deps` list it."""
+    found = []
+    for name in sorted({m.group(1) for m in _NOT_IN_SCOPE_AT.finditer(text) if _is_named_as_crate(*m.groups())}):
+        other = job.project.crates.get(name)
+        if name in crate.deps:
+            continue
+        if other is None and name in job.compiler.libraries() or other is not None and other.kind == "lib" \
+                and crate.name not in crate_order(job.project, [name]):  # a crate below it can't list it
+            found.append(name)
+    if not found:
+        return None
+    # A file of tests/ is in no manifest: it sees what the crates of the package list.
+    who, whose = ("your package", "the `deps` of its crate") if crate.is_test_file else (
+        "`%s`" % (crate.program_of or crate.name), "its `deps`")
+    return ("help: %s %s that %s does not list: add %s to %s in %s"
+            % (", ".join("`%s`" % n for n in found), "is a crate" if len(found) == 1 else "are crates",
+               who, ", ".join('"%s"' % n for n in found), whose, job.path(crate.package.folder / MANIFEST)))
 
 
 def exit_hint(code):
@@ -8650,6 +8680,7 @@ class Crate:
         self.name, self.folder, self.root, self.kind = name, folder, root, kind
         self.deps, self.package = deps, package
         self.settings = settings or {}  # the other keys of its entry; `build` ignores them, `prove` does not
+        self.is_test_file = False  # a file of tests/, which no manifest names
         self.program_of = None  # the library that shares this program's folder (a package with src/lib and src/main)
 
 
@@ -10034,7 +10065,7 @@ class Build:
         if IS_WINDOWS and " isn't UTF-8" in said:  # the compiler names the file; this is how it got so
             print("help: the `>` of Windows PowerShell 5.1 writes UTF-16: save that file as UTF-8",
                   file=sys.stderr)
-        line = cargo_dependency_help(self.project.folder, said)
+        line = unlisted_crate_help(self, crate, said) or cargo_dependency_help(self.project.folder, said)
         if line:
             print(line, file=sys.stderr)
 
@@ -13374,7 +13405,7 @@ class Prove:
                 raise Refused("the %s crashed (%s): that is a fault of the compiler, or it ran out of stack "
                               "or memory, and it is no refusal of your code. Report it with the crate that "
                               "does it" % (what, exit_text(status)), _EXIT_CRASHED)
-            self.hint(text)
+            self.hint(text, argv)
             if not self.older_compiler:
                 self.unfold_suggestions(argv, cwd, what, text)
             self.step_failed = True
@@ -13446,12 +13477,16 @@ class Prove:
         goal = dict(goal, status="refused", message=goal["text"])
         return self.broken.of(self.current_crate, function, {"line": fn_line, "column": fn_column}, goal, file, line)
 
-    def hint(self, text):
+    def hint(self, text, argv):
         """One line for each of two errors that every first proof meets, and that a package from an older
         `new` still has: no default tactic, and a function that prints. Only for people: not in JSON."""
         if self.json is not None:
             return
         joined = "\n".join(text)
+        crate = self.project.crates.get(argv[argv.index("--crate-name") + 1]) if "--crate-name" in argv else None
+        unlisted = crate and unlisted_crate_help(self, crate, joined)
+        if unlisted:
+            print(unlisted, file=sys.stderr)
         unknown = _UNKNOWN_OPTION.search(joined)
         if unknown:
             self.older_compiler = unknown.group(1)
