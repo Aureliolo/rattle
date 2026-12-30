@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 356
+  row_count: 357
   rattle_state_counts:
-    "Yes": 266
+    "Yes": 267
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -2765,6 +2765,16 @@ rows:
     evidence: [stack/regex]
     test_file: stack/regex/src/tests.rs
     test_name: random_patterns_find_what_trying_every_way_finds
+    achieved_at: 2027-01-02
+  - id: lib-big-numbers
+    area: library
+    feature: "Whole numbers of any length and exact decimals"
+    rust: "num-bigint and rust_decimal crates"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/number]
+    test_file: stack/number/src/tests.rs
+    test_name: integer_arithmetic_has_known_large_answers
     achieved_at: 2027-01-02
   - id: tool-stack-depth
     area: tooling

@@ -34,6 +34,8 @@ Each of these crates is adapted from the folder of the same name in Open Rattle
 (https://github.com/openrattleorg/rattle), under the Apache License 2.0:
 - stack/regex: written by Farouk Umar, adapted at commits
   fabb89208ff19dec5e8bb993af3ed82c95ebdc26 to 38d889515fb67c4a08d5fcbc237f847de6261f88.
+- stack/number: written by Fabian, adapted at commit
+  9f111c305b53853dff93815920ae8831d73b9038.
 
 Verus standard library specifications
 rattle/benchmarks/verus-contracts/tables/ and rattle/benchmarks/verus-contracts/trials/

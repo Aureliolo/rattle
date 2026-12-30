@@ -85,6 +85,7 @@ stack_crates:
   - monitoring
   - no-panic
   - notes
+  - number
   - object-store
   - postgres
   - redis

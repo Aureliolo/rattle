@@ -10913,6 +10913,16 @@ CONTROLS = [
      "if !self.known.insert(name.clone()) {",
      "if !self.known.insert(name.clone()) && false {",
      "refusals_say_where_and_why"),
+    ("number", "number/src/integer.rs",
+     "digits[i + other.digits.len()] = carry as u8;", "digits[i + other.digits.len()] = 0;",
+     ("integer_arithmetic_has_known_large_answers", "integer_long_division_returns_quotient_and_signed_remainder",
+      "integer_operations_agree_with_machine_arithmetic", "decimal_arithmetic_keeps_exact_money_values")),
+    ("number", "number/src/integer.rs",
+     "Self::from_digits(self.negative, remainder),", "Self::from_digits(divisor.negative, remainder),",
+     ("integer_long_division_returns_quotient_and_signed_remainder", "integer_operations_agree_with_machine_arithmetic")),
+    ("number", "number/src/decimal.rs",
+     "quotient.is_odd()),", "!quotient.is_odd()),",
+     ("decimal_rounding_distinguishes_ties_and_signs", "decimal_division_uses_the_full_remainder_and_requested_scale")),
 ]
 
 
