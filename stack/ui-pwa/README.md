@@ -1,6 +1,6 @@
 # ui-pwa
 
-Makes a site an installable app that keeps working offline: a web app manifest and a service worker written from the list of the site's files, and `pwa.js`, which registers the worker and offers each new version. Tracking: [#38](https://github.com/rattle-foundation/rattle/issues/38).
+Makes a site an installable app that keeps working offline: a web app manifest and a service worker written from the list of the site's files, and `pwa.js`, which registers the worker and offers each new version. Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 Set `STACK_OUT` first. Without it, `test.sh` builds into a new temporary folder, and `$STACK_OUT/ui_pwa` is not found.
 

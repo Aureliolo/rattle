@@ -1,6 +1,6 @@
 # ui-state
 
-Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [RFC 0058](../../rfcs/0058-front-end.md), tracked in [#38](https://github.com/rattle-foundation/rattle/issues/38). It builds on [`ui`](../ui/README.md).
+Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [RFC 0058](../../rfcs/0058-front-end.md), tracked in [#35](https://github.com/rattle-foundation/rattle/issues/35). It builds on [`ui`](../ui/README.md).
 
 | File | Owns |
 |---|---|
