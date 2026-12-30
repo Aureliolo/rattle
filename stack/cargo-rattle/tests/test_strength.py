@@ -149,6 +149,12 @@ class Values(unittest.TestCase):
 const MOST: usize = 0x1_0;
 const NAME: &str = "7";
 const TWICE: u8 = 2 * 73;
+const MASK: u8 = 0x_f_;
+// const LIMIT: u8 = 17;
+/* const LIMIT: u8 = 29; */
+const EXAMPLE: &str = r#"const LIMIT: u8 = 37;"#;
+mod nested { pub const SIZE: usize = super::MOST; }
+// const SIZE: usize = super::LIMIT;
 pub fn f(x: u32) -> u8
     requires { x ≢ 1_000 }
     requires { x < 0x1_00 }
@@ -157,11 +163,17 @@ pub fn f(x: u32) -> u8
 { 1 }
 """
         [f], _ = cargo_rattle._st_functions(source, Path("lib.rt"))
-        constants = cargo_rattle._st_constants(source)
-        self.assertEqual(constants, {"LIMIT": 73, "MOST": 16})
+        constants, aliases = {}, {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), constants, aliases)
+        self.assertEqual(constants, {"LIMIT": 73, "MOST": 16, "MASK": 15})
+        self.assertEqual(aliases, {"SIZE": "MOST"})
         types = cargo_rattle._StTypes({}, [], constants).for_function(f)
         self.assertEqual(types.numbers, [1000, 256, 73, 1])
         self.assertIn((73,), types.product([types.values("u32")], most=60))
+
+    def test_the_numbers_come_before_their_neighbours(self):
+        types = cargo_rattle._StTypes({}, [10, 20, 30, 40, 50, 60])
+        self.assertEqual(types.values("u8"), [0, 1, 2, 10, 20, 30, 40, 50, 60, 9])
 
     def test_bounded_search_matches_the_ranked_product(self):
         for lengths in ((), (2, 0), (1,), (2, 1, 4, 3, 1), (3, 2, 3, 3, 3), (7, 1, 2)):

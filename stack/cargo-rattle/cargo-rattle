@@ -16718,17 +16718,26 @@ def _st_constructors(functions):
 _ST_MOST_FIELDS = 32  # of a struct that `strength` makes values of
 
 
-_ST_NUMBER = r"0x[\da-fA-F_]{0,40}[\da-fA-F]|\d[\d_]{0,50}"
+_ST_NUMBER = r"0x_{0,40}[\da-fA-F][\da-fA-F_]{0,40}|\d[\d_]{0,50}"
+_ST_CONST = re.compile(r"const\s+(\w+)\s*:\s*[iu]\w+\s*=\s*(%s)\s*;" % _ST_NUMBER)
+_ST_ALIAS = re.compile(r"const\s+(\w+)\s*:\s*usize\s*=\s*(?:\w+::)+(\w+)\s*;")
 
 
 def _st_number(text):
     return int(text.replace("_", ""), 16 if text.startswith("0x") else 10)
 
 
-def _st_constants(text):
-    """The constants of a source file that are written as a plain number, and their values."""
-    found = re.findall(r"\bconst\s+(\w+)\s*:\s*[iu]\w+\s*=\s*(%s)\s*;" % _ST_NUMBER, text)
-    return {name: _st_number(number) for name, number in found}
+def _st_constants(text, items, consts, aliases):
+    """`consts` gets {name: value} of the constants that are written as a plain number, and `aliases` {name: the other
+    one's name} of those that name another. ITEMS are the file's, so a comment or a string has none."""
+    for it in items:
+        if it.group("{"):
+            _st_constants(text, it.items, consts, aliases)
+        elif it.is_("const"):
+            if number := _ST_CONST.match(text, it.start):
+                consts[number[1]] = _st_number(number[2])
+            elif alias := _ST_ALIAS.match(text, it.start):
+                aliases[alias[1]] = alias[2]
 
 
 def _st_numbers(f, consts):
@@ -17818,12 +17827,12 @@ def _st_run(args, work):
                 continue
             text = path.read_text(encoding="utf-8")
             job.pristine[name, path] = text
-            consts.update(_st_constants(text))
-            aliases.update(re.findall(r"\bconst\s+(\w+)\s*:\s*usize\s*=\s*(?:\w+::)+(\w+)\s*;", text))
-            consts.update((c, consts[other]) for c, other in aliases.items() if other in consts)
             try:
-                _st_enums(text, found=own)
-                _st_definitions(text, defs=defs, models=models)
+                items = _st_read(text)
+                _st_constants(text, items, consts, aliases)
+                consts.update((c, consts[other]) for c, other in aliases.items() if other in consts)
+                _st_enums(text, items, found=own)
+                _st_definitions(text, items, defs=defs, models=models)
             except _StUnreadable as why:
                 die("%s: %s" % (path.relative_to(crate.folder), why))
             if name not in wanted:
@@ -17834,8 +17843,8 @@ def _st_run(args, work):
                     parts = []
                 elif parts[-1] == "mod":
                     parts = parts[:-1]
-                more, skipped = _st_functions(text, path, prefix="".join(p + "-" for p in parts))
-                _st_structs(text, found=structs, closed=closed)
+                more, skipped = _st_functions(text, path, items, prefix="".join(p + "-" for p in parts))
+                _st_structs(text, items, found=structs, closed=closed)
             except _StUnreadable as why:
                 die("%s: %s" % (path.relative_to(crate.folder), why))
             passed_over += skipped
