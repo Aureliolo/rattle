@@ -30,6 +30,19 @@ from Rattle.poly_roots.crate.given use
     bigint-impl-Nat-shr_bits-given,
     bigint-impl-Nat-shl_bits-given,
     bigint-impl-Nat-gcd-given,
+    poly-impl-Poly-trim-given,
+    poly-impl-Poly-monic-given,
+    poly-impl-Poly-mul-given,
+    poly-impl-Poly-pow_u64-given,
+    poly-impl-Poly-deriv-given,
+    poly-impl-Poly-div_rem-given,
+    poly-impl-Poly-gcd-given,
+    poly-impl-Poly-squarefree_factors-given,
+    poly-impl-Poly-strict_bound_check-given,
+    poly-impl-Poly-root_bound-given,
+    poly-impl-Poly-eval_at-given,
+    poly-impl-Poly-shift_coeffs-given,
+    poly-interval_horner-given,
     json-all_digits_slice-given,
     json-skip_ws_offset-given,
     json-bytes_eq_slice-given,
@@ -44,6 +57,9 @@ from Rattle.poly_roots.crate.given use
     solver-verify_root_contours_and_factors-given,
     solver-verify_factors_header_distinct-given
 from Rattle.poly_roots.specs use count_up, count_down, all_one
+from Rattle.alloc.specs.Vec use All
+from std.Logic use ◌↔◌
+from Rattle.poly_roots.specs.Arith use Gauss, box_contains, cauchy_l1_strict, gauss_add, gauss_div, gauss_mul, gauss_pow, gauss_sub, gauss_zero, list_drop, list_map, mk_gauss, poly_canonical, poly_deriv, poly_eval, poly_l1_sum_prefix, poly_prefix_eval, poly_scale_div, q_nat, q_pow
 from Rattle.poly_roots.specs.Arith use nat_val, nat_dvd, q_eqb, q_one, q_zero, rat_val_raw
 from Rattle.poly_roots.specs.Json use spec_all_digits, spec_ws_prefix_len, spec_bytes_eq
 from Rattle.poly_roots.specs.Solver use spec_mem_u64, spec_counts_match, spec_grid_step_q, spec_rect_disjoint_q, spec_root_box_valid_q
@@ -590,4 +606,172 @@ solver-verify_factors_header_distinct = record {
               | some fb ↦ ¬ (fa.multiplicity ≡ fb.multiplicity)
             ]
         ]);
+}
+
+-- =========================================================================
+-- Polynomial & Interval Loop Invariants (`src/poly.rt`)
+-- =========================================================================
+
+abbrev pub poly-impl-Poly-trim {𝓁} : poly-impl-Poly-trim-given {𝓁, _}
+poly-impl-Poly-trim = record {
+  loop-n = λ now.
+    (length now.coeffs ≤ length now.args.coeffs)
+    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.coeffs) z ≡ poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.args.coeffs) z)
+    × (poly_canonical (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.args.coeffs) → now.coeffs ≡ now.args.coeffs);
+}
+
+abbrev pub poly-impl-Poly-monic {𝓁} : poly-impl-Poly-monic-given {𝓁, _}
+poly-impl-Poly-monic = record {
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × (length now.out ≡ now.i)
+    × ((k : ℕ) → k < now.i →
+        get_or (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.out) k gauss_zero
+          ≡ gauss_div (get_or (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs) k gauss_zero) (mk_gauss (rat_val_raw now.lead.re.n.neg now.lead.re.n.mag.v now.lead.re.d.v) (rat_val_raw now.lead.im.n.neg now.lead.im.n.mag.v now.lead.im.d.v)));
+}
+
+abbrev pub poly-impl-Poly-mul {𝓁} : poly-impl-Poly-mul-given {𝓁, _}
+poly-impl-Poly-mul = record {
+  loop-k = λ now.
+    (now.k ≤ now.out_len)
+    × (length now.out ≡ now.k)
+    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.out) z ≡ gauss_zero);
+  loop-i = λ now.
+    (now.i ≤ now.na)
+    × (length now.out ≡ now.na + now.nb - 1)
+    × ((z : Gauss) →
+        poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.out) z
+          ≡ gauss_mul (poly_prefix_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs) now.i z)
+                      (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.b.now.coeffs) z));
+  loop-j = λ now.
+    (now.j ≤ now.nb)
+    × (length now.out ≡ now.na + now.nb - 1)
+    × ((z : Gauss) →
+        poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.out) z
+          ≡ gauss_add
+              (gauss_mul (poly_prefix_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs) now.i z)
+                         (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.b.now.coeffs) z))
+              (gauss_mul (gauss_mul (mk_gauss (rat_val_raw now.ci.re.n.neg now.ci.re.n.mag.v now.ci.re.d.v) (rat_val_raw now.ci.im.n.neg now.ci.im.n.mag.v now.ci.im.d.v)) (gauss_pow z now.i))
+                         (poly_prefix_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.b.now.coeffs) now.j z)));
+}
+
+abbrev pub poly-impl-Poly-pow_u64 {𝓁} : poly-impl-Poly-pow_u64-given {𝓁, _}
+poly-impl-Poly-pow_u64 = record {
+  loop-exp = λ now.
+    poly_canonical (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.res.coeffs)
+    × ((z : Gauss) →
+        gauss_mul (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.res.coeffs) z)
+                  (gauss_pow (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.base.coeffs) z) now.exp)
+        ≡ gauss_pow (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs) z) now.args.exp);
+}
+
+abbrev pub poly-impl-Poly-deriv {𝓁} : poly-impl-Poly-deriv-given {𝓁, _}
+poly-impl-Poly-deriv = record {
+  loop-i = λ now.
+    (1 ≤ now.i)
+    × (now.i ≤ now.n)
+    × (length now.out ≡ now.i - 1)
+    × ((k : ℕ) → k < now.i - 1 →
+        get_or (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.out) k gauss_zero
+          ≡ get_or (poly_deriv (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs)) k gauss_zero);
+}
+
+abbrev pub poly-impl-Poly-div_rem {𝓁} : poly-impl-Poly-div_rem-given {𝓁, _}
+poly-impl-Poly-div_rem = record {
+  loop-k = λ now.
+    (now.k ≤ now.q_len)
+    × (length now.q ≡ now.k)
+    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.q) z ≡ gauss_zero);
+  loop-x = λ now.
+    poly_canonical (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.x.coeffs)
+    × (length now.x.coeffs < length now.q + now.nb)
+    × ((z : Gauss) →
+        gauss_add (gauss_mul (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.q) z) (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.b.now.coeffs) z))
+                  (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.x.coeffs) z)
+        ≡ poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs) z);
+  loop-i = λ now.
+    (now.i ≤ now.nb)
+    × (length now.x.coeffs ≡ length now.x-initial.coeffs)
+    × ((z : Gauss) →
+        poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.x.coeffs) z
+          ≡ gauss_sub (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.x-initial.coeffs) z)
+                      (gauss_mul (gauss_mul (mk_gauss (rat_val_raw now.t.re.n.neg now.t.re.n.mag.v now.t.re.d.v) (rat_val_raw now.t.im.n.neg now.t.im.n.mag.v now.t.im.d.v)) (gauss_pow z now.shift))
+                                 (poly_prefix_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.b.now.coeffs) now.i z)));
+}
+
+abbrev pub poly-impl-Poly-gcd {𝓁} : poly-impl-Poly-gcd-given {𝓁, _}
+poly-impl-Poly-gcd = record {
+  loop-b = λ now.
+    (z : Gauss) →
+      ((poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.args.a.coeffs) z ≡ gauss_zero)
+       × (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.args.b.coeffs) z ≡ gauss_zero))
+      ↔ ((poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.a.coeffs) z ≡ gauss_zero)
+         × (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.b.coeffs) z ≡ gauss_zero));
+}
+
+abbrev pub poly-impl-Poly-squarefree_factors {𝓁} : poly-impl-Poly-squarefree_factors-given {𝓁, _}
+poly-impl-Poly-squarefree_factors = record {
+  loop-w = λ now.
+    (1 ≤ now.i)
+    × All now.factors (λ fm.
+        poly_canonical (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fm.0.coeffs)
+        × (1 < length fm.0.coeffs)
+        × (1 ≤ fm.1));
+}
+
+abbrev pub poly-impl-Poly-strict_bound_check {𝓁} : poly-impl-Poly-strict_bound_check-given {𝓁, _}
+poly-impl-Poly-strict_bound_check = record {
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × ((rat_val_raw now.b_pow.n.neg now.b_pow.n.mag.v now.b_pow.d.v) ≡ q_pow (q_nat (nat_val now.args.b_nat.now.v)) now.i)
+    × ((rat_val_raw now.acc.n.neg now.acc.n.mag.v now.acc.d.v) ≡ poly_l1_sum_prefix (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.p.coeffs) (q_nat (nat_val now.args.b_nat.now.v)) now.i);
+}
+
+abbrev pub poly-impl-Poly-root_bound {𝓁} : poly-impl-Poly-root_bound-given {𝓁, _}
+poly-impl-Poly-root_bound = record {
+  loop-p = λ now. now.lo < now.hi;
+  loop-hi = λ now.
+    (now.lo < now.hi)
+    × cauchy_l1_strict
+        (poly_scale_div (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs)
+          (get_or (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs) (length now.self.now.coeffs - 1) gauss_zero))
+        (q_nat (2 ^ now.hi));
+}
+
+abbrev pub poly-impl-Poly-eval_at {𝓁} : poly-impl-Poly-eval_at-given {𝓁, _}
+poly-impl-Poly-eval_at = record {
+  loop-i = λ now.
+    (now.i ≤ length now.self.now.coeffs)
+    × ((mk_gauss (rat_val_raw now.v.re.n.neg now.v.re.n.mag.v now.v.re.d.v) (rat_val_raw now.v.im.n.neg now.v.im.n.mag.v now.v.im.d.v)) ≡ poly_eval (list_drop now.i (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs)) (mk_gauss (rat_val_raw now.z.now.re.n.neg now.z.now.re.n.mag.v now.z.now.re.d.v) (rat_val_raw now.z.now.im.n.neg now.z.now.im.n.mag.v now.z.now.im.d.v)));
+}
+
+abbrev pub poly-impl-Poly-shift_coeffs {𝓁} : poly-impl-Poly-shift_coeffs-given {𝓁, _}
+poly-impl-Poly-shift_coeffs = record {
+  loop-idx = λ now.
+    (now.idx + length now.co ≡ length now.self.now.coeffs)
+    × ((u : Gauss) →
+        poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.co) u
+          ≡ poly_eval (list_drop now.idx (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.self.now.coeffs)) (gauss_add (mk_gauss (rat_val_raw now.center.now.re.n.neg now.center.now.re.n.mag.v now.center.now.re.d.v) (rat_val_raw now.center.now.im.n.neg now.center.now.im.n.mag.v now.center.now.im.d.v)) u));
+  loop-k = λ now.
+    (now.k ≤ now.new_len)
+    × (length now.next_co ≡ now.k)
+    × ((u : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.next_co) u ≡ gauss_zero);
+  loop-i = λ now.
+    (now.i ≤ length now.co)
+    × (length now.next_co ≡ length now.co + 1)
+    × ((u : Gauss) →
+        poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.next_co) u
+          ≡ gauss_mul (gauss_add (mk_gauss (rat_val_raw now.center.now.re.n.neg now.center.now.re.n.mag.v now.center.now.re.d.v) (rat_val_raw now.center.now.im.n.neg now.center.now.im.n.mag.v now.center.now.im.d.v)) u) (poly_prefix_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.co) now.i u));
+}
+
+abbrev pub poly-interval_horner {𝓁} : poly-interval_horner-given {𝓁, _}
+poly-interval_horner = record {
+  loop-i = λ now.
+    (now.i ≤ length now.args.coeffs.now)
+    × ((z : Gauss) →
+        box_contains (rat_val_raw now.args.zr.now.lo.n.neg now.args.zr.now.lo.n.mag.v now.args.zr.now.lo.d.v) (rat_val_raw now.args.zr.now.hi.n.neg now.args.zr.now.hi.n.mag.v now.args.zr.now.hi.d.v)
+                     (rat_val_raw now.args.zi.now.lo.n.neg now.args.zi.now.lo.n.mag.v now.args.zi.now.lo.d.v) (rat_val_raw now.args.zi.now.hi.n.neg now.args.zi.now.hi.n.mag.v now.args.zi.now.hi.d.v) z
+        → box_contains (rat_val_raw now.vr.lo.n.neg now.vr.lo.n.mag.v now.vr.lo.d.v) (rat_val_raw now.vr.hi.n.neg now.vr.hi.n.mag.v now.vr.hi.d.v)
+                       (rat_val_raw now.vi.lo.n.neg now.vi.lo.n.mag.v now.vi.lo.d.v) (rat_val_raw now.vi.hi.n.neg now.vi.hi.n.mag.v now.vi.hi.d.v)
+                       (poly_eval (list_drop now.i (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.args.coeffs.now)) z));
 }

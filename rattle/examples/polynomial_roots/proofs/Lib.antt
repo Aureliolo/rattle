@@ -7,6 +7,8 @@ pub mod NatOps
 pub mod NatBits
 pub mod RatArith
 pub mod IntRatGauss
+pub mod PolyArith
+pub mod PolyProofs
 
 from Prim.Native.Nat use suc
 
@@ -25,6 +27,7 @@ pub from Rattle.poly_roots.crate.proofs.NatCore use *
 pub from Rattle.poly_roots.crate.proofs.NatOps use *
 pub from Rattle.poly_roots.crate.proofs.NatBits use *
 pub from Rattle.poly_roots.crate.proofs.IntRatGauss use *
+pub from Rattle.poly_roots.crate.proofs.PolyProofs use *
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound
 from native.List use get_elem?, elements, lengths
 from std.List use append-nil, append_assoc

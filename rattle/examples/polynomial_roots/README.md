@@ -7,11 +7,14 @@ rationals Q(i), with no dependencies outside `std`.
 ## What is proved and what rests on tests
 
 Plainly: the 41 public kernels (`proved_core.rt`, `json.rt`, `solver.rt`,
-`main.rt`), the arbitrary-precision arithmetic in `bigint.rt`, and the
-structural/disjointness/grid contracts on `verify` and `isolate` are proved by
-`cargo-rattle prove` to compute what their contracts say; polynomial algebra,
-interval enclosures, and overall root-isolation correctness rest on tests
-(`cargo-rattle test`, `self-test`, and `platform_smoke.py`).
+`main.rt`), the arbitrary-precision arithmetic in `bigint.rt`, the polynomial
+algebra, Cauchy root bound, interval arithmetic, and shifted Taylor-Horner
+enclosures in `poly.rt`, and the structural/disjointness/grid contracts on
+`verify` and `isolate` are proved by `cargo-rattle prove` to compute what their
+contracts say; end-to-end root-isolation completeness, winding-to-root
+correspondence in `verify`, and search termination rest on tests
+(`cargo-rattle test`, `self-test`, and `platform_smoke.py`) alongside the
+standalone mathematical bridge theorems in `proofs/`.
 
 `cargo-rattle prove` checks the entire program on `x86_64-linux` for memory
 safety, overflow freedom, slice bounds, and every `requires`/`ensures` contract
@@ -28,8 +31,9 @@ zero `--unproved` functions).
   never calls `isolate`, `contour`, or `squarefree_factors`, so it checks a
   certificate from its polynomial and contour partitions without re-running the
   search. However, `verify` and `isolate` share `src/bigint.rt`, `src/poly.rt`,
-  and `src/proved_core.rt`; a fault in an unproved shared helper in `src/poly.rt`
-  would affect both.
+  and `src/proved_core.rt`; while all three now carry machine-checked
+  functional contracts, any shared fault outside those contracts (or in the
+  trusted compiler/checker base) would still affect both.
 - **Strict JSON input**: the JSON reader in `src/json.rt` implements RFC 8259
   `\uXXXX` and UTF-16 surrogate-pair decoding, rejects leading-zero JSON numbers
   (such as `007`, `01`, `-01`, `01.5`), rejects duplicate object keys at all
@@ -57,10 +61,13 @@ zero `--unproved` functions).
   arbitrary-precision `Nat`, `Int`, `Rat`, `Gaussian`, and `exact_det_sign`
   over Q(i) with exact functional contracts and canonical/positive-denominator
   invariants.
-- `src/poly.rt`: univariate polynomials, Euclidean GCD, Yun/Musser square-free
-  decomposition, arbitrary-precision Cauchy L1 power-of-two root bound, exact
-  complex interval Horner and shifted Taylor-Horner enclosures, and segment ray
-  codes.
+- `src/poly.rt`, `proofs/{PolyArith,PolyProofs}.antt`: univariate polynomials
+  (`Poly`: `trim`, `monic`, `mul`, `pow_u64`, `deriv`, `div_rem`, `div_exact`,
+  `gcd`, `squarefree_factors`, `strict_bound_check`, arbitrary-precision
+  exponential/binary-search `root_bound`, `eval_at`, `shift_coeffs`), ordered
+  rational intervals (`Interval`), zero-exclusion (`ComplexBox`), complex
+  `interval_horner`, shifted Taylor-Horner `enclosure`, and `segment_ray_code`,
+  all with machine-checked functional contracts.
 - `src/solver.rt`, `src/main.rt`, `specs/Solver.antt`, `proofs/{Solver,Invariants,ArithBridge}.antt`:
   adaptive contour subdivision isolator, certificate verifier, 12 additional
   `#[total] pub fn` proved solver/verifier/CLI kernels, ghost-bounded `Budget`

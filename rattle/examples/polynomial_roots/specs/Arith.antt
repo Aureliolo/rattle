@@ -268,3 +268,36 @@ abbrev pub seg_box_contains : Gauss → Gauss → Gauss → Type 0
 seg_box_contains a b z =
     interval_contains (Q.min a.re b.re) (Q.max a.re b.re) z.re
     × interval_contains (Q.min a.im b.im) (Q.max a.im b.im) z.im
+
+-- =========================================================================
+-- 7. Pure List & Polynomial Helpers for `src/poly.rt` Functional Proofs
+-- =========================================================================
+
+abbrev pub list_map : {A B : Type 0} → (A → B) → List A → List B
+list_map _ [] = []
+list_map f (x ∷ xs) = f x ∷ list_map f xs
+
+abbrev pub list_drop : {A : Type 0} → ℕ → List A → List A
+list_drop zero xs = xs
+list_drop (suc _) [] = []
+list_drop (suc n) (_ ∷ xs) = list_drop n xs
+
+abbrev pub gauss_eqb : Gauss → Gauss → Bool
+gauss_eqb a b = cond (Q.eqb a.re b.re) (Q.eqb a.im b.im) false
+
+abbrev pub gauss_pow : Gauss → ℕ → Gauss
+gauss_pow _ zero = gauss_one
+gauss_pow z (suc k) = gauss_mul z (gauss_pow z k)
+
+abbrev pub poly_prefix_eval : List Gauss → ℕ → Gauss → Gauss
+poly_prefix_eval _ zero _ = gauss_zero
+poly_prefix_eval cs (suc k) z =
+    gauss_add (poly_prefix_eval cs k z) (gauss_mul (get_or cs k gauss_zero) (gauss_pow z k))
+
+abbrev pub poly_scale_div : List Gauss → Gauss → List Gauss
+poly_scale_div cs lead = list_map (λ c. gauss_div c lead) cs
+
+abbrev pub poly_l1_sum_prefix : List Gauss → ℚ → ℕ → ℚ
+poly_l1_sum_prefix _ _ zero = Q.𝟘
+poly_l1_sum_prefix cs b (suc k) =
+    Q.◌+◌ (poly_l1_sum_prefix cs b k) (Q.◌*◌ (gauss_l1 (get_or cs k gauss_zero)) (Q.◌^◌ b k))
