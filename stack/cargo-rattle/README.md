@@ -267,8 +267,9 @@ dependency gets an implicit feature of its own name unless a feature references 
 `build`, `run`, `check`, `prove` and `test` take `--features` (`-F`, comma or space
 separated, repeatable), `--no-default-features` and `--all-features`; `test` in a Bazel module
 refuses them because Bazel `rattle_test` targets fix `crate_features` in `BUILD.bazel`. When two
-packages ask for different features of a third, the third gets their union, as in Cargo. An
-unknown feature is an error that names it. Enabled features are passed to the compiler as
+packages ask for different features of a third, the third gets their union, as in Cargo. When `add`,
+`update` or `vendor` gives an entry another version or place, its `optional`, `features` and
+`default_features` stay. An unknown feature is an error that names it. Enabled features are passed to the compiler as
 `--feature CRATE/NAME`, and `prove` prints which features its answer is about (since another
 feature set is another program). A feature selects optional dependencies and `cfg(feature = "NAME")`
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
@@ -1240,8 +1241,9 @@ $ cargo rattle update [NAME...] [--precise VERSION] [--recursive] [--dry-run] [-
 `update` takes newer versions of the packages in the `packages` of `Rattle.json` (the nearest one, as for `add`) and
 writes `Rattle.lock.json` again. `Rattle.json` is the lock that a build reads (the RFC
 for packages: "`Rattle.json` is the lock file as well"), so the entries that move are
-rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Every
-other key stays, and the file is written as `add` writes it (two-space indent). What a
+rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Such an
+entry keeps its `optional`, `features` and `default_features`, and no other key. The rest of
+the file stays, and it is written as `add` writes it (two-space indent). What a
 version requires is read from the index, whose records hold `requires` from the archive's
 own manifest, so no archive is downloaded.
 
