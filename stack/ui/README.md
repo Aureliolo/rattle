@@ -1,6 +1,6 @@
 # ui
 
-The core of a UI library for Rattle, of our own design. The design is [RFC 0058](../../rfcs/0058-front-end.md), and the work is tracked in [#38](https://github.com/rattle-foundation/rattle/issues/38).
+The core of a UI library for Rattle, of our own design. The design is [RFC 0058](../../rfcs/0058-front-end.md), and the work is tracked in [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 | File | Owns |
 |---|---|
