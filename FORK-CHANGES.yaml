@@ -2138,6 +2138,8 @@ files:
   - {"path": "rattle/library/core/src/third_party/memchr/two_way.rt", "change": "edited", "why": "The search for a text takes 32 positions at a time, not 16, and picks another byte when the needle's ends are the same (#929)"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "`antt check`, `report` and `interface` check the project that they read when they looked a folder up, and do not read its file again after that"}
   - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Row C126 is shut"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Row E172 is shut"}
+  - {"path": "antt/docs/overview.md", "change": "edited", "why": "The open texts that mean another term are counted again: 58, with E302, R89, E269 and E172 shut"}
   - {"path": "antt/docs/overview.md", "change": "edited", "why": "One open stale answer of the cache fewer (row C126)"}
   - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "`rattle @FILE` takes its words from that file (#791)"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "`from_file` may only read a file (#791)"}
