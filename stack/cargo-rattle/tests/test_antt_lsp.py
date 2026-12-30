@@ -165,7 +165,7 @@ class Cancellation(Client):
         (compiler / "antt").chmod(0o755)
         return compiler
 
-    def launch(self, step, seconds=60, *, replay=0):
+    def open_document(self, step, seconds=60, *, replay=0):
         compiler = self.compiler()
         # The marker pipe tells the client exactly when the requested step has started.
         self.marker = self.root / "started"
@@ -210,11 +210,15 @@ signal.pause()
         self.start("--compiler", str(compiler), "--crate", "app", "--startup-timeout", str(seconds),
                    env=dict(os.environ, TMPDIR=str(self.root)))
         self.uri = (self.root / "proofs/Lib.antt").as_uri()
-        self.opened_at = time.monotonic()
+        opened_at = time.monotonic()
         self.send("textDocument/didOpen", {"textDocument": {"uri": self.uri, "version": 1, "text": "mod proofs"}})
         if replay == 2:
             other = (self.root / "proofs/Other.antt").as_uri()
             self.send("textDocument/didOpen", {"textDocument": {"uri": other, "version": 1, "text": "mod Other"}})
+        return opened_at
+
+    def launch(self, step, *, replay=0):
+        self.open_document(step, replay=replay)
         return self.started()
 
     def started(self):
@@ -251,9 +255,11 @@ signal.pause()
         # The deadline includes starting the worker. On a busy machine one
         # second can expire before the retry writes its pid to the pipe.
         seconds = 3
-        first = self.launch("theorem", seconds=seconds)
+        # A wait for the pid could hide a timeout already in the pipe.
+        opened_at = self.open_document("theorem", seconds=seconds)
         self.assertIn("--startup-timeout", str(self.read(5)))
-        self.assertGreaterEqual(time.monotonic() - self.opened_at, seconds)
+        self.assertGreaterEqual(time.monotonic() - opened_at, seconds)
+        first = self.started()
         self.assertNotEqual(first, self.started())
         self.assertIn("--startup-timeout", str(self.read(5)))
         self.send("textDocument/didSave", {"textDocument": {"uri": self.uri}})

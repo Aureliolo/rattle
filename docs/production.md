@@ -47,7 +47,7 @@ Nobody has audited these proofs or the checker.
 - `println!` and `eprintln!` panic when the line cannot be written. A full log disk or a closed log pipe can therefore stop your service. Write logs with `writeln!` and ignore the error.
 - A build without proofs stops at a bad index or an overflow (from Preview 3 on). `--unchecked` removes those checks, and then even safe code can corrupt memory.
 
-**Most of the web stack builds with Rattle, not all of it.** With the compiler of Preview 4, `server`, `session`, `auth`, `log`, `middleware`, `metrics`, `client` and `postgres` build, and so does the app of the [guide](../stack/GUIDE.md); a program that uses `server` needs a C compiler to link. `ui-state`, `ui-terminal`, `ui-web`, `ui-desktop`, `ui-server`, `ui-live` and `lsp` do not build. The tests that do not pass are listed in `stack/rattle.sh`, each with its reason. The compiler of Preview 3 does not build `server` or what stands on it. None of this is proved.
+**Building the web stack.** On Linux with Preview 4, every library in `stack/` except `lsp` builds, including `ui-state` and the five UI libraries that depend on it. The tests of `ui-state` still fail to build. [`stack/rattle.sh`](../stack/rattle.sh) lists the known failures and their reasons. The [guide’s app](../stack/GUIDE.md) builds too. Programs that use `server` need a C compiler to link. Preview 3 cannot build `server` or its dependents. These builds are unproved.
 
 **Tools.**
 

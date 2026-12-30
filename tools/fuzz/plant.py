@@ -119,6 +119,16 @@ def reversed_operands(text):
     return text.replace("parcel(n + 6, stop != 1)?, moved", "moved, parcel(n + 6, stop != 1)?")
 
 
+def early_place(text):
+    """Choose the destination before evaluating the RHS even for two primitive integers."""
+    return text.replace("row[at] += { at = end; change };", "row[at] += { at = end; &change };")
+
+
+def late_generic_place(text):
+    """After monomorphization, wrongly use primitive evaluation order for a type parameter."""
+    return text.replace("row[at] += { at = to; item };", "at = to; row[at] += item;")
+
+
 def swapped_scrutinees(text):
     """A match on a pair of enums projects the two tuple slots in reverse order."""
     return text.replace("match (v, w) {", "match (w, v) {")
@@ -176,6 +186,7 @@ PLANTS = {"shift_at_the_width": ("shifts", shift_at_the_width), "cast_that_wraps
           "captured_macro_argument": ("macros", captured_macro_argument),
           "ungrouped_macro_argument": ("macros", ungrouped_macro_argument),
           "leaked_operand": ("cleanup", leaked_operand), "reversed_operands": ("cleanup", reversed_operands),
+          "early_place": ("places", early_place), "late_generic_place": ("places", late_generic_place),
           "rounded_twice": ("floats", rounded_twice), "late_capture": ("closures", late_capture),
           "missing_drop": ("drop", missing_drop), "swapped_scrutinees": ("patterns", swapped_scrutinees),
           "right_operand_first": ("order", right_operand_first), "slice_at_zero": ("slices", slice_at_zero),

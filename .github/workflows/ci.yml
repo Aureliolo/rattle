@@ -532,9 +532,11 @@ jobs:
           EVENT: ${{ github.event_name }}
           TOOLS: ${{ steps.bazel.outputs.tools }}
         run: |
-          # Only a change that can add or move a manual test (a BUILD or .bzl file of rattle/) or the list itself. A run that
-          # was started by hand checks. The base's copy of the tool is used; a base that has none yet means no check this time.
-          if [ "$EVENT" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -qE '^rattle/(.*/)?(BUILD\.bazel|[^/]*\.bzl|MODULE\.bazel)$|^rattle/tests/manual-tests\.txt$'; then
+          # Check manual tests and select keys when a BUILD or .bzl file of rattle/ changes, or the list itself.
+          # Let Git match the paths, including names it would quote. A rename away counts as a deletion too.
+          if [ "$EVENT" = pull_request ] && git diff --quiet --no-renames HEAD^1 HEAD -- \
+              ':(glob)rattle/**/BUILD' ':(glob)rattle/**/BUILD.bazel' ':(glob)rattle/**/*.bzl' \
+              ':(glob)rattle/**/MODULE.bazel' rattle/tests/manual-tests.txt; then
             echo "No BUILD or .bzl file and not the list: nothing to check."; exit 0
           fi
           if [ ! -f "$TOOLS/tools/ci/manual_tests.py" ]; then echo "The base has no manual_tests.py yet: not checked this time."; exit 0; fi

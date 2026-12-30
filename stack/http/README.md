@@ -27,7 +27,7 @@ assert!(bytes.starts_with(b"HTTP/1.1 200 OK\r\n"));
 
 `Request::framing` says where a body ends: `Framing::Length(n)` or `Framing::Chunked`. `Transfer-Encoding` counts only as a single `chunked` in HTTP/1.1 with no `Content-Length`.
 
-`Response::streaming(status, pieces)` is a body in pieces (an iterator of `io::Result<Vec<u8>>`), never held whole: its head has `Transfer-Encoding: chunked` and no length, or neither after `until_close` (HTTP/1.0). `chunk` and `LAST_CHUNK` write the chunks. A caller may not set `Content-Length` or `Transfer-Encoding` itself.
+`Response::streaming(status, pieces)` is a body in pieces (an iterator of `io::Result<Vec<u8>>`), never held whole: its head has `Transfer-Encoding: chunked` and no length, or neither after `until_close` (HTTP/1.0). `chunk(piece)` gives one chunk, or `append_chunk(&mut out, piece)` writes it into an existing buffer. Both skip empty pieces. `LAST_CHUNK` ends the body. A caller may not set `Content-Length` or `Transfer-Encoding` itself.
 
 `Response::streaming_sized(status, length, pieces)` is the same for a body of known length, such as a file: the head has `Content-Length: length` (also for `HEAD` and HTTP/1.0), no chunks, and `server` cuts the connection if the pieces do not add up to `length`. A `205` response is the exception: no payload or pieces are sent, and its HTTP/1 head has `Content-Length: 0` instead of chunked framing or a promised length. `reason` knows 205, 206, 412 and 416.
 

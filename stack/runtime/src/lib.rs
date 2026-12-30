@@ -21,7 +21,6 @@
 //! `select` and `select_all` return the first winner, alternate poll order,
 //! and drop every loser.
 
-#[cfg(target_os = "linux")]
 mod epoll;
 pub mod executor;
 pub mod future;
