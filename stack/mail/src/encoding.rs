@@ -24,7 +24,8 @@
 //!   whichever is shorter; long text is split into several
 //!   encoded-words of at most 75 characters each (RFC 2047 section 2),
 //!   with the spaces of the text encoded inside a word so none is
-//!   lost; pure ASCII is left alone;
+//!   lost; pure ASCII is left alone, unless it has a `=?`, which could
+//!   be read as the start of an encoded-word;
 //! - `extended_value` percent-encodes every byte that RFC 2231 does not
 //!   allow as it is in an extended parameter value.
 
@@ -142,9 +143,11 @@ pub const MAX_ENCODED_WORD: usize = 75;
 /// whichever is shorter. Text too long for one word of 75 characters is
 /// split into several encoded-words joined by a single space; the
 /// spaces of `text` are encoded inside a word, so none is lost between
-/// words on display. Pure ASCII is returned unchanged.
+/// words on display. Pure ASCII is returned unchanged, unless it has a
+/// `=?`: a reader could take that for the start of an encoded-word, and
+/// show what it decodes to instead of the text.
 pub fn encoded_word(text: &str) -> String {
-    if text.is_ascii() {
+    if text.is_ascii() && !text.contains("=?") {
         return text.to_string();
     }
     let mut words: Vec<String> = Vec::new();
