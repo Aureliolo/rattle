@@ -277,6 +277,11 @@ impl<'a> View<'a> for GenericArgument<'a> {
                 name: node.get(0),
                 ty: node.get(1),
             }
+        } else if node.has_form(Form::AssociatedConst) {
+            // `N = 3` keeps its name in the tree, but the argument reads as a constant.
+            // The resolver does not bind associated constants yet and refuses the form,
+            // which is unstable in Rust (E0658); a later stage is to take it from there.
+            GenericArgument::Const(node.get(1))
         } else if node.has_form(Form::GenericAssociatedType) {
             GenericArgument::GenericAssociatedType {
                 left: node.get(0),
