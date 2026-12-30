@@ -396,6 +396,71 @@ fn main() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Passes a block made by hand to `qsort_b` of macOS, which calls it. The runtime of blocks also copies it, by the size
+/// in it: the copy keeps what the block held then.
+#[cfg(all(target_os = "macos", panic = "unwind"))]
+#[test]
+fn a_block_made_by_hand_is_called_by_macos() {
+    use std::process::Command;
+    let folder = folder("block");
+    let mut options = options(&folder, "#include <Block.h>\n#include <dlfcn.h>\n#include <stdlib.h>\n", &[]);
+    options.allowlist = ["Block.h", "dlfcn.h", "stdlib.h", "_stdlib.h"].map(String::from).to_vec();
+    // `qsort_b` is in the last file. The SDKs before 15 don't have that file, and `stdlib.h` declares it.
+    let written = run::generate(&options).or_else(|_| {
+        options.allowlist.pop();
+        run::generate(&options)
+    });
+    fs::write(folder.join("sample.rs"), written.unwrap().rattle).unwrap();
+    fs::write(
+        folder.join("main.rs"),
+        "mod sample;
+use sample::*;
+use std::ffi::{c_int, c_ulong, c_void};
+/// A block, as https://clang.llvm.org/docs/Block-ABI-Apple.html lays it out. What it holds comes last.
+#[repr(C)]
+struct Block {
+    class: *const c_void,
+    flags: c_int,
+    reserved: c_int,
+    invoke: extern \"C\" fn(*const Block, *const c_void, *const c_void) -> c_int,
+    about: *const About,
+    sign: c_int,
+}
+#[repr(C)]
+struct About {
+    reserved: c_ulong,
+    size: c_ulong,
+}
+extern \"C\" fn in_order(block: *const Block, a: *const c_void, b: *const c_void) -> c_int {
+    unsafe { (*block).sign * (*a.cast::<c_int>() - *b.cast::<c_int>()) }
+}
+fn sorted(block: *mut c_void) -> [c_int; 3] {
+    let mut numbers = [1, 3, 2];
+    unsafe { qsort_b(numbers.as_mut_ptr().cast(), 3, 4, block) };
+    numbers
+}
+fn main() {
+    let about = About { reserved: 0, size: size_of::<Block>() as c_ulong };
+    // -2 is RTLD_DEFAULT. Rattle can't name the class itself, which is a variable.
+    let class = unsafe { dlsym(-2isize as *mut c_void, c\"_NSConcreteStackBlock\".as_ptr()) };
+    assert!(!class.is_null());
+    let mut block = Block { class, flags: 0, reserved: 0, invoke: in_order, about: &about, sign: -1 };
+    let copy = unsafe { _Block_copy((&raw const block).cast()) };
+    block.sign = 1;
+    assert_eq!(sorted((&raw mut block).cast()), [1, 2, 3]);
+    assert_eq!(sorted(copy), [3, 2, 1]);
+    unsafe { _Block_release(copy) };
+}
+",
+    )
+    .unwrap();
+    let done = Command::new("rustc").args(["--edition=2024", "main.rs", "-o", "main"]).current_dir(&folder).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    let done = Command::new(folder.join("main")).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Runs `work` and fails the test if it takes more than a minute, as a loop would.
 fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (sender, receiver) = std::sync::mpsc::channel();
