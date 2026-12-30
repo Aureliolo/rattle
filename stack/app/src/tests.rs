@@ -381,6 +381,20 @@ impl Write for Closing {
 }
 
 #[test]
+fn serve_names_the_address_that_is_taken_and_the_folder_that_is_not_there() {
+    let dir = folder("serve-names");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let error = run::serve(&dir, port).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+    assert!(error.to_string().starts_with(&format!("cannot listen on 127.0.0.1:{port}: ")), "{error}");
+    let gone = dir.join("gone");
+    let error = run::serve(&gone, port).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(error.to_string().starts_with(&format!("{}: ", gone.display())), "{error}");
+}
+
+#[test]
 fn serve_answers_for_this_machine_only() {
     let dir = folder("serve-host");
     fs::write(dir.join("index.html"), "<p>mine</p>").unwrap();
