@@ -86,6 +86,58 @@ class TestCommand(Base):
         _, _, err = self.run_in(folder, "test")
         self.assertNotIn("MODULE.bazel", err)
 
+    def test_at_the_root_of_a_workspace_it_says_what_build_says(self):
+        folder = self.project("app")
+        root = write(self.work / "Rattle.json", '{"workspace": {"members": ["app"]}}')
+        words = "%s is a workspace root: go into a member, or name one with --manifest-path" % root
+        (self.work / "notes").mkdir()
+        for where, argv in ((self.work, ()), (self.work, ("--lib",)), (self.work / "notes", ())):
+            with self.subTest(where=where.name, argv=argv):
+                code, _, err = self.run_in(where, "test", *argv)
+                self.assertEqual(code, 1)
+                self.assertIn(words, err)
+        self.assertIn(words, self.run_in(self.work, "build")[2])
+        _, _, err = self.run_in(self.work, "test", "--manifest-path", str(folder / "Rattle.json"))
+        self.assertIn("no Rattle compiler found", err)  # so the member was read, and the next step began
+
+    def test_what_looks_into_one_package_does_not_say_of_a_workspace_that_there_is_nothing(self):
+        app = self.project("app")
+        write(app / "src/lib.rt", "/// ```\n/// assert!(true);\n/// ```\npub fn one() {}\n")
+        write(app / "benches/speed.rt", "fn main() {}\n")
+        write(app / "fuzz/fuzz_targets/parse.rt", "fn main() {}\n")
+        root = write(self.work / "Rattle.json", '{"workspace": {"members": ["app"]}}')
+        words = "%s is a workspace root: go into a member" % root
+        named = words + ", or name one with --manifest-path"
+        (self.work / "notes").mkdir()
+        doc, member = ("test", "--doc"), str(app / "Rattle.json")
+        for where in (self.work, self.work / "notes"):
+            for argv, said in ((doc, named), ((*doc, "--", "--list"), named), ((*doc, "--manifest-path", str(root)), named),
+                               (("bench",), words), (("fuzz", "list"), words), (("fuzz", "run", "parse"), words)):
+                with self.subTest(where=where.name, argv=argv):
+                    code, out, err = self.run_in(where, *argv)
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertEqual(err.strip(), "cargo rattle: " + said)
+        self.assertIn("1 test, 0 benchmarks", self.run_in(self.work, *doc, "--manifest-path", member, "--", "--list")[1])
+        self.assertEqual(self.run_in(app, "fuzz", "list")[1], "parse\n")
+        self.assertIn("1 benchmark, and no compiler", self.run_in(app, "bench")[2])
+        write(self.work / "MODULE.bazel")  # Bazel finds the tests of such a workspace
+        for argv, said in ((doc, "no doc tests in"), (("bench",), "no benchmarks in")):
+            code, out, _ = self.run_in(self.work, *argv)
+            self.assertEqual(code, 0)
+            self.assertIn(said, out)
+
+    def test_a_list_of_packages_with_no_crates_is_still_for_bazel(self):
+        write(self.work / "Rattle.json", '{"packages": {}}')
+        self.assertIn("no MODULE.bazel in", self.run_in(self.work, "test")[2])
+
+    def test_a_workspace_in_a_bazel_module_is_still_for_bazel(self):
+        self.project("app")
+        write(self.work / "Rattle.json", '{"workspace": {"members": ["app"]}}')
+        write(self.work / "MODULE.bazel")
+        with mock.patch.object(cargo_rattle, "run_bazel", return_value=(0, "")) as bazel:
+            _, _, err = self.run_in(self.work, "test")
+        self.assertEqual([call.args[0][0] for call in bazel.call_args_list[:1]], ["query"], err)
+
     def test_outside_a_package_the_old_sentence_stays(self):
         code, _, err = self.run_in(self.work, "test")
         self.assertEqual(code, 1)

@@ -5540,6 +5540,7 @@ def run_package_tests(args):
             die("--doc runs only the doc tests, so it takes no --lib, --bin, --test or --tests")
         list_only = _doc_list_only(args)
         args.filter = opts.filters[0] if opts.filters else None
+        refuse_workspace_root(find_manifest(args.manifest_path).parent, "go into a member, or name one with --manifest-path")
         return run_doc_command(args, list_only=list_only)
     job = Build(args, "test")
     job.extra_sums = {}
@@ -5634,7 +5635,7 @@ def cmd_test(args):
     here = Path.cwd().resolve()
     package = package_root(here)
     if manifest or (bazel_module_root(here) is None and package is not None
-                    and "crates" in _json_object(package / MANIFEST)):
+                    and not {"crates", "workspace"}.isdisjoint(_json_object(package / MANIFEST))):
         return run_package_tests(args)
     if args.doc:
         list_only = _doc_list_only(args)
@@ -6168,8 +6169,9 @@ def _doc_list_only(args):
 
 
 def run_doc_command(args, only_if_package=False, list_only=False):
-    """The doc tests of the package that you are in; exit 101 if one fails."""
-    package = package_root(Path.cwd().resolve())
+    """The doc tests of the package that you are in or name with --manifest-path; exit 101 if one fails."""
+    named = getattr(args, "manifest_path", None)
+    package = find_manifest(named).parent if named else package_root(Path.cwd().resolve())
     if package is None:
         if only_if_package:
             return
@@ -6537,6 +6539,7 @@ def cmd_bench(args):
     package = package_root(Path.cwd().resolve())
     if package is None:
         die("no %s in %s or above it: benchmarks belong to a package" % (MANIFEST, Path.cwd()))
+    refuse_workspace_root(package)
     if getattr(args, "locked", False):
         check_locked(package, None)
     if args.sample_size < _BENCH_LEAST_SAMPLES:
@@ -6849,6 +6852,7 @@ def _fuzz_package():
     package = package_root(Path.cwd().resolve())
     if package is None:
         die("no %s in %s or above it: fuzz targets belong to a package" % (MANIFEST, Path.cwd()))
+    refuse_workspace_root(package)
     return package
 
 
@@ -8939,6 +8943,13 @@ def _package_entry(project, name, entry, args):
     project.packages.insert(len(project.packages) - 1, package)
     _read_crates(project, package, manifest, file)
     return package
+
+
+def refuse_workspace_root(package, advice="go into a member"):
+    """For a command that looks into one package: of a workspace root it would say that there is nothing to run, with
+    status 0, whatever the members have. In a Bazel module, whose tests Bazel finds, that is as it was."""
+    if bazel_module_root(package) is None and "workspace" in _json_object(package / MANIFEST):
+        die("%s is a workspace root: %s" % (package / MANIFEST, advice))
 
 
 def find_manifest(manifest_path):
