@@ -432,23 +432,32 @@ struct About {
     size: c_ulong,
 }
 extern \"C\" fn in_order(block: *const Block, a: *const c_void, b: *const c_void) -> c_int {
+    // SAFETY: whoever calls a block passes the block itself, which is a `Block` that lives through the call. `qsort_b`
+    // passes two of the numbers it sorts, which are aligned `c_int`s.
     unsafe { (*block).sign * (*a.cast::<c_int>() - *b.cast::<c_int>()) }
 }
+/// `block` has to be a `Block`, or a copy of one, that lives through the call.
 fn sorted(block: *mut c_void) -> [c_int; 3] {
     let mut numbers = [1, 3, 2];
+    // SAFETY: `numbers` holds 3 numbers of 4 bytes each and nothing else uses it during the call. The caller answers for
+    // `block`, whose function takes what `qsort_b` passes, gives one order for the same two numbers and never panics.
     unsafe { qsort_b(numbers.as_mut_ptr().cast(), 3, 4, block) };
     numbers
 }
 fn main() {
     let about = About { reserved: 0, size: size_of::<Block>() as c_ulong };
     // -2 is RTLD_DEFAULT. Rattle can't name the class itself, which is a variable.
+    // SAFETY: the name ends in a zero byte, and `dlsym` takes RTLD_DEFAULT in place of a handle.
     let class = unsafe { dlsym(-2isize as *mut c_void, c\"_NSConcreteStackBlock\".as_ptr()) };
     assert!(!class.is_null());
     let mut block = Block { class, flags: 0, reserved: 0, invoke: in_order, about: &about, sign: -1 };
+    // SAFETY: `block` is laid out as the runtime reads it and `about` states its size. It holds nothing that needs a
+    // helper to be copied. The copy points to `about` too, which lives until the end of `main`.
     let copy = unsafe { _Block_copy((&raw const block).cast()) };
     block.sign = 1;
     assert_eq!(sorted((&raw mut block).cast()), [1, 2, 3]);
     assert_eq!(sorted(copy), [3, 2, 1]);
+    // SAFETY: `copy` is from `_Block_copy`, is released once and is not used after this.
     unsafe { _Block_release(copy) };
 }
 ",
