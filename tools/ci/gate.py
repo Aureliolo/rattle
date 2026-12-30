@@ -35,7 +35,7 @@ REMOTE = "rattle-remote"
 COVERED = ("rattle-tests", "rattle-proofs", "rattle-proofs-rest")
 
 # The proofs shards that wait for the proved libraries are a job of their own, which the plan cannot name: only `rattle-select`
-# knows whether a run has any. When it says so, that job must pass like the one the plan named.
+# knows whether a run has any. Unless it says "false", that job must pass like the one the plan named.
 REST = "rattle-proofs-rest"
 
 # The job that proves those libraries only saves time: without it every shard proves them itself, and the shards are judged on
@@ -90,7 +90,7 @@ def judge(needs):
     if lacks:
         return [f"the plan lacks {', '.join(lacks)}: it was made by another version of the planner than this gate, so what had to run is unknown"]
     said = ((needs.get("rattle-select") or {}).get("outputs") or {}).get("share")
-    if "rattle-proofs" in required and said == "true":
+    if "rattle-proofs" in required and (said == "true" or (REST in needs and said != "false")):
         required = required + [REST]
     for job in required:
         if job not in needs:

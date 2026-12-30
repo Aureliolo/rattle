@@ -158,6 +158,8 @@ class SharedLibraries(unittest.TestCase):
         self.assertEqual(self.judged("true", "success"), [])
         self.assertEqual(self.judged("false", "skipped"), [])
         self.assertIn("rattle-proofs-rest: had to run and its result is skipped", self.judged("true", "skipped"))
+        for share in (None, "", "unknown"):
+            self.assertIn("rattle-proofs-rest: had to run and its result is skipped", self.judged(share, "skipped"))
 
 
     def test_the_job_that_proves_the_libraries_is_never_judged_and_the_shards_always_are(self):

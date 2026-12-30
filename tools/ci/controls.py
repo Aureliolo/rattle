@@ -178,6 +178,8 @@ CONTROLS = [
      "test_bazel_select", "test_a_workspace_other_than_rattle_takes_no_cache"),
     (CI + "bazel_select.py", '    if rc:\n        print(f"the libraries did not build', '    if False:\n        print(f"the libraries did not build',
      "test_bazel_select", "test_the_libraries_are_built_with_the_flags_of_a_shard_and_a_failed_build_packs_nothing"),
+    (CI + "gate.py", 'said == "true" or (REST in needs and said != "false")', 'said == "true"',
+     "test_gate", "test_the_shards_that_waited_must_pass_when_the_selection_says_there_are_some"),
     (CI + "gate.py", 'required = required + [REST]', 'required = required',
      "test_gate", ("test_the_shards_that_waited_must_pass_when_the_selection_says_there_are_some",
                    "test_the_job_that_proves_the_libraries_is_never_judged_and_the_shards_always_are")),
