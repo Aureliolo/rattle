@@ -860,7 +860,8 @@ CONTROLS = [
     # --- what the stamp and the plan call the inputs of the compiler
     (CI + "compiler.py", '"rattle/antt/", "rattle/third_party/", "x86-model/", "antt/")', '"rattle/antt/", "rattle/third_party/", "x86-model/")',
      "test_compiler", ("test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp", "test_a_path_is_an_input_only_by_the_rule",
-                       "test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key")),
+                      "test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key",
+                      "test_working_inputs_include_hidden_and_untracked_files_without_quoting_their_names")),
     (CI + "compiler.py", '"rattle/reference/", "rattle/logic/",', '"rattle/reference/",',
      "test_compiler", ("test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp", "test_a_path_is_an_input_only_by_the_rule",
                        "test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key")),

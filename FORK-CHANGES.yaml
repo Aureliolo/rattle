@@ -833,6 +833,7 @@ files:
   - {"path": "rattle/compiler/elaborate/src/emit.rt", "change": "edited", "why": "Give a call its result type (#879)"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/foreign.rt", "change": "edited", "why": "No verdict covers a variadic import (#879)"}
   - {"path": "rattle/compiler/proving/statements/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name (#879)"}
   - {"path": "rattle/compiler/resolve/src/headers/function/parameter.rt", "change": "edited", "why": "Skip a `...` parameter (#879)"}
@@ -1393,6 +1394,14 @@ files:
   - {"path": "antt/kernels/judge/src/run.rs", "change": "edited", "why": "A borrow of the machine's stack covers committed words only"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
+  - {"path": "rattle/compiler/proving/descriptions/src/futures.rt", "change": "edited", "why": "Pass the laws of a returned future at the witnesses given to the async function (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/values.rt", "change": "edited", "why": "Keep the witness that each law is about (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics.rt", "change": "edited", "why": "Record the witness of each Unconditional call (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/assuming.rt", "change": "edited", "why": "Find a future’s law witnesses without recursively describing its header (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/exact_clones.rt", "change": "edited", "why": "Record the Clone witness of each ExactClone law (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants/Futures.antt", "change": "edited", "why": "Give invariants for the loops over laws and forwarded calls (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants for passing the laws of a returned future (#1097)"}
+  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097)"}
   - {"path": "antt/kernels/proved/kernel/src/advice/door.rs", "change": "edited", "why": "The table keyed by an id has groups of pages, so one far id takes little memory"}
   - {"path": "rattle/compiler/driver/files/BUILD.bazel", "change": "edited", "why": "Exports `src/disk.rt` to the test of what a step keeps of the files that it read"}
   - {"path": "rattle/compiler/driver/files/tests/BUILD.bazel", "change": "edited", "why": "Adds `record_test`: a step keeps the bytes of its inputs and computes no digest of them"}
@@ -1415,6 +1424,7 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "Run `overflow_test`, the test of the stack overflow message of an unproved executable (#10)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What a stack overflow does in a proved and in an unproved executable, and why the status is 133 (#10)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Say that an unproved executable prints a message on a stack overflow and a proved one does not (#10)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "An unproved program from `rattle build -O3` prints no message on a stack overflow"}
   - {"path": "antt/crates/antt-elab/src/elab/forms/grind/told.rs", "change": "edited", "why": "Say the counterexample first, as a sentence to follow"}
   - {"path": "rattle/compiler/elaborate/src/walk/patterns/constants.rt", "change": "edited", "why": "A constant is refused as a pattern if a part of its value has an `==` that was written by hand, as rustc does"}
   - {"path": "rattle/compiler/elaborate/src/walk/calls.rt", "change": "edited", "why": "Check a `transmute` of function pointers"}
@@ -1676,6 +1686,7 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "Run `contract_list_test` (#198)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Link the page of `cargo rattle contracts` (#198)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that cargo rattle prove puts the numbers of a refused goal in the user's names, and that --run-values runs the function on them; `repr(packed)` is no longer listed as missing (#229)"}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Which builds report a stack overflow, and what `cargo rattle`, `process::Command` and `-g` do now"}
   - {"path": "rattle/compiler/resolve/src/definitions.rt", "change": "edited", "why": "`Version`: which modules see an impl of the library's, those whose operations are checked or those whose comparisons have no laws. `rattle build --unproved` checks plain Rattle's operations, and gave it the dialect's comparisons too."}
   - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`is_in_use` goes by `Version`, so an unproved build of plain Rattle keeps the library's own comparisons."}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`second_versions_test`: each method that the library has in two versions compiles in plain Rattle, with the checks at run time and without."}
@@ -2142,6 +2153,7 @@ files:
   - {"path": "rattle/compiler/driver/files/specs/Allows.antt", "change": "edited", "why": "`read_up_to` may only read a file (#791)"}
   - {"path": "rattle/compiler/driver/files/tests/src/lib.rt", "change": "edited", "why": "Tests `read_up_to` (#791)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What `rattle @FILE` takes (#791)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "A program from `rattle build -O3` is silent when its stack overflows, and what is no longer missing: threads on Windows, `process::Command`, `extern \"system\"`, and the package manager (#20)"}
   - {"path": "rattle/tests/prover/BUILD.bazel", "change": "edited", "why": "The test `words`: a step does the same with its words in a file (#791)"}
   - {"path": "rattle/examples/exprc/README.md", "change": "edited", "why": "Say that the theorem is for runs whose writes succeed"}
   - {"path": "skills/antt/SKILL.md", "change": "edited", "why": "Show the typed `let` form for `ap f` with `omega`, since bare `ap f omega` fails on unfolding `abbrev`s like `drop` or `take`"}
@@ -2169,6 +2181,9 @@ files:
   - {"path": "rattle/compiler/proving/prover/src/layouts/closures.rt", "change": "edited", "why": "Record typing headers for body-local closure impls alongside closure types (#1040)"}
   - {"path": "rattle/compiler/proving/prover/src/layouts.rt", "change": "edited", "why": "Emit `impl_header` when importing a body-local closure impl from a dependency (#1040)"}
   - {"path": "rattle/tests/prover/futures.sh", "change": "edited", "why": "Test proving a crate over an `async fn` with `Fn`/`FnMut`/`FnOnce` bounds in a dependency (#1040)"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/examples/closures/keeping/src/lib.rt", "change": "edited", "why": "Test the end of mutable borrows when a closure is unused and after its last call"}
+  - {"path": "rattle/compiler/proving/statements/src/data/drops.rt", "change": "edited", "why": "Use the types on a closure’s Drop impl to report the direct mutable borrows it ends"}
+  - {"path": "rattle/compiler/proving/statements/src/stating.rt", "change": "edited", "why": "Record the field claims of a closure’s derived drop along with its methods"}
   - {"path": "rattle/compiler/elaborate/tests/cases/lib.rt", "change": "edited", "why": "A closure captures from an `if let` only what it binds: what the case expects (#1092)."}
   - {"path": "rattle/library/third_party/rust/std/src/io.rt", "change": "edited", "why": "`std::io::read` states that it only reads from the descriptor that it is given, as `write` states for writes (#1077)"}
   - {"path": "rattle/tests/programs/allowing/variants.sh", "change": "edited", "why": "A `main` limited to reading standard input is refused if it reads from another descriptor (#1077)"}

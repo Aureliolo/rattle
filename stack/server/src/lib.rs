@@ -1480,17 +1480,24 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
     }
 }
 
+fn chunk_error(error: chunked::Error) -> Response {
+    match error {
+        chunked::Error::Malformed => Response::text(400, "bad chunked body"),
+        chunked::Error::BodyTooLarge => Response::text(413, "body too large"),
+        chunked::Error::LineTooLong => Response::text(431, "chunk line or trailers too large"),
+    }
+}
+
 /// Reads a chunked body, leaving what follows it in `buffer`. The answer to
 /// send instead when it is refused, too large or ends early.
 fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, chunk: &mut [u8], life: &Life, deadline: Option<Instant>) -> io::Result<Result<Vec<u8>, Response>> {
     let mut decoder = Decoder::new(chunked::Limits::new(MAX_BODY));
+    // Use up what came with the head. Only bytes past the last chunk need to go back into buffer.
+    match decoder.feed(buffer) {
+        Ok(used) => buffer.drain(..used),
+        Err(e) => return Ok(Err(chunk_error(e))),
+    };
     loop {
-        match decoder.feed(buffer) {
-            Ok(used) => buffer.drain(..used),
-            Err(chunked::Error::Malformed) => return Ok(Err(Response::text(400, "bad chunked body"))),
-            Err(chunked::Error::BodyTooLarge) => return Ok(Err(Response::text(413, "body too large"))),
-            Err(chunked::Error::LineTooLong) => return Ok(Err(Response::text(431, "chunk line or trailers too large"))),
-        };
         if decoder.is_done() {
             return Ok(Ok(decoder.into_body()));
         }
@@ -1502,7 +1509,10 @@ fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, chunk: &mut [u8], 
         if n == 0 {
             return Ok(Err(Response::text(400, "the body ended early")));
         }
-        buffer.extend_from_slice(&chunk[..n]);
+        match decoder.feed(&chunk[..n]) {
+            Ok(used) => buffer.extend_from_slice(&chunk[used..n]),
+            Err(e) => return Ok(Err(chunk_error(e))),
+        }
     }
 }
 
