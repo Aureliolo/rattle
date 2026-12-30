@@ -30,3 +30,16 @@ def main (args : List String) : IO Unit := do
     let some u := run 2 strict | throw (IO.userError "strict control")
     unless u.pc == s.pc+8 do throw (IO.userError "strict comparison accepted equality")
     IO.println s!"PASS frame {size} below, equal, above and strict control"
+
+    -- Synthetic low SP in the model. With a high positive limit, the
+    -- comparison itself can overflow. B.GE must still fall through.
+    for sp in [0, size-16, size] do
+      let low := {start with sp := BitVec.ofNat 64 sp}
+      let some r := run count low | throw (IO.userError "low subtraction")
+      unless r.regs 9 == low.sp - BitVec.ofNat 64 size && r.sp == low.sp do
+        throw (IO.userError "wrong modular subtraction")
+      for lim in [0, 2^63-1] do
+        let some v := run 2 (writeReg r 28 (BitVec.ofNat 64 lim)) | throw (IO.userError "low guard")
+        let dst := if lim + size ≤ sp then r.pc+12 else r.pc+8
+        unless v.pc == dst && v.sp == low.sp do throw (IO.userError "low branch")
+    IO.println s!"PASS frame {size} modular subtraction and zero limit"
