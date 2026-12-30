@@ -227,8 +227,8 @@ was proved. The C compiler is looked for as the Rattle compiler is: only in the 
 `PATH`, never in the project's folder. With none, the build stops with a message that says what is
 missing and how to install it. Only libc is linked: another C library (`-lsqlite3`) and a C source file
 need a place in `Rattle.json`, which is not decided, so a program that needs one stops in the C linker,
-and the message says so. `test`, `bench`, `fuzz` and doc tests have no such step yet, and Windows has
-none for `build` (the message says so).
+and the message says so. `test` does the same for `#[test]` functions. `bench`, `fuzz` and doc tests have no
+such step yet, and Windows has none at all (`build` and `test` say so).
 
 **Nothing is proved.** The compiler packages hold no proofs of the standard library, so every build is
 `--unproved`: no contract is checked, and the compiler has no way to say otherwise. After each build the
@@ -270,8 +270,8 @@ feature set is another program). A feature selects optional dependencies and `cf
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
 would change the language and needs an RFC.
 
-Not yet: other C libraries and C sources for a program that calls foreign code, `remove` and `fix`, `test_deps`, workspaces for `build`, a cache across crates (each build compiles the crates below the program
-again; for a small program that is 0.3 seconds), and a dependency's `requires`.
+Not yet: other C libraries and C sources for a program that calls foreign code, `fix`, `test_deps`, workspaces for `build`, and a cache across crates (each build compiles the crates below the program
+again; for a small program that is 0.3 seconds).
 
 A package with both `src/lib` and `src/main` is two crates, as in Cargo: the library `NAME`, and the program `NAME_main`
 above it, which reads the same `src/` ([GUIDE.md](GUIDE.md) says what each command does with it).
@@ -944,7 +944,7 @@ matches any earlier version (with a note when `repository_id` changes or is omit
 since the bot holds that for a maintainer); that each `requires` exists and is not
 yanked (but a manifest with `requires`, or a `deps` entry naming a crate of another
 package, is refused for now: `crates.bzl` refuses both until step 3 of the RFC for
-packages, so no one could build the package). What only the bot can check is left to
+packages, so no one could build the package with Bazel). What only the bot can check is left to
 it, and `publish` says so: the contents of the zip beyond its names, a name's likeness
 to others when the index is an address, and what the URL serves for the bot. Neither
 `publish` nor the bot yet checks that an archive's files match the stated `commit`,
@@ -1161,7 +1161,7 @@ cargo rattle: Rattle.lock.json is up to date
   by the old lock file if that has the same version and sha256, else it is an error naming
   the package. On `build`, `check`, `run`, `prove` and `vendor`, a missing `https://` archive
   fails instead of downloading. On `test` and `install`, `--nofetch` is passed to Bazel.
-- **Not done.** `audit`; reading the lock file in Bazel, which would change `crates.bzl`.
+- **Not done.** Reading the lock file in Bazel, which would change `crates.bzl`.
   Feature flags are not part of this. For a workspace, see "Workspaces" below.
 
 ## Vendor
@@ -1270,7 +1270,7 @@ Where it differs, and why:
   stays and a note names it.
 - A `path` package, a package that the index does not have, and an entry whose `sha256` is
   not the index's for its version are left as they are, and the line says why. `cargo rattle audit`
-  (planned in the RFC) is for the last one.
+  is for the last one.
 - A yanked version that is locked is kept and never moved to another yanked one.
 - There is no `--workspace`, `--locked`, `--offline` or `--frozen`. Path packages and members
   never move, so `--workspace` would have nothing to do, and `--index` may be a folder, which
@@ -1450,6 +1450,8 @@ Where it differs from Cargo, and why:
   name, so a name that breaks the rule above, or a version with a slash, a space
   or a control character, is refused with a message. Whether the version is three numbers is
   the index's rule, and `publish` says so (`vers-form`).
+- **`pack` says when `add` would refuse the archive**, for a version such as `1.0` or a file name such as
+  `café.txt` or `com1.rt`. It is written all the same, with a note on stderr, and the exit status is 0.
 - **`pack` synthesises a manifest** from `rattle.toml` + `BUILD.bazel` when no
   `Rattle.json` is present, so an existing repo can be packed today without
   first adopting the new format. If no crate there fits the repo's name (a repo `rattle-json` with
@@ -1625,8 +1627,8 @@ takes. A benchmark is a whole program with a `fn main`, and it names the package
 their crate names (`tiny::add`), as the doc tests do. It is built with the same command as a doc
 test, `rattle build --unproved`, against every library crate of the package; the compiler is a
 folder with `rattle` and `std/`, named by `--compiler` or `$RATTLE_COMPILER`. Benchmarks and no
-compiler is a refusal (exit 1), also with `--no-run`. The compiler has one build mode and no
-optimization switch, so there is no `--release` to choose. Nothing is proved here.
+compiler is a refusal (exit 1), also with `--no-run`. There is no `--release`
+yet: what is timed is built without the `-O3` of `cargo rattle build --release`. Nothing is proved here.
 
 ```console
 $ cargo rattle bench
@@ -1644,10 +1646,9 @@ Found 1 outlier among 20 measurements (5.00%)
 `time.perf_counter` of this command from the start of the process to its end. That includes the
 loading of the program and its start-up; the time in `fn main` is not separated out. So `bench` fits programs that run for milliseconds or longer; it cannot tell you the cost of
 one call of a function, as criterion does by repeating a closure, and a benchmark that wants that
-loops inside `main` itself. A clock inside the program is not used: `std::time::Instant` reads
-`clock_gettime`, which the standard library has for Linux only, and a program that timed itself
-would have to be written for it. The program's standard output is dropped; its standard error is
-shown if it fails. It runs with the package folder as its working directory, as Cargo runs a
+loops inside `main` itself. A clock inside the program is not used: a program that
+timed itself with `std::time::Instant` would have to be written for it. The program's standard
+output is dropped; its standard error is shown if it fails. It runs with the package folder as its working directory, as Cargo runs a
 bench target, and with no input.
 
 The numbers follow criterion's user guide ("Command-Line Output", "Analysis Process"), with the
@@ -1680,8 +1681,8 @@ differences named here:
 The programs and samples are written into `target/` of the package, and `pack` leaves that
 folder out of an archive, as `cargo package` does.
 
-Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks that need a crate of
-another package (refused, as for the doc tests), `#[bench]` functions inside a library, and
+Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks of a package
+that needs a crate of another package (refused), `#[bench]` functions inside a library, and
 benchmarks of a package that is not a folder with a `Rattle.json`.
 
 ## Installing a program

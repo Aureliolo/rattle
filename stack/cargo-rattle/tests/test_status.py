@@ -1300,6 +1300,16 @@ class StatusTests(ProveBase):
         self.assertEqual((summary["tests"], summary["no-contract"], summary["unproved"]), (6, len(listed), 0))
         self.assertIn("\n6 functions only for tests (`#[test]` or `#[cfg(test)]`) are not counted\n", self.status())
 
+    def test_a_trailing_comma_does_not_change_the_cfg_of_a_function(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rs": (
+            "fn main() {}\n"
+            "#[cfg(test,)]\nfn helper() {}\n"
+            "#[cfg(all(test, unix),)]\nfn on_unix() {}\n"
+            "#[cfg(any(test, unix),)]\nfn either() {}\n"
+            "#[cfg(not(test),)]\nfn normal() {}\n")})
+        self.assertEqual(set(self.states()), {"app::main", "app::either", "app::normal"})
+        self.assertEqual(self.report()["summary"]["tests"], 2)
+
     def test_a_proved_program_has_nothing_unproved_when_a_helper_of_its_tests_has_a_contract(self):
         # the proof of the program is made without its tests, so its list doesn't name the helper
         states = self.trap({"src/main.rt": self.main_with("#[cfg(test)]\n#[total]\nfn helper() {}")}, ["good", "main"])
