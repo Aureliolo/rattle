@@ -1335,8 +1335,9 @@ with a clone:
   refused. `add`, `search` and `update` have no default when this file names none
   ([Choosing an index](#choosing-an-index)).
 - **`--submit` works for the public index only.** With another registry, by flag or by default,
-  it is refused before anything is read or sent, so a private package is not shown to everyone.
-  Without `--submit` you get the line to add to your index.
+  or with another address after `--index`, it is refused before anything is read or sent, so a private package is not shown to everyone.
+  Without `--submit` you get the line to add to your index. A folder is taken for a checkout of the
+  public index, so don't pass `--submit` for a folder that is your own index.
 
 A command reads one index: a dependency cannot say which registry it is from, because
 `Rattle.json` has no key for it. There are no tokens. A build reads no settings: it takes the
