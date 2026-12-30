@@ -310,21 +310,68 @@ impl Poly {
         Some(acc.lt(&b_pow))
     }
 
+    fn bit_len_u64(mut x: u64) -> usize {
+        let mut n: usize = 0;
+        while x > 0 {
+            x = x >> 1;
+            n = match n.checked_add(1) {
+                Some(v) => v,
+                None => break,
+            };
+        }
+        n
+    }
+
+    fn nat_bit_len(a: &Nat) -> Option<usize> {
+        let mut k = a.v.len();
+        while k > 0 {
+            let top = a.limb(k - 1);
+            if top != 0 {
+                let hi = (k - 1).checked_mul(64)?;
+                return hi.checked_add(Self::bit_len_u64(top));
+            }
+            k = k - 1;
+        }
+        Some(0)
+    }
+
     pub(crate) fn root_bound(&self) -> Option<Nat> {
         let p = self.monic()?;
-        let mut b = Nat::one();
-        let mut guard: usize = 0;
-        while guard < 8192 {
-            if p.strict_bound_check(&b)? {
-                return Some(b);
+        let n = p.degree();
+        let mut k_start: usize = 0;
+        let mut i: usize = 0;
+        while i < n {
+            let c = p.coeff(i).l1_bound();
+            if let (Some(nb), Some(db)) = (Self::nat_bit_len(&c.n.mag), Self::nat_bit_len(&c.d)) {
+                if db > 0 {
+                    if let Some(db1) = db.checked_add(1) {
+                        if nb > db1 {
+                            let excess = nb - db1;
+                            let gap = n - i;
+                            if gap > 0 {
+                                let lb = excess / gap;
+                                if let Some(cand) = lb.checked_add(1) {
+                                    if cand > k_start {
+                                        k_start = cand;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            b = b.shl1();
-            guard = match guard.checked_add(1) {
+            i = match i.checked_add(1) {
                 Some(next) => next,
                 None => return None,
             };
         }
-        None
+        let mut b = Nat::pow2(k_start);
+        loop {
+            if p.strict_bound_check(&b)? {
+                return Some(b);
+            }
+            b = b.shl1();
+        }
     }
 
     pub(crate) fn eval_at(&self, z: &Gaussian) -> Gaussian {
