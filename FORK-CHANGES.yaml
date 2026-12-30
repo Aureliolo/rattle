@@ -1393,6 +1393,14 @@ files:
   - {"path": "antt/kernels/judge/src/run.rs", "change": "edited", "why": "A borrow of the machine's stack covers committed words only"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
+  - {"path": "rattle/compiler/proving/descriptions/src/futures.rt", "change": "edited", "why": "Pass the laws of a returned future at the witnesses given to the async function (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/values.rt", "change": "edited", "why": "Keep the witness that each law is about (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics.rt", "change": "edited", "why": "Record the witness of each Unconditional call (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/assuming.rt", "change": "edited", "why": "Find a future’s law witnesses without recursively describing its header (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/exact_clones.rt", "change": "edited", "why": "Record the Clone witness of each ExactClone law (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants/Futures.antt", "change": "edited", "why": "Give invariants for the loops over laws and forwarded calls (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants for passing the laws of a returned future (#1097)"}
+  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097)"}
   - {"path": "antt/kernels/proved/kernel/src/advice/door.rs", "change": "edited", "why": "The table keyed by an id has groups of pages, so one far id takes little memory"}
   - {"path": "rattle/compiler/driver/files/BUILD.bazel", "change": "edited", "why": "Exports `src/disk.rt` to the test of what a step keeps of the files that it read"}
   - {"path": "rattle/compiler/driver/files/tests/BUILD.bazel", "change": "edited", "why": "Adds `record_test`: a step keeps the bytes of its inputs and computes no digest of them"}
