@@ -53,6 +53,8 @@ async fn both<F: FnOnce(), G: FnMut(u8) + FnMut(u8)>(f: F, mut g: G) {
     g(2);
 }
 pub fn swapped<T: FnMut(u8), U: Fn()>(t: T, u: &U) -> impl Sized { both(u, t) }
+// The bound's law is about what `t` held before the call.
+pub fn exclusive<T: FnMut(u8)>(t: &mut T) -> impl Sized { both(one, t) }
 END
 rust=(--interface "$work/core.interface" --contracts "$work/core.contracts" "$work/app.rs")
 proving_step contracts app "${rust[@]}"
@@ -71,9 +73,37 @@ async fn both<T: Clone + ExactClone + Drop, F: Fn() + Unconditional + Drop>(t: T
 }
 pub fn pass<F: Fn() + Unconditional + Drop, T: Clone + ExactClone + Drop>(f: F, t: T)
     -> impl core::future::Future<Output = ()> { both(Wrapped(t), f) }
+// `Copy` leads to `Clone` before its own bound does, and the caller's own law still has to be found.
+async fn copied<T: Copy + Clone + ExactClone + Drop>(t: T) { let _ = t; }
+pub fn own<T: Copy + Clone + ExactClone + Drop>(t: T)
+    -> impl core::future::Future<Output = ()> { copied(t) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
+proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
+
+# A written Fn impl can pass its receiver through without a projection.
+cat > "$work/app.rt" << 'END'
+use core::marker::Unconditional;
+#[derive(Drop)]
+struct Forward<F>(F);
+impl<F> core::marker::Model for Forward<F> {
+    ghost Value = { F };
+    ghost Forward = { λ f. f };
+}
+impl<F: Fn()> Fn<()> for Forward<F> {
+    type Output = ();
+    ghost pre = { F-Fn.pre };
+    ghost post = { F-Fn.post };
+    fn call(&self, args: ()) { F::call(&self.0, args) }
+}
+async fn invoke<T: Fn() + Unconditional + Drop>(f: T) { f() }
+pub fn forwarded<F: Fn() + Unconditional + Drop>(f: F)
+    -> impl core::future::Future<Output = ()> { invoke(Forward(f)) }
+END
+proving_step contracts app "${source[@]}"
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
+proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
 proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
 
 # A Rattle bound without Unconditional gives no such law.
