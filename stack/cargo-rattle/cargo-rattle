@@ -688,9 +688,28 @@ def cmd_pack(args):
     print("  upload it to a release, then: cargo rattle add <its-url>")
 
 
+def program_folder():
+    """The folder whose Rattle.json `add`, `remove`, `update` and `vendor` take: the nearest one at or above you, as for
+    `build`. With none, or in a Bazel module that has none yet, it is the folder you are in, and `add` makes the file there."""
+    here = Path.cwd().resolve()
+    package, module = package_root(here), bazel_module_root(here)
+    if package is None or (module is not None and package in module.parents):
+        return here
+    return package
+
+
+def _program_manifest(given):
+    """The manifest that `vendor` and `update` read: GIVEN, or that of `program_folder`, as seen from here. On Windows
+    no relative path leads to another drive, and a folder can be on one by its name only (`subst`)."""
+    if given:
+        return Path(given)
+    file = program_folder() / MANIFEST
+    return Path(os.path.relpath(file)) if _same_drive(file) else file
+
+
 def write_program_entry(name, entry):
-    """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
-    prog = Path.cwd() / PROGRAM_MANIFEST
+    """Put `entry` into the `packages` of the program's Rattle.json under `name`, as `add` does."""
+    prog = program_folder() / PROGRAM_MANIFEST
     prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
     if type(packages) is not dict:
@@ -717,7 +736,7 @@ def add_from_index(args):
     not trusted, so the record itself is checked to carry that `from` before anything is
     written."""
     name, at, wanted = args.url.partition("@")
-    here = Path.cwd().resolve()
+    here = program_folder()
     index = IndexSource(args.index)
     if _INDEX_NAME.fullmatch(name) and (not at or _VERS.fullmatch(wanted)):
         address = None
@@ -784,9 +803,9 @@ def add_from_index(args):
 
 
 def refuse_add_at_workspace_root():
-    """`add` writes `packages` into the manifest here, and a workspace root holds only
+    """`add` writes `packages` into the program's manifest, and a workspace root holds only
     `workspace`: refuse before the package is resolved or the manifest is changed."""
-    prog = Path.cwd() / PROGRAM_MANIFEST
+    prog = program_folder() / PROGRAM_MANIFEST
     if not prog.is_file():
         return
     try:
@@ -818,7 +837,7 @@ def add_folder(given, index=None):
     """`add --path DIR`: the entry names a folder of this machine. `packages` is one list for
     the whole graph, so this replaces the package for everything that uses it, as `[patch]`
     does in Cargo. Bazel reads the folder's own Rattle.json, so the folder needs one."""
-    here = Path.cwd().resolve()
+    here = program_folder()
     folder = Path(given).resolve()
     file = folder / MANIFEST
     if folder == here:
@@ -1167,7 +1186,7 @@ def cmd_add(args):
     if problem:
         die("the manifest inside names %s %s, and %s" % (q(name), q(version), problem))
 
-    prog = Path.cwd() / PROGRAM_MANIFEST
+    prog = program_folder() / PROGRAM_MANIFEST
     prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
     if type(packages) is not dict:
@@ -1184,13 +1203,13 @@ def cmd_add(args):
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
           " hash at build time, so nothing here has to be believed" % PROGRAM_MANIFEST)
     _note_other_crate_names(name, manifest)
-    _warn_crate_clashes(packages, Path.cwd(), {name}, _index_of(args), manifest)
+    _warn_crate_clashes(packages, prog.parent, {name}, _index_of(args), manifest)
 
 
 def _removal_manifest(args):
-    """(manifest file, workspace or None) that `remove` changes: the one here, or that of
+    """(manifest file, workspace or None) that `remove` changes: that of `program_folder`, or that of
     the workspace member that `-p` names. One file, as `cargo remove` changes one."""
-    here = Path.cwd()
+    here = program_folder()
     if not (here / MANIFEST).is_file():
         die("no %s in %s" % (MANIFEST, here))
     found = locate(here)
@@ -2377,7 +2396,7 @@ def no_program_manifest(given, path):
 
 
 def cmd_vendor(args):
-    manifest_file = Path(args.manifest_path or MANIFEST)
+    manifest_file = _program_manifest(args.manifest_path)
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die(no_program_manifest(args.manifest_path, manifest_file))
     base = manifest_file.resolve().parent
@@ -2394,7 +2413,8 @@ def cmd_vendor(args):
             die("`packages` of %s has to be an object" % manifest_file)
         own = data.get("name")
         _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
-    out = Path(os.path.abspath(args.path or VENDOR_FOLDER))
+    # beside the Rattle.json that was found, and not in the src/ that the command was typed in
+    out = Path(os.path.abspath(args.path or (VENDOR_FOLDER if args.manifest_path else base / VENDOR_FOLDER)))
     for inside in (base, Path.cwd()):  # below the project no link leads the copies somewhere else
         if inside in out.parents:
             refuse_links(inside, out, "give `vendor` the folder that you mean")
@@ -7564,7 +7584,7 @@ def plan_update(folder, index, names, precise, recursive):
 
 
 def cmd_update(args):
-    manifest_file = Path(args.manifest_path or MANIFEST)
+    manifest_file = _program_manifest(args.manifest_path)
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die(no_program_manifest(args.manifest_path, manifest_file))
     folder = manifest_file.resolve().parent

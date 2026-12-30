@@ -774,7 +774,9 @@ sees whether the proof notices.
 ## Add
 
 `cargo rattle add` writes one entry into the `packages` of `Rattle.json` in the current
-folder (it makes the file if there is none). It takes one of three things.
+folder, or in the nearest folder above it that has one, as for `build` (it makes the file here
+if there is none). A Bazel module with no `Rattle.json` doesn't use one above it: there `add` makes
+the file, and `remove`, `update` and `vendor` say that there is none. It takes one of three things.
 
 - **A URL** (`https://` or `file:///`): it downloads the archive, takes its sha256, reads
   the manifest inside, and writes the entry for that package and version.
@@ -979,7 +981,8 @@ What it cannot see, it says: a function that a macro writes is not listed (the c
 $ cargo rattle remove NAME... [-p MEMBER] [--dry-run] [--archives DIR]
 ```
 
-`remove` takes packages out of the `Rattle.json` in this folder, as `cargo remove` does:
+`remove` takes packages out of the `Rattle.json` in this folder, or in the nearest folder above it
+that has one (the one that `add` takes), as `cargo remove` does:
 each `NAME` out of `packages`, and out of the program's own `requires` if it is there. It
 reads local files only.
 
@@ -1167,7 +1170,8 @@ cargo rattle: Rattle.lock.json is up to date
 ## Vendor
 
 `cargo rattle vendor [PATH]` copies the source of every package in the `packages` of
-`Rattle.json` into `PATH` (default: `vendor`), one folder for each package, so that a build
+`Rattle.json` into `PATH` (default: `vendor` beside that `Rattle.json`, or in the current folder
+with `--manifest-path`), one folder for each package, so that a build
 needs no network. It does what `cargo vendor` does: the folder is written, the messages go
 to stderr, and what to change in the build goes to stdout.
 
@@ -1226,7 +1230,7 @@ stdout in place of the one in Rattle.json, and the build needs no network
 $ cargo rattle update [NAME...] [--precise VERSION] [--recursive] [--dry-run] [--manifest-path FILE] [--index INDEX]
 ```
 
-`update` takes newer versions of the packages in the `packages` of `Rattle.json` and
+`update` takes newer versions of the packages in the `packages` of `Rattle.json` (the nearest one, as for `add`) and
 writes `Rattle.lock.json` again. `Rattle.json` is the lock that a build reads (the RFC
 for packages: "`Rattle.json` is the lock file as well"), so the entries that move are
 rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Every
