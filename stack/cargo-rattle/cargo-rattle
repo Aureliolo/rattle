@@ -16719,9 +16719,16 @@ _ST_MOST_FIELDS = 32  # of a struct that `strength` makes values of
 
 
 def _st_numbers(f):
+    """The first six distinct numbers of this contract, not of the whole crate."""
+    numbers = []
     for _, clause in f.clauses:
         for match in re.finditer(r"(?<![\w.^])\d{1,20}(?![\w.^])", clause):
-            yield int(match[0])
+            n = int(match[0])
+            if n not in numbers:
+                numbers.append(n)
+                if len(numbers) == 6:
+                    return numbers
+    return numbers
 
 
 def _st_integers(kind, numbers):
@@ -16742,6 +16749,15 @@ class _StTypes:
         self.defs, self.models = defs or {}, set(models)
         self.enums, self.ctors = enums or {}, ctors or {}
         self.made = {}  # (type, depth): what `values` found, or why it found nothing
+
+    def for_function(self, f):
+        numbers = _st_numbers(f)
+        if numbers == self.numbers:
+            return self
+        # Share the crate's definitions, but even a cached Option or struct can contain these numbers.
+        local = copy_module.copy(self)
+        local.numbers, local.made = numbers, {}
+        return local
 
     def carries(self, kind, seen=None):
         seen = set() if seen is None else seen  # each type once: what it holds is the same on every way
@@ -17535,7 +17551,8 @@ def _st_one_crate(job, name, functions, types, examples=False):
         """[(inputs, [outcomes])] to try for one function."""
         helpers = made[f]
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
-        domains = [types.values(k) for k in kinds]
+        local = types.for_function(f)
+        domains = [local.values(k) for k in kinds]
         result_kind = helpers.concrete(f.returns)
         mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
@@ -17555,13 +17572,12 @@ def _st_one_crate(job, name, functions, types, examples=False):
         for values in inputs:
             if _st_hopeless(f, "requires", _st_env(f, values)):
                 continue
-            returns = types.values(result_kind)
+            every = local.values(result_kind)
             own = [v for v, k in zip(values, kinds) if k == result_kind]
             hints = [v for t, v in shown.items() if t.endswith(".result")
-                     and result_kind not in ("", "()") and type(v) is type(returns[0])]
-            returns = hints + [v for v in own] + returns
+                     and result_kind not in ("", "()") and type(v) is type(every[0])]
+            returns = hints + own + every
             if result_kind in _ST_UINTS or result_kind in _ST_SINTS:
-                every = types.values(result_kind)
                 returns += [v + d for v in own for d in (1, -1) if min(every) <= v + d <= max(every)]
             # Match each slice to its own input before the bounded product: a different
             # length is not an outcome and must not use up a place in the search.
@@ -17605,7 +17621,8 @@ def _st_one_crate(job, name, functions, types, examples=False):
     for f in needs_input:
         try:
             helpers = made[f]
-            domains = [types.values(helpers.concrete(k)) for _, k, _ in f.params]
+            local = types.for_function(f)
+            domains = [local.values(helpers.concrete(k)) for _, k, _ in f.params]
             asked[f] = [v for v in _StTypes.product(domains, most=200)
                         if not _st_hopeless(f, "requires", _st_env(f, v))][:8]
             for n, values in enumerate(asked[f]):
@@ -17699,9 +17716,7 @@ def _st_examples(job, name, canary, made, out, fixed_inputs):
             allowed = []
         verdict.examples = {"inputs": _st_inputs(f, values), "allowed": allowed, "excluded": None}
         trials[f] = []
-        # Numbers from unrelated functions must not crowd this contract out of the bounded search.
-        numbers = list(dict.fromkeys(_st_numbers(f)))[:6]
-        for n, x in enumerate(_st_integers(f.returns, numbers)):
+        for n, x in enumerate(_st_integers(f.returns, _st_numbers(f))):
             if x in allowed:
                 continue
             yes, no = (f"strength_{f.number}_{tag}{n}" for tag in ("allow", "exclude"))
@@ -17777,7 +17792,7 @@ def _st_run(args, work):
     consts, aliases, enums = {}, {}, {}
     for name in order:
         crate = job.items[name]["crate"]
-        functions, structs, numbers, closed, own = [], {}, [], set(), {}
+        functions, structs, closed, own = [], {}, set(), {}
         for path in sorted((crate.folder / "src").rglob("*")):
             if path.suffix not in (".rt", ".rs") or not path.is_file():
                 continue
@@ -17811,7 +17826,6 @@ def _st_run(args, work):
             functions += more
         for f in functions:
             f.number, number = number, number + 1
-            numbers.extend(_st_numbers(f))
         ctors = _st_constructors(functions)
         if args.function:
             functions = [f for f in functions if f.name in args.function or f.title in args.function]
@@ -17819,8 +17833,7 @@ def _st_run(args, work):
         for f in functions:
             if twins.count((f.prefix, f.name)) > 1:
                 f.unsupported = f.unsupported or "two functions have this name (`cfg`?): which one a call means isn't read"
-        found[name] = (functions, _StTypes(structs, list(dict.fromkeys(numbers))[:6], consts, closed, defs, models,
-                                        _st_merge_enums(enums, own), ctors))
+        found[name] = (functions, _StTypes(structs, [], consts, closed, defs, models, _st_merge_enums(enums, own), ctors))
     if args.list:
         for name, (functions, _) in found.items():
             for f in functions:
