@@ -98,6 +98,8 @@ Four examples from the list show why each call needs its own decision:
 - `__getdirentries64` is private. Apple [has rejected a Mac app](https://github.com/golang/go/issues/30933) for using it.
 - `fork` and `execve` [carry no mark for iOS](https://github.com/apple-oss-distributions/Libc/blob/Libc-1752.120.2/include/unistd.h#L469-L471), so a check of availability alone would admit them. Yet the [declaration of `system`](https://github.com/apple-oss-distributions/Libc/blob/Libc-1752.120.2/include/_stdlib.h#L227-L230) says that process spawning is unavailable on iOS.
 
+The link can't make this decision. With Xcode 26.2, [each of the 113 names links](https://github.com/rattle-foundation/rattle/pull/1296#pullrequestreview-6563540072) for a minimum of 17.0, with the Simulator's SDK and with the device's. Only the headers say what is refused or is newer than `V`, and a Rattle build doesn't read them.
+
 Before admitting a call on iOS, specify its ABI, availability, memory effects, errors, blocking and permission assumptions for each environment and test them there. The [contract of `_write` on macOS](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/arm64-model/darwin/CLAIM.md) shows how much one call needs.
 
 ## How the build finds Xcode and the SDK
@@ -106,14 +108,14 @@ Before admitting a call on iOS, specify its ABI, availability, memory effects, e
 2. Ask `xcrun` for `--sdk iphonesimulator` with [`--show-sdk-path` and `--show-sdk-version`](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/compiler-rt/cmake/Modules/CompilerRTDarwinUtils.cmake#L28-L64) in separate queries. Resolve `clang` and Apple's `libtool` with `--find` under the same selection. Run these queries without `TOOLCHAINS`, which can point `--find` at another toolchain (`man xcrun`), and report the paths found. If the caller supplies [`SDKROOT`](https://developer.apple.com/documentation/xcode/build-settings-reference), resolve its name or path and require the same SDK. Pass paths as individual arguments. Never construct an Xcode installation path or search for the newest SDK directory.
 3. The build MUST take `V` from `--ios-deployment-target` or, if absent, `IPHONEOS_DEPLOYMENT_TARGET`. Never infer it from the SDK version. Accept one to three decimal numbers with dots between them, and treat a missing one as zero. If both sources are present they MUST agree numerically. The build MUST fail if `V` is missing or malformed, or if it is
    - below 14.0, the first iOS with an ARM64 Simulator, since Clang [raises a lower one to 14.0](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/lib/TargetParser/Triple.cpp#L2147-L2151) without a warning,
-   - above the SDK's version in its first two numbers, so that SDK 26.2 takes 26.2.1 and not 26.3, or
+   - above `MaximumDeploymentTarget` of `iphonesimulator` in the SDK's `SDKSettings.plist`, which is 26.2.99 for SDK 26.2 (Clang takes a higher one without a warning), or
    - over 99 in its second or third number, which [Clang refuses](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/clang/lib/Driver/ToolChains/Darwin.cpp#L2511-L2516).
 4. `rattle build` writes the SDK version in the object's `sdk` field, apart from `minos`, and archives the object with Apple's `libtool -static -D`. Without [`-D`](https://github.com/apple-oss-distributions/cctools/blob/cctools-1035.1.102/man/libtool.1#L244-L248) the archive's bytes can depend on the time and the user.
 5. For the [test action](https://developer.apple.com/library/archive/technotes/tn2339/_index.html), the harness gives the same Xcode's `xcodebuild` the app scheme and a concrete iOS Simulator destination by ID. Its compiler driver selects Apple's linker and system libraries. The harness picks a `V` that this Xcode supports, passes Xcode's effective deployment setting to `rattle build`, and MUST verify that the object's `minos`, the app and the effective architecture and SDK agree with the request.
 
-Test the option alone, the environment alone, equal values (`17`, `17.0` and `17.0.0`), conflicting values, malformed input, both absent, 13.0, 17.100 and a version above the SDK's.
+Test the option alone, the environment alone, equal values (`17`, `17.0` and `17.0.0`), conflicting values, malformed input, both absent, 13.0, 17.100 and a version above the SDK's maximum.
 
-Report the requested platform and the failed lookup or conflicting value if a tool or SDK is missing, the minimum is refused or the selection disagrees. Test a developer directory containing spaces, a missing SDK, a device `SDKROOT` and a `TOOLCHAINS` that names another toolchain. The missing SDK and the device `SDKROOT` MUST fail without falling back to `macosx` or `iphoneos`. A missing destination leaves the run untested.
+Report the requested platform and the failed lookup or conflicting value if a tool or SDK is missing, the minimum is refused or the selection disagrees. Test a developer directory containing spaces, a missing SDK, the Command Line Tools (where `--find clang` succeeds and `--show-sdk-path` fails), a device `SDKROOT` and a `TOOLCHAINS` that names another toolchain. The missing SDK and the device `SDKROOT` MUST fail without falling back to `macosx` or `iphoneos`. A missing destination leaves the run untested.
 
 ## Who checks what
 
@@ -173,7 +175,7 @@ Both results below MUST pass for the same build. Compile the Rattle function abo
 7. **Symbols.** The export's symbol, here `_rattle_sum`, is the only external definition, and is neither weak nor private. It marks the start of the section, which holds this function alone. There are no undefined symbols.
 8. **Instructions.** The rules under "Entry without a Rattle runtime". A raw `svc` would leave no undefined symbol, and this step refuses it.
 
-**Reject the wrong object.** Use Apple Clang with the macOS triple, `-O2` and a separately resolved `macosx` SDK to make a genuine ARM64 macOS object with the same C declaration and body `return a + b;`. Without optimization Clang keeps the arguments on the stack, which step 8 would refuse too. Confirm its symbol and platform independently with `nm` and `otool`. Substitute it under the same member name in a copy of the archive. Run the validator. The test MUST observe failure naming the member, expected iOS Simulator and actual macOS, before invoking the linker. A missing tool, a missing symbol, a warning or a later link failure cannot satisfy this test.
+**Reject the wrong object.** Use Apple Clang with the macOS triple, `-O2 -ffreestanding` and a separately resolved `macosx` SDK to make a genuine ARM64 macOS object with the same C declaration and body `return a + b;`. Without optimization Clang keeps the arguments on the stack, which step 8 would refuse too, and without `-ffreestanding` it adds `__LD,__compact_unwind`, which step 6 would. Confirm its symbol and platform independently with `nm` and `otool`. Substitute it under the same member name in a copy of the archive. Run the validator. The test MUST observe failure naming the member, expected iOS Simulator and actual macOS, before invoking the linker. A missing tool, a missing symbol, a warning or a later link failure cannot satisfy this test.
 
 Then give the validator copies of the original archive with one thing wrong in each. Each object, including its `sdk` field, MUST pass every step before the one that refuses it.
 
@@ -213,7 +215,9 @@ The test bundle MUST also call the same symbol through an independent ARM64 asse
 | Changes `d8` and returns the correct sum | A changed register |
 | Uses `adc`, which also adds the carry flag | Correct sums for all seven pairs with carry clear, wrong ones with carry set |
 
-A prototype of this harness for ARM64 Linux, run under QEMU 10.2.4, accepted a correct leaf and detected all three. A prototype of the validator accepted the sum from Clang under two names, and refused the macOS object and every changed one at the step given above. Neither has run on an Apple system.
+A prototype of this harness for ARM64 Linux, run under QEMU 10.2.4, accepted a correct leaf and detected all three. A prototype of the validator accepted the sum from Clang under two names, and refused the macOS object and every changed one at the step given above. The validator hasn't run on an Apple system. With an assembled leaf in place of Rattle's, saadfikri [ran the calls, the harness and the checks after the link](https://github.com/rattle-foundation/rattle/pull/1296#pullrequestreview-6563540072) in an iOS 26.3.1 Simulator with Xcode 26.2, with the same results.
+
+**Check the order of the arguments.** A sum hides swapped arguments. In a second build of the same fixture, change only the return expression to `a.wrapping_sub(b)` and the Swift comparison to `a &- b`. Keep the symbol and the ABI, link only this second archive, and compare the same pairs and `(23, 19)`. A control that returns `b.wrapping_sub(a)` MUST disagree for both `(19, 23)` and `(23, 19)`.
 
 The test runner MUST require the named test to run, every comparison against the real export to pass and the harness to detect each incorrect leaf. Record the runtime and destination alongside both results. A build alone, zero tests, a skipped test or running the sum as a Mac program leaves this milestone open.
 
@@ -240,7 +244,7 @@ This proposal requests no IANA action.
 
 # Drawbacks
 
-The test needs Apple silicon, Xcode and a compatible runtime. Its tiny export cannot catch a broken stack argument, allocator or callback. Addition even hides swapped arguments. The list of library crates for the Simulator is one more place to keep current.
+The test needs Apple silicon, Xcode and a compatible runtime. Its tiny export cannot catch a broken stack argument, allocator or callback. The list of library crates for the Simulator is one more place to keep current.
 
 # Alternatives
 
@@ -275,10 +279,10 @@ The other links in the text explain design choices and implementation history.
 - Should `build` expose `--crate-type staticlib` or should a separate packaging step consume a checked relocatable object?
 - This proposal and the LLVM one use Rust's name, `aarch64-apple-ios-sim`. The Mac port's `arm64-macos` would suggest `arm64-ios-sim`. Which should the option and the file names use?
 - At implementation time, which Xcode, deployment minimum and Simulator runtime can the Mac runner keep installed?
-- A later test should use wrapping subtraction with unequal operands in both orders to detect swapped arguments. Should it replace the sum or use a separate fixture?
 
 # Revisions
 
 - 2026-12-29: First draft for #1160.
 - 2026-12-29: Specify direct C entry, deployment selection, ABI controls and validation requirements. Add security considerations and distinguish normative references.
 - 2026-12-30: Put the ABI, system calls and SDK first. Keep `core`'s proofs as they are and let a crate list both Linux and the Simulator. Inline the export at every level. Order the validator's checks and allow one section without relocations. Require the test bundle to use the app's copy. List what the target must not inherit from the Mac port, leave the target to `build` alone, bound the deployment minimum and pin references.
+- 2026-12-30: From the reviews by oxura and saadfikri: check the order of the arguments with a second build, take the highest minimum from the SDK, say that the link admits every call, and build the macOS object with `-ffreestanding`.
