@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of tables.py, without a rustc: `python3 tools/unicode/test_tables.py`."""
 import pathlib
@@ -73,6 +73,27 @@ class Tables(unittest.TestCase):
 
     def test_a_code_with_no_other_case_or_a_longer_one_is_in_no_run(self):
         self.assertEqual(tables.runs({10: [10], 11: [1, 2]}), ([], []))
+
+    def test_an_array_that_no_declaration_is_found_for_is_refused(self):
+        texts = {"properties.rt": "Generated data of Unicode 1.0.0\nconst ROW_OF: &[u16;1] = &[\n    0,\n];"}
+        with self.assertRaisesRegex(ValueError, "ROW_OF"):
+            tables.changes(texts, "1.0.0", {"ROW_OF": [1]})
+
+    def test_a_file_without_its_version_is_refused(self):
+        texts = {"properties.rt": "Unicode 1.0\nconst ROW_OF: &[u16; 1] = &[\n    1,\n];"}
+        with self.assertRaisesRegex(ValueError, "which version"):
+            tables.changes(texts, "1.0.0", {"ROW_OF": [1]})
+
+    def test_the_files_that_would_change_come_back(self):
+        texts = {"properties.rt": "Generated data of Unicode 1.0.0\nconst ROW_OF: &[u16; 1] = &[\n    1,\n];"}
+        self.assertEqual(tables.changes(texts, "1.0.0", {"ROW_OF": [1]}), {})
+        self.assertIn("    2,", tables.changes(texts, "1.0.0", {"ROW_OF": [2]})["properties.rt"])
+
+    def test_a_longer_lowercase_that_the_library_lacks_is_refused(self):
+        tables.by_hand({0x130: [0x69, 0x307], 0x41: [0x61]})
+        for lowercase in ({}, {0x130: [0x69]}, {0x130: [0x69, 0x307], 0x1E9E: [0x73, 0x73]}):
+            with self.assertRaisesRegex(ValueError, "by hand"):
+                tables.by_hand(lowercase)
 
     def test_a_number_too_large_for_its_type_is_refused(self):
         text = "const ROW_OF: &[u8; 1] = &[\n    0,\n];"

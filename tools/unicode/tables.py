@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Write core's tables of Unicode from what Rust's library says of each character.
 
@@ -101,6 +101,13 @@ def arrays(properties, lowercase, uppercase):
     return result
 
 
+def by_hand(lowercase):
+    """Refuses a longer lowercase that `to_lowercase` in char/unicode.rt doesn't have: no table holds those."""
+    longer = {code: other for code, other in lowercase.items() if len(other) > 1}
+    if longer != {0x130: [0x69, 0x307]}:
+        raise ValueError(f"the longer lowercases are now {longer}: change `to_lowercase` in char/unicode.rt by hand")
+
+
 def spelled(name, items):
     if name == "LONG_UPPERCASE":
         words = ["".join(f"\\u{{{code:x}}}" for code in word) for word in items]
@@ -133,6 +140,23 @@ def written(text, version, new):
     return VERSION.sub(lambda it: it[1] + version, text)
 
 
+def changes(texts, version, new):
+    """The files of TEXTS, {name: old text}, that would change, with their new text. Fails where it didn't look: a file
+    that doesn't say its version of Unicode, or an array that no declaration was found for."""
+    missing, changed = set(new), {}
+    for name, old in texts.items():
+        if not VERSION.search(old):
+            raise ValueError(f"{name} doesn't say which version of Unicode it has")
+        for pattern in (ARRAY, LONG):
+            missing.difference_update(found[2] for found in pattern.finditer(old))
+        text = written(old, version, new)
+        if text != old:
+            changed[name] = text
+    if missing:
+        raise ValueError(f"could not find the arrays {', '.join(sorted(missing))} in {' and '.join(texts)}")
+    return changed
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--rustc", default="rustc", help="the compiler to ask")
@@ -140,16 +164,12 @@ def main(arguments=None):
     options = parser.parse_args(arguments)
 
     version, *characters = ask(options.rustc)
+    by_hand(characters[1])
     new = arrays(*characters)
-    changed = []
-    for name in FILES:
-        path = FOLDER / name
-        old = path.read_text(encoding="utf-8")
-        text = written(old, version, new)
-        if text != old:
-            changed.append(name)
-            if not options.check:
-                path.write_text(text, encoding="utf-8")
+    changed = changes({name: (FOLDER / name).read_text(encoding="utf-8") for name in FILES}, version, new)
+    if not options.check:  # only now: a fault in the second file leaves the first one as it was
+        for name, text in changed.items():
+            (FOLDER / name).write_text(text, encoding="utf-8", newline="\n")
     verb = "would change" if options.check else "changed"
     print(f"Unicode {version}: " + (f"{verb} {' and '.join(changed)}" if changed else "nothing changes"))
     counts = {"pages": max(new["PAGE_OF"]) + 1, "rows": max(new["ROW_OF"]) + 1, "cells": max(new["CELL_OF"]) + 1}
