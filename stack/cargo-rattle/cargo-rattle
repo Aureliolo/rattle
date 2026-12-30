@@ -676,6 +676,20 @@ def pack_folder(folder):
     return out, manifest, synth
 
 
+def _manifest_that_add_takes(data):
+    """The manifest in the bytes of an archive. What `add` refuses is a Refusal here, by the rules that `publish` and
+    `vendor` apply: one top folder NAME-VERSION, names that no system reads differently, no link, a manifest of the
+    right form. Else `add` would write an entry that `vendor` refuses, and `pack` an archive that nobody can add."""
+    manifest = read_archive_manifest(data)
+    name, version = manifest.get("name"), manifest.get("version")
+    if not name or not version:
+        raise Refusal("manifest-form", "the manifest inside has no name/version")
+    problem = _entry_problem(name, version)
+    if problem:
+        raise Refusal("manifest-form", "the manifest inside names %s %s, and %s" % (q(name), q(version), problem))
+    return manifest
+
+
 def cmd_pack(args):
     out, manifest, synth = pack_folder(args.folder)
     size = out.stat().st_size
@@ -685,6 +699,12 @@ def cmd_pack(args):
               % (MANIFEST, visible(", ".join(sorted(manifest["crates"])))))
     print("cargo rattle: wrote %s (%d bytes)" % (out, size))
     print("  sha256: %s" % digest)
+    try:
+        _manifest_that_add_takes(out.read_bytes())
+    except Refusal as refusal:
+        print("cargo rattle: note: `cargo rattle add` refuses this archive (%s): %s. Mend that and pack again before you "
+              "upload it" % (refusal.code, refusal.detail), file=sys.stderr)
+        return
     print("  upload it to a release, then: cargo rattle add <its-url>")
 
 
@@ -1153,19 +1173,11 @@ def cmd_add(args):
         except Refusal as refusal:
             die("refused (%s): %s" % (refusal.code, refusal.detail))
     digest = hashlib.sha256(data).hexdigest()
-    # The rules that `publish` and `vendor` apply, so that `add` does not write an entry
-    # that `vendor` would refuse: one top folder NAME-VERSION, names that no system reads
-    # differently, no link, a manifest of the right form.
     try:
-        manifest = read_archive_manifest(data)
+        manifest = _manifest_that_add_takes(data)
     except Refusal as refusal:
         die("refused (%s): %s" % (refusal.code, refusal.detail))
-    name, version = manifest.get("name"), manifest.get("version")
-    if not name or not version:
-        die("the manifest inside has no name/version")
-    problem = _entry_problem(name, version)
-    if problem:
-        die("the manifest inside names %s %s, and %s" % (q(name), q(version), problem))
+    name, version = manifest["name"], manifest["version"]
 
     prog = Path.cwd() / PROGRAM_MANIFEST
     prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
