@@ -590,6 +590,58 @@ pub fn impossible(status: Result<u8, u8>) -> u8
                 self.assertEqual({w["first"], w["second"]}, {"result = 0", "result = 1"})
             self.assertIsNone(found["impossible"]["witness"])
 
+    def test_an_unrelated_contract_cannot_crowd_out_the_only_legal_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            (package / "src").mkdir()
+            shutil.copy(CASES / "Rattle.json", package)
+            shutil.copytree(CASES / "proofs", package / "proofs")
+            (package / "src/lib.rt").write_text('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn codes() -> [u8; 6]
+    ensures { result ≡ [ 10, 20, 30, 40, 50, 60 ] }
+{ [10, 20, 30, 40, 50, 60] }
+
+#[total]
+pub fn first(status: Option<u8>) -> u8
+    requires { status ≡ Some 73 }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
+pub fn second(status: Option<u8>) -> u8
+    requires { status ≡ Some 90 }
+    ensures { result ≤ 1 }
+{ 1 }
+
+#[total]
+pub fn exact(x: u8) -> u8
+    requires { x ≡ 86 }
+    ensures { result ≡ x }
+{ x }
+
+#[total]
+pub fn impossible(x: u8) -> u8
+    requires { x ≡ 86 }
+    requires { x ≡ 87 }
+    ensures { result ≡ x }
+{ x }
+''', encoding="utf-8")
+            run = subprocess.run([sys.executable, str(TOOL), "strength", "--deny-loose", "--message-format", "json",
+                                  "--compiler", real_compiler(), "--function", "first", "--function", "second",
+                                  "--function", "exact", "--function", "impossible"], cwd=package, capture_output=True,
+                                 text=True, encoding="utf-8", timeout=1800)
+            self.assertEqual(run.returncode, 101, run.stderr or run.stdout)
+            found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
+            self.assertEqual({f: e["verdict"] for f, e in found.items()},
+                             {"first": "loose", "second": "loose", "exact": "fixed", "impossible": "open"}, found)
+            for name, n in (("first", 73), ("second", 90)):
+                w = found[name]["witness"]
+                self.assertEqual(w["inputs"], "status = Some(%d)" % n)
+                self.assertEqual({w["first"], w["second"]}, {"result = 0", "result = 1"})
+            self.assertIsNone(found["impossible"]["witness"])
+
     def test_a_mutable_slice_can_change_contents_but_not_length(self):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
