@@ -11107,9 +11107,8 @@ def _tools_problem(record, option):
 
 
 def _scan_crates(project):
-    """The scan of each crate's source, by name."""
-    return {name: _scan_crate(c, c.folder if _under(c.root, c.folder) else c.root.parent)
-            for name, c in project.crates.items()}
+    """The scan of each crate's source, by name. A file is named from the project's folder, as the compiler names it."""
+    return {name: _scan_crate(c, project.folder) for name, c in project.crates.items()}
 
 
 def _assumptions_of(project, scans):
@@ -11289,7 +11288,7 @@ def status_report(project, target, everything=False, compiler=None):
         # List source files by convention, without counting them as functions or
         # changing which inputs must still agree with the record.
         sources = _proof_input_files(name, c.folder, program=True)
-        unproved_files = sorted(_shown(p, c.folder) for p in sources.values()
+        unproved_files = sorted(_shown(p, project.folder) for p in sources.values()
                                 if p.name.endswith(_OTHER_TARGET_FILES))
         functions = []
         # The functions that the proof names. `proved` comes only from them: what the scan finds and the
@@ -18745,16 +18744,14 @@ def _function_hashes(project, report):
     lines run to the next function's first line of the same file."""
     out = {}
     for crate in report["crates"]:
-        c = project.crates.get(crate["name"])
-        if c is None:
+        if crate["name"] not in project.crates:
             continue
-        base = c.folder if _under(c.root, c.folder) else c.root.parent
         by_file = {}
         for fn in crate["functions"]:
             by_file.setdefault(fn["file"], []).append(fn)
         for file, fns in by_file.items():
             try:
-                lines = (Path(base) / file).read_text(encoding="utf-8", errors="replace").splitlines()
+                lines = (Path(project.folder) / file).read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             fns.sort(key=lambda f: f["line"])
