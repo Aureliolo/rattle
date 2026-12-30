@@ -4619,11 +4619,14 @@ def finish(plan, header, args):
     for line in plan.lines:
         print(line)
     print()
-    if args.registry is not None:
-        print("Nothing was sent: this is for the registry %s (%s). Add it there yourself."
-              % (q(args.registry), args.index))
+    if _another_index(args) is not None:
+        print("Nothing was sent: this is for %s%s. Add it there yourself."
+              % (_another_index(args), " (%s)" % args.index if args.registry is not None else ""))
         return
     if not args.submit:
+        if not _is_public_index(args.index):
+            print("If %s is an index of your own, add %s there yourself. If it is a checkout of %s:" % (
+                args.index, "them" if many else "it", INDEX_REPO))
         print("To send it by hand: fork %s, add %s to %s, and open a pull request."
               % (INDEX_REPO, "the lines" if many else "the line", plan.path))
         print("To let cargo rattle do that with your own `gh` login, run the same command "
@@ -4666,13 +4669,30 @@ def _package_settings(folder):
     return _package_table(Path(folder) / "rattle.toml")[1]
 
 
+def _is_public_index(where):
+    """Whether WHERE is the address of the public index, also as another spelling of it that GitHub serves: other capital
+    letters, the port of https, the full name of the branch, no slash at the end."""
+    def plain(address):
+        return re.sub(r"\A(https://[^/]*):443/", r"\1/", address.lower().rstrip("/") + "/").replace("/refs/heads/main/", "/main/")
+    return plain(where) == plain(INDEX)
+
+
+def _another_index(args):
+    """The index of this command in words, if it is known not to be the public one: a registry by its name, or another
+    address. None for the public one, and for a folder, which can be a checkout of it."""
+    if args.registry is not None:
+        return "the registry %s" % q(args.registry)
+    where = str(args.index)
+    return where if where.startswith("https://") and not _is_public_index(where) else None
+
+
 def refuse_submit_elsewhere(args):
-    """`--submit` knows one index, the public one. For another registry it would show a
+    """`--submit` knows one index, the public one. For another index it would show a
     private package to everyone, so it stops before anything else happens."""
-    if args.submit and args.registry is not None:
-        die("--submit opens a pull request on %s, and the index here is the registry %s. "
+    if args.submit and _another_index(args) is not None:
+        die("--submit opens a pull request on %s, and the index here is %s. "
             "Nothing was sent; run it without --submit for the line to add yourself"
-            % (INDEX_REPO, q(args.registry)))
+            % (INDEX_REPO, _another_index(args)))
 
 
 def cmd_publish(args):
@@ -4714,7 +4734,8 @@ def cmd_publish(args):
                               q(url, 80), got, archive["sha256"]))
         plan.checked.append("the url serves this archive (same sha256)")
     else:
-        plan.notes.append("the url was not asked. Upload the archive there, then run this "
+        plan.notes.append("the url was not asked. Upload the archive there" if _another_index(args) else
+                          "the url was not asked. Upload the archive there, then run this "
                           "command with --submit, which first checks that the url serves "
                           "these bytes")
     finish(plan, "publish %s %s (sha256 %s, %d bytes)" % (
