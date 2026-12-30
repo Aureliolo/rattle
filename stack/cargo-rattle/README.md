@@ -1450,6 +1450,8 @@ Where it differs from Cargo, and why:
   name, so a name that breaks the rule above, or a version with a slash, a space
   or a control character, is refused with a message. Whether the version is three numbers is
   the index's rule, and `publish` says so (`vers-form`).
+- **`pack` says when `add` would refuse the archive**, for a version such as `1.0` or a file name such as
+  `café.txt` or `com1.rt`. It is written all the same, with a note on stderr, and the exit status is 0.
 - **`pack` synthesises a manifest** from `rattle.toml` + `BUILD.bazel` when no
   `Rattle.json` is present, so an existing repo can be packed today without
   first adopting the new format. If no crate there fits the repo's name (a repo `rattle-json` with
