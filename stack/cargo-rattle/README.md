@@ -1530,7 +1530,7 @@ $ cargo rattle test [FILTER] [-r] [--lib] [--bin NAME] [--test NAME] [--no-run] 
 
 The compiler does the work: `--tests` keeps a crate's tests (without it they are erased), `test-list`
 names them, and a harness like [the one of the Bazel rules](../../rattle/bazel/harness) calls one.
-What is built is in `target/debug/test/`.
+What is built is in `target/debug/test/`, or in `target/debug/test.d/` if a local crate is named `test`.
 
 ### In a Bazel module
 
