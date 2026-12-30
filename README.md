@@ -16,6 +16,12 @@
   <a href="https://latchkey.dev/open-source?utm_source=oss-badge"><img src="https://raw.githubusercontent.com/latchkey-dev/badges/main/latchkey-open-source-badge.png" alt="Latchkey Open Source Program" height="28"></a>
 </p>
 
+<p align="center">
+  With free tools from<br>
+  <a href="https://github.com/open-source"><img src="https://img.shields.io/badge/GitHub-30363d?style=for-the-badge&logo=github&logoColor=white" alt="GitHub" height="28"></a>
+  <a href="https://www.coderabbit.ai/oss"><img src="https://img.shields.io/badge/CodeRabbit-FF570A?style=for-the-badge&logo=coderabbit&logoColor=white" alt="CodeRabbit" height="28"></a>
+</p>
+
 Rattle is a programming language that proves your code does what you say it does. You write a function as you would in Rust and state above it what it guarantees; Rattle proves the guarantee for every input the function accepts, whenever it returns, or shows you where the proof fails. This project is a group of volunteers, not a registered foundation, and everyone can contribute. New here? [The website](https://rattlefoundation.org/) shows in a minute what it is about, and [the documentation](https://docs.rattlefoundation.org/) has the guide and the reference in one place.
 
 <p>
