@@ -83,6 +83,19 @@ class VariantEdits(unittest.TestCase):
         status, said = self.check()
         self.assertEqual(status, 0, said)
 
+    def test_an_edit_replaces_every_copy_of_its_text_and_takes_the_new_one_as_it_is(self):
+        self.write("rattle/library/core/src/a.rt", "one one\n")
+        self.write(variant_edits.PROGRAMS + "/library_variants.sh", r"""check_moves() {
+    edit core/src/a.rt 'one' 'a&b\c'
+    edit core/src/a.rt 'a&b\c a&b\c' 'z'
+    edit core/src/a.rt 'one' 'x'
+}
+""")
+        status, said = self.check()
+        self.assertEqual(status, 1, said)
+        self.assertIn("moves: core/src/a.rt does not have: one", said)
+        self.assertIn("3 edits, 1 without their text", said)
+
     def test_a_file_that_left_is_named(self):
         (self.root / "rattle/library/core/src/a.rt").unlink()
         status, said = self.check()
@@ -107,7 +120,12 @@ class VariantEdits(unittest.TestCase):
         self.assertIn("quadratic is not a variant group that needs a shard", said)
         self.assertIn("moves runs twice", said)
 
-@unittest.skipUnless(shutil.which("bash"), "bash is not installed")
+def grep_knows_p():
+    """library_variants.sh reads the errors with `grep -oP`, which the grep of macOS does not have."""
+    return bool(shutil.which("bash")) and subprocess.run(["bash", "-c", "echo x | grep -qP x"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(grep_knows_p(), "needs bash and a grep with -P")
 class Refuses(unittest.TestCase):
     """The real `refuses` of library_variants.sh, with a build that only prints."""
 

@@ -42,7 +42,13 @@ edit() {
     mkdir -p "$work/original/$(dirname "$1")"
     [[ -e $work/original/$1 ]] || cp "$here/$1" "$work/original/$1"
     edited+=("$1")
-    printf '%s\n' "${text//"$2"/"$3"}" > "$here/$1"
+    # One copy at a time, not ${text//"$2"/"$3"} as library_variants.sh does it: bash 3.2, which a Mac has, is very slow at that.
+    local rest=$text changed=
+    while [[ -n $2 && $rest == *"$2"* ]]; do
+        changed+=${rest%%"$2"*}$3
+        rest=${rest#*"$2"}
+    done
+    printf '%s\n' "$changed$rest" > "$here/$1"
 }
 source "$script"
 # after the script, which defines these itself

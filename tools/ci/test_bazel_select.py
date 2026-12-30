@@ -747,6 +747,19 @@ class SharedLibraries(unittest.TestCase):
         sh = self.shards()
         self.assertEqual(B.proof_matrices(sh, False), (B.matrix(sh, "proofs"), {"include": []}, False))
 
+    def test_what_select_tells_the_workflow_names_every_proofs_shard_once(self):
+        rest = {"not_run": [], "notes": [], "errors": [], "reason": "", "full": {}, "all": False}
+        for asked, waits in (("1", True), ("", False)):
+            with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {B.SHARE_ENV: asked}), \
+                    mock.patch.object(B, "select"), mock.patch.object(B, "split", return_value={**rest, **self.shards()}), \
+                    mock.patch.object(B, "render", return_value=""), contextlib.redirect_stdout(io.StringIO()):
+                out = Path(t) / "output"
+                self.assertEqual(B.main(["select", "--root", t, "--all", "--out", t, "--github-output", str(out)]), 0)
+                said = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
+            later = json.loads(said["proofs_after"])["include"]
+            self.assertEqual((said["share"], bool(later)), ("true" if waits else "false", waits))
+            self.assertEqual(sorted(e["index"] for e in json.loads(said["proofs"])["include"] + later), list(range(1, 8)))
+
     def run_with(self, make_archive, ws="rattle", taking=0):
         """-> (the commands, whether the unpacked cache was there at each, the status, what was said)"""
         calls, there, said = [], [], io.StringIO()
