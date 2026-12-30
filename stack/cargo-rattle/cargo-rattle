@@ -936,7 +936,9 @@ def add_folder(given, index=None):
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
             % (name, clash[0], prog, clash[2]))
     old = program["packages"].get(name)
-    new = {"version": version, "path": path}
+    # What the entry says of features and `optional` is the program's choice, and stays.
+    new = {"version": version, "path": path, **{key: old[key] for key in ("optional", "features", "default_features")
+                                                if type(old) is dict and key in old}}
     needed = _path_packages_needed(folder, manifest, here, set(program["packages"]) | {name, program.get("name")})
     program["packages"][name] = new
     for other, entry in needed:
@@ -1512,6 +1514,19 @@ def _entry_problem(name, version):
             "a letter, and a version three numbers, as in 1.2.3")
 
 
+def _another_version(manifest, name, entry):
+    """Why MANIFEST is not the one of ENTRY, the package NAME of `packages`, or None. In a folder the version changes under
+    the entry, and nothing but `add` takes the new one: `update` moves no package of a folder."""
+    if manifest.get("name") == name and manifest.get("version") == entry["version"]:
+        return None
+    if type(manifest.get("version")) is not str or not manifest["version"]:  # `add` refuses it too
+        return "its manifest has no `version`, or it is not a text"
+    return "its manifest says %s %s, but the entry names %s %s%s" % (
+        manifest.get("name"), manifest.get("version"), name, entry["version"],
+        "; `cargo rattle add --path FOLDER`, with that folder again, takes the version that is there now"
+        if "path" in entry and manifest.get("name") == name else "")
+
+
 def _load_dependency(name, entry, base, archives, problems):
     """One entry of the program's `packages`, with its own manifest if it is here."""
     if type(entry) is not dict or type(entry.get("version")) is not str:
@@ -1553,11 +1568,9 @@ def _load_dependency(name, entry, base, archives, problems):
         problems.append({"package": name, "message": "the entry has neither `path` nor "
                          "`url` with a `sha256`"})
     manifest = info["manifest"]
-    if manifest is not None and (manifest.get("name") != name
-                                 or manifest.get("version") != entry["version"]):
-        problems.append({"package": name, "message": "its manifest says %s %s, but the "
-                         "entry names %s %s" % (manifest.get("name"), manifest.get("version"),
-                                                name, entry["version"])})
+    another = manifest is not None and _another_version(manifest, name, entry)
+    if another:
+        problems.append({"package": name, "message": another})
         info.update(status="unreadable", manifest=None)
     return info
 
@@ -2039,6 +2052,7 @@ def tree_lines(graph, charset="utf8"):
     again. A package whose own manifest is not here is a leaf, and says why."""
     chars = TREE_CHARS[charset]
     nodes = {n["name"]: n for n in graph["packages"]}
+    said = {p["package"]: p["message"] for p in graph["problems"]}
     root = graph["root"]
     folder = Path(root["manifest_path"]).parent.as_posix()
     package = root["package"]
@@ -2054,7 +2068,8 @@ def tree_lines(graph, charset="utf8"):
         if node["status"] == "path":
             text += " (%s)" % node["local_path"]
         if node["dependencies"] is None:
-            text += " (manifest not available: %s)" % STATUS_NOTES[node["status"]]
+            why = said.get(node["name"]) if node["status"] == "unreadable" else None  # which has more than one reason
+            text += " (manifest not available: %s)" % (why or STATUS_NOTES[node["status"]])
         if edge["found"] and edge["compatible"] is False:
             text += " (needs %s)" % edge["req"]
         return text
@@ -2102,7 +2117,7 @@ def cmd_tree(args):
             one = {"root": {"manifest_path": member["manifest_path"],
                             "package": member["package"],
                             "dependencies": member["dependencies"]},
-                   "packages": graph["packages"]}
+                   "packages": graph["packages"], "problems": graph["problems"]}
             blocks.append("\n".join(tree_lines(one, charset)))
     print("\n\n".join(blocks))
 
@@ -7528,8 +7543,14 @@ def plan_update(folder, index, names, precise, recursive):
             requires = {e["name"]: _edge_req(e) for e in node["dependencies"]}
         else:
             old = ({p["name"]: p for p in old_lock["packages"]} if old_lock else {}).get(name)
-            if old is None or old.get("version") != node["version"] \
-                    or old.get("source") != node["source"] or type(old.get("requires")) is not dict:
+            unknown = old is None or old.get("version") != node["version"] \
+                or old.get("source") != node["source"] or type(old.get("requires")) is not dict
+            # A folder that is not checked out leaves the old lock's word, as an archive that is not here does. One that is
+            # here has its own word, and `lock` refuses it too.
+            if "path" in entry and (unknown or os.path.lexists(lock_path.parent / str(entry["path"]) / MANIFEST)):
+                die("%s cannot be updated: %s: %s" % (MANIFEST, name, "; ".join(
+                    p["message"] for p in graph["problems"] if p["package"] == name)))
+            if unknown:
                 die("%s: what it requires is not known: it is not in the index with this "
                     "version and sha256, and its archive is not here (`cargo rattle lock` "
                     "reads it)" % name)
@@ -9102,10 +9123,11 @@ def _package_entry(project, name, entry, args):
         manifest = _manifest_json(_read_manifest(file))
     except (OSError, ValueError) as e:
         die("the package `%s`: %s is not readable: %s" % (name, file, e))
-    if type(manifest) is not dict or manifest.get("name") != name \
-            or manifest.get("version") != entry["version"]:
-        die("the package `%s` %s: %s says another name or version"
-            % (name, entry["version"], file))
+    if type(manifest) is not dict:
+        die("the package `%s`: %s is not a JSON object" % (name, file))
+    another = _another_version(manifest, name, entry)
+    if another:
+        die("the package `%s` in %s: %s" % (name, file.parent, another))
     dep_specs = _read_package_deps(manifest, file, is_root=False)
     features = _read_package_features(manifest, file, dep_specs)
     package = Package(name, entry["version"], folder, source, features=features, dep_specs=dep_specs)
