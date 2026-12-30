@@ -160,6 +160,28 @@ class Steps(unittest.TestCase):
         self.assertEqual(started, ["tests-cargo-rattle", "tests-ci", "a", "b"])
         self.assertEqual([s.id for s, _, _, _ in results], ids)
 
+    def test_after_ctrl_c_no_waiting_step_starts_and_the_running_ones_are_waited_for(self):
+        running, release, started, ended = threading.Semaphore(0), threading.Event(), [], []
+
+        def runner(step):
+            started.append(step.id)
+            if step.id == "fmt":            # a step that builds runs in the main thread, where Ctrl-C arrives
+                for _ in "ab":
+                    running.acquire(timeout=60)
+                timer = threading.Timer(0.5, release.set)   # the two running steps end only after the interrupt
+                timer.start()
+                self.addCleanup(timer.cancel)
+                raise KeyboardInterrupt
+            running.release()
+            release.wait(60)
+            ended.append(step.id)
+            return 0, "", 0.1
+        steps = [S.Step("fmt", "rust", "fmt", ["x"])] + [S.Step(i, "repo", i, ["x"]) for i in "abcde"]
+        with mock.patch.object(C.os, "cpu_count", return_value=2), self.assertRaises(KeyboardInterrupt):
+            C.report(steps, runner=runner, say=lambda *_: None)
+        self.assertEqual(sorted(started), ["a", "b", "fmt"])
+        self.assertEqual(sorted(ended), ["a", "b"])
+
     def test_every_step_named_as_slowest_is_a_step_of_the_scripts(self):
         names = {s.id for s in S.script_steps()}
         self.assertEqual([i for i in S.SLOWEST if i not in names], [])
