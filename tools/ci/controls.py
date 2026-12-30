@@ -1103,13 +1103,21 @@ CONTROLS = [
     # of a run with the switch, and removes it only after the new compiler is installed at the end of a
     # run without it; release.sh refuses while it is there beside the compiler it takes, whatever the
     # later shell's environment says.
-    ("rattle/bootstrap/release.sh", "[ ! -e \"$compiler.kept-image\" ] || fail", "[ ! -e \"$compiler.kept-image.nothing\" ] || fail",
+    ("rattle/bootstrap/release.sh", '[ ! -e "$kept" ] || fail', '[ ! -e "$kept.nothing" ] || fail',
      "test_release_sh", ("test_a_kept_image_trace_is_refused_even_without_the_switch",
-                         "test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused")),
+                         "test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused",
+                         "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
+                         "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too")),
     # The trace is looked for beside the compiler that is taken, not at a fixed path: with RATTLE naming a
     # compiler of another checkout, the trace lying beside that file is the one that matters.
-    ("rattle/bootstrap/release.sh", "[ ! -e \"$compiler.kept-image\" ] || fail", "[ ! -e build/rattle.kept-image ] || fail",
-     "test_release_sh", "test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused"),
+    ("rattle/bootstrap/release.sh", 'for kept in "$compiler.kept-image" "$(realpath -m "$compiler").kept-image"; do', 'for kept in build/rattle.kept-image; do',
+     "test_release_sh", ("test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused",
+                         "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
+                         "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too")),
+    ("rattle/bootstrap/release.sh", ' "$(realpath -m "$compiler").kept-image"; do', '; do',
+     "test_release_sh", "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names"),
+    ("rattle/bootstrap/release.sh", 'for kept in "$compiler.kept-image" ', 'for kept in ',
+     "test_release_sh", "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too"),
     ("rattle/bootstrap.sh", ": > build/rattle.kept-image", ": > build/rattle.kept-image.nothing",
      "test_bootstrap_image", ("test_bootstrap_leaves_a_trace_when_the_switch_is_on",
                               "test_a_run_with_the_switch_leaves_the_trace_from_the_start")),
