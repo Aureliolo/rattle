@@ -2189,3 +2189,8 @@ files:
   - {"path": "rattle/tests/library/text/unicode.stdout", "change": "edited", "why": "What rustc 1.100.1 prints"}
   - {"path": "rattle/library/core/proofs/Values/Text/Char/Properties.antt", "change": "edited", "why": "How many blocks each level of the table has with Unicode 18"}
   - {"path": "rattle/library/core/proofs/Values/Text/Escape.antt", "change": "edited", "why": "Without the proof about the list of marks, which is gone"}
+  - {"path": "rattle/library/third_party/rust/core/src/cmp.rt", "change": "edited", "why": "`total_if` clauses that say when slice equality ends, by position: on `are_equal`, `PartialEq for &[A]` and `PartialEq for [A; N]` (#452)"}
+  - {"path": "rattle/library/third_party/rust/alloc/src/vec.rt", "change": "edited", "why": "`total_if` clause on `PartialEq for Vec`: positional element equality with a proof that the default guarantees still hold (#452)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Search.antt", "change": "edited", "why": "Answer the `are_equal-ends` and `are_equal-allowed` goals of `starts_with` and `ends_with` (#452)"}
+  - {"path": "rattle/library/alloc/proofs/Vec/Answers.antt", "change": "edited", "why": "The needs record of `PartialEq for Vec` (#452)"}
+  - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the needs record of `PartialEq for Vec` (#452)"}
