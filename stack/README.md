@@ -110,20 +110,20 @@ A stack crate that uses no other stack crate can be a package of [the package in
 | `Rattle.json` | The manifest that [`crates.bzl`](../rattle/bazel/crates.bzl) reads: `name`, `version` and `crates` (the one crate, at `path` `.`, with `deps` `["std"]`) |
 | `rattle.toml` | What the index records but no manifest holds: `license`, `description` and `repository` under `[package]`. Only `cargo rattle` reads it |
 
-`json`, `datetime`, `compress`, `http2` and `mail` have them. From a scratch folder (the archive is written to the folder you run in):
+`json`, `datetime`, `compress` and `http2` have both. From a scratch folder (the archive is written to the folder you run in):
 
 ```sh
 cargo-rattle pack /path/to/stack/json                    # json-0.1.0.zip and its sha256
 cargo-rattle publish /path/to/stack/json --index CHECKOUT # the index's entry; nothing is sent
 ```
 
-Upload the `.zip` as an asset of the release `v0.1.0` of `rattle-foundation/rattle` (not GitHub's archive of the tag), then run the same `publish` with `--submit`. [cargo-rattle](cargo-rattle/README.md) says what is checked. To bump a crate, change `version` in its `Rattle.json`; nothing else names it.
+Upload the `.zip` as an asset of the release `v0.1.0` of `rattle-foundation/rattle` (not GitHub's archive of the tag), then run the same `publish` with `--submit`. [cargo-rattle](cargo-rattle/README.md) says what is checked. To bump a crate, change `version` in its `Rattle.json`, and in the `packages` of each crate that uses it: `grep -l '"json": {"version"' stack/*/Rattle.json` lists those of `json`. `cargo-rattle metadata` in such a crate's folder says if the two differ.
 
 Three limits of the first packages, each with its cause:
 
 | Crate | Why it is not a package yet |
 |---|---|
-| any crate that uses another (`jobs`, `ws`, `log`, ...) | `crates.bzl` refuses `requires` and has no `deps` entry for a crate of another package, so a dependency can't be written down. `ws` also has a name of two letters, and the index wants three to 32 |
+| any crate that uses another (`jobs`, `ws`, `log`, ...) | Its `Rattle.json` names the other crate under `packages`, which `cargo rattle` reads. `crates.bzl` refuses that key in the manifest of a package, and `requires` too, so `cargo-rattle publish` refuses the crate. `ws` also has a name of two letters, and the index wants three to 64 |
 | `http` | `src/tests.rs` has `include_str!("heads.txt")`, and a package makes only `.rs`, `.rt` and `.antt` files visible to the build, so its tests could not build |
 | a crate with `tests/` or a `main.rs` | A package takes `src/`, `specs/`, `lemmas/` and `proofs/` and ignores the rest; one library crate per package |
 
@@ -160,4 +160,4 @@ A crate with contracts has a second question: does its *proof* notice a bug? `st
 
 A proof that notices a bug is not yet a contract that forbids it: a hand proof often breaks only because it cites a step that changed. `--look-again --keep FOLDER` takes the broken hand proofs away and proves once more. It answers `allowed`, `forbidden` or `open`. `allowed` is a proof with the bug in place, and may be a change that makes no difference. `forbidden` rests on values at which an `ensures` is false, checked by AnTT's kernel, in a function of which the proofs say nothing by hand but answers, and whose calls all say with an equation what they give. Most are `open`: nobody knows, so they don't count as caught. For each allowed one, `FOLDER` gets a patch with the bug and the proofs that accept it. `--only N` asks about one change of `--list`. `--case` asks the same of the cases in [planted-cheats](cargo-rattle/tests/fixtures/planted-cheats/README.md), whose source has its bug already: 12 is forbidden and 13 is allowed.
 
-CI runs `stack/test.sh` and `stack/controls.py` whenever `stack/` changes (the `stack library tests` job). The controls are split over the job's runners: `stack/controls.py --shard 2/3` runs the second of three parts, and the parts together are every control. A control builds again only the crate it changes and the crates that use it, and takes the others from one clean build (see `test.sh`), so its changed file must be in the crate it names or in one that crate uses. The nightly run builds the proofs of `crypto` and `http` when `main` has changed.
+CI runs `stack/test.sh` and `stack/controls.py` for the crates that a change to `stack/` reaches (the jobs `stage 1, stack tests (the affected crates)` and `stack, planted bugs`). The controls are split over the runners of the second: `stack/controls.py --shard 2/3` runs the second of three parts, and the parts together are every control. A control builds again only the crate it changes and the crates that use it, and takes the others from one clean build (see `test.sh`), so its changed file must be in the crate it names or in one that crate uses. The nightly run builds the proofs of `crypto` and `http` when `main` has changed.
