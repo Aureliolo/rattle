@@ -423,6 +423,17 @@ class WithTheRealCompiler(unittest.TestCase):
             self.assertEqual(code, 0, out + err)
             self.assertIn("1 passed", out)
 
+    def test_manifest_path_also_selects_the_doc_tests_after_the_unit_tests(self):
+        named = self.package.parent / "named"
+        write(named, {"Rattle.json": MANIFEST, "src/lib.rt": (
+            "/// ```\n/// assert!(false);\n/// ```\npub fn example() {}\n"
+            "#[test]\nfn unit() {}\n")})
+        with _cwd(self.package):
+            code, out, err = run_cargo_rattle("test", "--compiler", REAL, "--manifest-path", "../named/Rattle.json")
+        self.assertIn("test unit ... ok", out)
+        self.assertIn("example (line 1) ... FAILED", out)
+        self.assertEqual(code, 101, out + err)
+
     def test_a_test_can_start_its_own_program_again(self):
         write(self.package, {"tests/again.rt": """\
             #[test]
