@@ -10240,7 +10240,7 @@ def _cfg_is_test_only(body: list[str]) -> bool:
     """
     if len(body) < 4 or body[0] != "cfg" or body[1] != "(" or body[-1] != ")":
         return False
-    tokens = body[2:-1]
+    tokens = body[2:-2] if body[-2] == "," else body[2:-1]
 
     def parse(pos: int, test_on: bool) -> tuple[bool, bool, int] | None:
         """Parse one cfg predicate starting at POS; return (can_be_true, can_be_false, next_pos)."""
