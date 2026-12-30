@@ -130,6 +130,12 @@ CONTROLS = [
      'test_workflow_rules', 'test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request'),
     ('.github/workflows/contracts.yml', "      - name: Compare the contracts with the base\n        if: ${{ github.event_name == 'pull_request' }}\n", '      - name: Compare the contracts with the base\n',
      'test_workflow_rules', 'test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request'),
+    # --- check.py: Ctrl-C starts no step that was still waiting
+    ("tools/check.py", "pool.shutdown(wait=False, cancel_futures=True)", "pool.shutdown(wait=False)",
+     "test_steps", "test_after_ctrl_c_no_waiting_step_starts_and_the_running_ones_are_waited_for"),
+    ("tools/check.py", "except BaseException:   # Ctrl-C", "except Exception:   # Ctrl-C",
+     "test_steps", "test_after_ctrl_c_no_waiting_step_starts_and_the_running_ones_are_waited_for"),
+
     # --- check.py: the slowest steps start first
     ("tools/check.py", "for step in sorted(quick, key=S.start_order)}", "for step in quick}",
      "test_steps", "test_the_slowest_steps_start_first_and_the_report_keeps_the_order_of_the_list"),
