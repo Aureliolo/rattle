@@ -19,15 +19,17 @@ use crate::proved_core::{
 
 ghost {
     from Rattle.poly_roots.specs.Arith use
-        mk_gauss, nat_val, q_eqb, q_frac, q_ltb, q_nat, q_neg, q_one, q_sub, q_zero, rat_val_raw
+        Gauss, gauss_eqb, gauss_one, gauss_zero, list_map, mk_gauss, nat_val, poly_deriv,
+        poly_eval, q_eqb, q_frac, q_ltb, q_nat, q_neg, q_one, q_sub, q_zero, rat_val_raw,
+        seg_box_contains
 };
 ghost {
     from Rattle.poly_roots.specs.Solver use
-        spec_counts_match, spec_edge_point_q, spec_grid_step_q, spec_header_valid, spec_isolate_params,
+        spec_counts_match, spec_edge_point_q, spec_grid_step_q, spec_header_valid, spec_rbox_corner_q, spec_isolate_params,
         spec_mem_u64, spec_mult_entry_valid, spec_rect_disjoint_q, spec_root_box_valid_q,
         spec_side_len_bounds, spec_split_counts_conserved, spec_winding_unit
 };
-ghost { from native.List use get_elem? };
+ghost { from native.List use get_elem?, get_or };
 ghost { from std.Option use none, some };
 
 /// Proved certificate header validity check: schema == 1, bits <= 4096,
@@ -634,7 +636,83 @@ pub(crate) fn isolate(
                           × (rc.factor < length c.factors)
                           × elim (get_elem? c.factors rc.factor) [
                               none ↦ ⊥
-                            | some fc ↦ rc.multiplicity ≡ fc.multiplicity
+                            | some fc ↦
+                              (rc.multiplicity ≡ fc.multiplicity)
+                              × ((s : ℕ) → s < 4 →
+                                  elim (get_elem? rc.factor_edges s) [
+                                      none ↦ ⊥
+                                    | some ts ↦
+                                        (i : ℕ) → i + 1 < length ts →
+                                            elim (get_elem? ts i) [
+                                                none ↦ ⊤
+                                              | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                                    none ↦ ⊤
+                                                  | some uv ↦
+                                                      (z : Gauss) →
+                                                          seg_box_contains
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).im
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).im
+                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).im
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).im
+                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                                              z
+                                                          → ¬ (poly_eval
+                                                              (list_map
+                                                                  (λ c. mk_gauss
+                                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                                  fc.poly.coeffs)
+                                                              z ≡ gauss_zero)
+                                                ]
+                                            ]
+                                  ])
                           ]
                     ]
           | Err _ ↦ ⊤
@@ -654,6 +732,68 @@ pub(crate) fn isolate(
                       | some fa ↦ elim (get_elem? c.factors fj) [
                             none ↦ ⊤
                           | some fb ↦ ¬ (fa.multiplicity ≡ fb.multiplicity)
+                        ]
+                    ])
+          | Err _ ↦ ⊤
+        ]
+    }
+    ensures ok_factors_monic_sqf_coprime {
+        elim result [
+            Ok c ↦
+                ((fi : ℕ) → fi < length c.factors →
+                    elim (get_elem? c.factors fi) [
+                        none ↦ ⊤
+                      | some fc ↦
+                          (gauss_eqb
+                              (get_or
+                                  (list_map
+                                      (λ c. mk_gauss
+                                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                      fc.poly.coeffs)
+                                  (length fc.poly.coeffs - 1)
+                                  gauss_zero)
+                              gauss_one ≡ true)
+                          × ((z : Gauss) →
+                              poly_eval
+                                  (list_map
+                                      (λ c. mk_gauss
+                                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                      fc.poly.coeffs)
+                                  z ≡ gauss_zero
+                              → poly_eval
+                                  (poly_deriv
+                                      (list_map
+                                          (λ c. mk_gauss
+                                              (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                              (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                          fc.poly.coeffs))
+                                  z ≡ gauss_zero
+                              → ⊥)
+                    ])
+                × ((fi fj : ℕ) → fj < fi → fi < length c.factors →
+                    elim (get_elem? c.factors fi) [
+                        none ↦ ⊤
+                      | some fa ↦ elim (get_elem? c.factors fj) [
+                            none ↦ ⊤
+                          | some fb ↦
+                              (z : Gauss) →
+                                  poly_eval
+                                      (list_map
+                                          (λ c. mk_gauss
+                                              (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                              (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                          fa.poly.coeffs)
+                                      z ≡ gauss_zero
+                                  → poly_eval
+                                      (list_map
+                                          (λ c. mk_gauss
+                                              (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                              (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                          fb.poly.coeffs)
+                                      z ≡ gauss_zero
+                                  → ⊥
                         ]
                     ])
           | Err _ ↦ ⊤
@@ -879,6 +1019,88 @@ pub(crate) fn isolate(
 // never calls `isolate`, `contour`, or `squarefree_factors`.
 // =========================================================================
 
+/// Exact box corner helper matching `spec_rbox_corner_q` (0=BL, 1=BR, 2=TR, 3=TL, 4=BL).
+pub(crate) fn rbox_corner(rbox: &RectBox, idx: usize) -> Gaussian
+    ensures exact {
+        mk_gauss
+            (rat_val_raw result.re.n.neg result.re.n.mag.v result.re.d.v)
+            (rat_val_raw result.im.n.neg result.im.n.mag.v result.im.d.v)
+            ≡ spec_rbox_corner_q
+                (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                idx
+    }
+{
+    if idx == 0 {
+        Gaussian::from_pair(rbox.x0.clone(), rbox.y0.clone())
+    } else if idx == 1 {
+        Gaussian::from_pair(rbox.x1.clone(), rbox.y0.clone())
+    } else if idx == 2 {
+        Gaussian::from_pair(rbox.x1.clone(), rbox.y1.clone())
+    } else if idx == 3 {
+        Gaussian::from_pair(rbox.x0.clone(), rbox.y1.clone())
+    } else {
+        Gaussian::from_pair(rbox.x0.clone(), rbox.y0.clone())
+    }
+}
+
+/// Checks via shifted-Taylor interval enclosure that `p` excludes zero across the
+/// entire bounding box `seg_box_contains(x, y)`.
+pub(crate) fn check_segment_enclosure(p: &Poly, x: &Gaussian, y: &Gaussian) -> bool
+    ensures sound {
+        result ≡ true → (z : Gauss) →
+            seg_box_contains
+                (mk_gauss
+                    (rat_val_raw x.now.re.n.neg x.now.re.n.mag.v x.now.re.d.v)
+                    (rat_val_raw x.now.im.n.neg x.now.im.n.mag.v x.now.im.d.v))
+                (mk_gauss
+                    (rat_val_raw y.now.re.n.neg y.now.re.n.mag.v y.now.re.d.v)
+                    (rat_val_raw y.now.im.n.neg y.now.im.n.mag.v y.now.im.d.v))
+                z
+            → ¬ (poly_eval
+                (list_map
+                    (λ c. mk_gauss
+                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                    p.now.coeffs)
+                z ≡ gauss_zero)
+    }
+{
+    match enclosure(p, x, y) {
+        Some(enc) => enc.excludes_zero_flag() == 1,
+        None => false,
+    }
+}
+
+/// Checks `gcd(a, b) == 1`, proving `a` and `b` share no Gaussian rational root.
+pub(crate) fn polys_coprime(a: &Poly, b: &Poly) -> bool
+    ensures sound {
+        result ≡ true → (z : Gauss) →
+            poly_eval
+                (list_map
+                    (λ c. mk_gauss
+                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                    a.now.coeffs)
+                z ≡ gauss_zero
+            → poly_eval
+                (list_map
+                    (λ c. mk_gauss
+                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                    b.now.coeffs)
+                z ≡ gauss_zero
+            → ⊥
+    }
+{
+    match Poly::gcd(a.clone(), b.clone()) {
+        Some(g) => g.is_one(),
+        None => false,
+    }
+}
+
 /// Checks that a contour side grid `ts` has length >= 2, starts at 0, ends at 1,
 /// and is strictly increasing within `[0, 1]`.
 pub(crate) fn verify_side_grid(ts: &[Rat]) -> bool
@@ -971,20 +1193,100 @@ pub(crate) fn verify_contour(
                   ])
         ]
     }
+    ensures zero_free_segments {
+        elim result [
+            None ↦ ⊤
+          | Some _ ↦
+              (s : ℕ) → s < 4 →
+                  elim (get_elem? edges.now s) [
+                      none ↦ ⊥
+                    | some ts ↦
+                        (i : ℕ) → i + 1 < length ts →
+                            elim (get_elem? ts i) [
+                                none ↦ ⊤
+                              | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                    none ↦ ⊤
+                                  | some uv ↦
+                                      (z : Gauss) →
+                                          seg_box_contains
+                                              (spec_edge_point_q
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      s).re
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      s).im
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      (s + 1)).re
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      (s + 1)).im
+                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                              (spec_edge_point_q
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      s).re
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      s).im
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      (s + 1)).re
+                                                  (spec_rbox_corner_q
+                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                                      (s + 1)).im
+                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                              z
+                                          → ¬ (poly_eval
+                                              (list_map
+                                                  (λ c. mk_gauss
+                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                  p.now.coeffs)
+                                              z ≡ gauss_zero)
+                                ]
+                            ]
+                  ]
+        ]
+    }
 {
     if edges.len() != 4 || !rbox.x0.lt(&rbox.x1) || !rbox.y0.lt(&rbox.y1) {
         return None;
     }
-    let cs = rbox.corners();
     let mut ray_codes: Vec<u64> = Vec::new();
     let mut excl_flags: Vec<u64> = Vec::new();
     let mut total_segs: u64 = 0;
 
     let mut side: usize = 0;
     while side < 4 {
-        let a = cs.get(side)?;
-        let next_side = side.checked_add(1)?;
-        let b = cs.get(next_side)?;
+        let a = rbox_corner(rbox, side);
+        let next_side = side + 1;
+        let b = rbox_corner(rbox, next_side);
         let ts = &edges[side];
         if !verify_side_len_bounds(edges.len(), ts.len()) || !verify_side_grid(ts) {
             return None;
@@ -997,20 +1299,18 @@ pub(crate) fn verify_contour(
         let mut i: usize = 0;
         let lim = ts.len() - 1;
         while i < lim {
-            let t = ts.get(i)?;
-            let next_i = i.checked_add(1)?;
-            let u = ts.get(next_i)?;
+            let t = &ts[i];
+            let next_i = i + 1;
+            let u = &ts[next_i];
             if t.lt(&Rat::zero()) || !t.lt(u) || u.gt(&Rat::one()) {
                 return None;
             }
-            let x = edge_point(a, b, t);
-            let y = edge_point(a, b, u);
-            let enc = enclosure(p, &x, &y)?;
-            let flag = enc.excludes_zero_flag();
-            if flag != 1 {
+            let x = edge_point(&a, &b, t);
+            let y = edge_point(&a, &b, u);
+            if !check_segment_enclosure(p, &x, &y) {
                 return None;
             }
-            excl_flags.push(flag);
+            excl_flags.push(1u64);
             let za = p.eval_at(&x);
             let zb = p.eval_at(&y);
             let code = segment_ray_code(&za, &zb);
@@ -1151,6 +1451,133 @@ pub(crate) fn verify_factors_header_distinct(factors: &[FactorCert], n_u64: u64)
     true
 }
 
+/// Validates every factor entry (degree budget checked before GCDs, monic leading
+/// coefficient, square-free via `gcd(f, f') == 1`, pairwise coprime via
+/// `gcd(f_i, f_j) == 1`) and builds `(prod f_i^{m_i}, prod f_i)`.
+pub(crate) fn verify_factors_and_build_products(
+    factors: &[FactorCert],
+    n_u64: u64,
+) -> Option<(Poly, Poly)>
+    requires { n_u64 < 4294967296 }
+    ensures sound {
+        elim result [
+            None ↦ ⊤
+          | Some _ ↦
+              ((fi : ℕ) → fi < length factors.now →
+                  elim (get_elem? factors.now fi) [
+                      none ↦ ⊤
+                    | some fc ↦
+                        (gauss_eqb
+                            (get_or
+                                (list_map
+                                    (λ c. mk_gauss
+                                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                    fc.poly.coeffs)
+                                (length fc.poly.coeffs - 1)
+                                gauss_zero)
+                            gauss_one ≡ true)
+                        × ((z : Gauss) →
+                            poly_eval
+                                (list_map
+                                    (λ c. mk_gauss
+                                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                    fc.poly.coeffs)
+                                z ≡ gauss_zero
+                            → poly_eval
+                                (poly_deriv
+                                    (list_map
+                                        (λ c. mk_gauss
+                                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                        fc.poly.coeffs))
+                                z ≡ gauss_zero
+                            → ⊥)
+                  ])
+              × ((fi fj : ℕ) → fj < fi → fi < length factors.now →
+                  elim (get_elem? factors.now fi) [
+                      none ↦ ⊤
+                    | some fa ↦ elim (get_elem? factors.now fj) [
+                          none ↦ ⊤
+                        | some fb ↦
+                            (z : Gauss) →
+                                poly_eval
+                                    (list_map
+                                        (λ c. mk_gauss
+                                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                        fa.poly.coeffs)
+                                    z ≡ gauss_zero
+                                → poly_eval
+                                    (list_map
+                                        (λ c. mk_gauss
+                                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                        fb.poly.coeffs)
+                                    z ≡ gauss_zero
+                                → ⊥
+                      ]
+                  ])
+        ]
+    }
+{
+    let mut mseen: Vec<u64> = Vec::new();
+    let mut product = Poly::one();
+    let mut sf = Poly::one();
+    let mut degree_acc: u64 = 0;
+
+    let mut fi: usize = 0;
+    while fi < factors.len() {
+        let fc = &factors[fi];
+        let m = fc.multiplicity;
+        if !verify_mult_entry(m, n_u64, &mseen) {
+            return None;
+        }
+        mseen.push(m);
+
+        // Monic and non-constant; validate degree budget BEFORE expensive GCDs
+        if fc.poly.coeffs.len() < 2 {
+            return None;
+        }
+        let lead = fc.poly.leading()?;
+        if !lead.is_one() {
+            return None;
+        }
+        let f_deg = fc.poly.degree() as u64;
+        if f_deg > n_u64 || degree_acc > n_u64 {
+            return None;
+        }
+        degree_acc = cert_degree_step(degree_acc, f_deg, m, n_u64);
+        if degree_acc > n_u64 {
+            return None;
+        }
+
+        // Square-free: gcd(a, a') == 1
+        if !polys_coprime(&fc.poly, &fc.poly.deriv()) {
+            return None;
+        }
+
+        // Pairwise coprime against earlier factors
+        let mut pj: usize = 0;
+        while pj < fi {
+            if !polys_coprime(&fc.poly, &factors[pj].poly) {
+                return None;
+            }
+            pj += 1;
+        }
+        product = product.mul(&fc.poly.pow_u64(m));
+        sf = sf.mul(&fc.poly);
+
+        fi += 1;
+    }
+
+    if degree_acc != n_u64 {
+        return None;
+    }
+    Some((product, sf))
+}
+
 /// Verifies every root's factor attribution, multiplicity agreement, and both
 /// square-free and factor unit-winding contours, accumulating per-factor root
 /// counts and total multiplicity.
@@ -1175,7 +1602,83 @@ pub(crate) fn verify_root_contours_and_factors(
                         × (rc.factor < length factors.now)
                         × elim (get_elem? factors.now rc.factor) [
                             none ↦ ⊥
-                          | some fc ↦ rc.multiplicity ≡ fc.multiplicity
+                          | some fc ↦
+                              (rc.multiplicity ≡ fc.multiplicity)
+                              × ((s : ℕ) → s < 4 →
+                                  elim (get_elem? rc.factor_edges s) [
+                                      none ↦ ⊥
+                                    | some ts ↦
+                                        (i : ℕ) → i + 1 < length ts →
+                                            elim (get_elem? ts i) [
+                                                none ↦ ⊤
+                                              | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                                    none ↦ ⊤
+                                                  | some uv ↦
+                                                      (z : Gauss) →
+                                                          seg_box_contains
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).im
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).im
+                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).im
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).im
+                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                                              z
+                                                          → ¬ (poly_eval
+                                                              (list_map
+                                                                  (λ c. mk_gauss
+                                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                                  fc.poly.coeffs)
+                                                              z ≡ gauss_zero)
+                                                ]
+                                            ]
+                                  ])
                         ]
                   ])
         ]
@@ -1267,7 +1770,83 @@ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
                   × (rc.factor < length cert.now.factors)
                   × elim (get_elem? cert.now.factors rc.factor) [
                       none ↦ ⊥
-                    | some fc ↦ rc.multiplicity ≡ fc.multiplicity
+                    | some fc ↦
+                              (rc.multiplicity ≡ fc.multiplicity)
+                              × ((s : ℕ) → s < 4 →
+                                  elim (get_elem? rc.factor_edges s) [
+                                      none ↦ ⊥
+                                    | some ts ↦
+                                        (i : ℕ) → i + 1 < length ts →
+                                            elim (get_elem? ts i) [
+                                                none ↦ ⊤
+                                              | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                                    none ↦ ⊤
+                                                  | some uv ↦
+                                                      (z : Gauss) →
+                                                          seg_box_contains
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).im
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).im
+                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      s).im
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).re
+                                                                  (spec_rbox_corner_q
+                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                                      (s + 1)).im
+                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                                              z
+                                                          → ¬ (poly_eval
+                                                              (list_map
+                                                                  (λ c. mk_gauss
+                                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                                  fc.poly.coeffs)
+                                                              z ≡ gauss_zero)
+                                                ]
+                                            ]
+                                  ])
                   ]
             ]
     }
@@ -1284,6 +1863,65 @@ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
                   | some fa ↦ elim (get_elem? cert.now.factors fj) [
                         none ↦ ⊤
                       | some fb ↦ ¬ (fa.multiplicity ≡ fb.multiplicity)
+                    ]
+                ])
+    }
+    ensures factors_monic_sqf_coprime {
+        result ≡ true →
+            ((fi : ℕ) → fi < length cert.now.factors →
+                elim (get_elem? cert.now.factors fi) [
+                    none ↦ ⊤
+                  | some fc ↦
+                      (gauss_eqb
+                          (get_or
+                              (list_map
+                                  (λ c. mk_gauss
+                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                  fc.poly.coeffs)
+                              (length fc.poly.coeffs - 1)
+                              gauss_zero)
+                          gauss_one ≡ true)
+                      × ((z : Gauss) →
+                          poly_eval
+                              (list_map
+                                  (λ c. mk_gauss
+                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                  fc.poly.coeffs)
+                              z ≡ gauss_zero
+                          → poly_eval
+                              (poly_deriv
+                                  (list_map
+                                      (λ c. mk_gauss
+                                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                      fc.poly.coeffs))
+                              z ≡ gauss_zero
+                          → ⊥)
+                ])
+            × ((fi fj : ℕ) → fj < fi → fi < length cert.now.factors →
+                elim (get_elem? cert.now.factors fi) [
+                    none ↦ ⊤
+                  | some fa ↦ elim (get_elem? cert.now.factors fj) [
+                        none ↦ ⊤
+                      | some fb ↦
+                          (z : Gauss) →
+                              poly_eval
+                                  (list_map
+                                      (λ c. mk_gauss
+                                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                      fa.poly.coeffs)
+                                  z ≡ gauss_zero
+                              → poly_eval
+                                  (list_map
+                                      (λ c. mk_gauss
+                                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                      fb.poly.coeffs)
+                                  z ≡ gauss_zero
+                              → ⊥
                     ]
                 ])
     }
@@ -1307,81 +1945,10 @@ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
         return false;
     }
 
-    let mut mseen: Vec<u64> = Vec::new();
-    let mut product = Poly::one();
-    let mut sf = Poly::one();
-    let mut degree_acc: u64 = 0;
-
-    let mut fi: usize = 0;
-    while fi < cert.factors.len() {
-        let fc = match cert.factors.get(fi) {
-            Some(v) => v,
-            None => return false,
-        };
-        let m = fc.multiplicity;
-        if !verify_mult_entry(m, n_u64, &mseen) {
-            return false;
-        }
-        mseen.push(m);
-
-        // Monic and non-constant; validate degree budget BEFORE expensive GCDs
-        if fc.poly.coeffs.len() < 2 {
-            return false;
-        }
-        let lead = match fc.poly.leading() {
-            Some(c) => c,
-            None => return false,
-        };
-        if !lead.is_one() {
-            return false;
-        }
-        let f_deg = fc.poly.degree() as u64;
-        if f_deg > n_u64 || degree_acc > n_u64 {
-            return false;
-        }
-        degree_acc = cert_degree_step(degree_acc, f_deg, m, n_u64);
-        if degree_acc > n_u64 {
-            return false;
-        }
-
-        // Square-free: gcd(a, a') == 1
-        let g_sqf = match Poly::gcd(fc.poly.clone(), fc.poly.deriv()) {
-            Some(g) => g,
-            None => return false,
-        };
-        if !g_sqf.is_one() {
-            return false;
-        }
-
-        // Pairwise coprime against earlier factors
-        let mut pj: usize = 0;
-        while pj < fi {
-            if let Some(prev_fc) = cert.factors.get(pj) {
-                let g_pair = match Poly::gcd(fc.poly.clone(), prev_fc.poly.clone()) {
-                    Some(g) => g,
-                    None => return false,
-                };
-                if !g_pair.is_one() {
-                    return false;
-                }
-            }
-            pj = match pj.checked_add(1) {
-                Some(v) => v,
-                None => return false,
-            };
-        }
-        product = product.mul(&fc.poly.pow_u64(m));
-        sf = sf.mul(&fc.poly);
-
-        fi = match fi.checked_add(1) {
-            Some(v) => v,
-            None => return false,
-        };
-    }
-
-    if degree_acc != n_u64 {
-        return false;
-    }
+    let (product, sf) = match verify_factors_and_build_products(&cert.factors, n_u64) {
+        Some(pair) => pair,
+        None => return false,
+    };
     let p_monic = match p.monic() {
         Some(pm) => pm,
         None => return false,

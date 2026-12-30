@@ -99,6 +99,15 @@ spec_grid_step_q t u =
         (cond (Q.ltb Q.𝟙 u) false true)
         false)
 
+
+-- Exact Gaussian corner of an axis-aligned rational box matching `solver::rbox_corner`.
+abbrev pub spec_rbox_corner_q : ℚ → ℚ → ℚ → ℚ → ℕ → A.Gauss
+spec_rbox_corner_q x0 x1 y0 y1 zero = A.mk_gauss x0 y0
+spec_rbox_corner_q x0 x1 y0 y1 (suc zero) = A.mk_gauss x1 y0
+spec_rbox_corner_q x0 x1 y0 y1 (suc (suc zero)) = A.mk_gauss x1 y1
+spec_rbox_corner_q x0 x1 y0 y1 (suc (suc (suc zero))) = A.mk_gauss x0 y1
+spec_rbox_corner_q x0 x1 y0 y1 _ = A.mk_gauss x0 y0
+
 -- Exact rational edge interpolation matching `solver::edge_point(a, b, t)`.
 abbrev pub spec_edge_point_q : ℚ → ℚ → ℚ → ℚ → ℚ → A.Gauss
 spec_edge_point_q ax ay bx by t =
