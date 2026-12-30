@@ -8,6 +8,9 @@
 //! from a wait that was dropped; either way it only makes a task try again. The
 //! kernel takes out a socket that is closed.
 
+// Here and not at the `mod`: test.sh asks rustc which files it read, and a file that no `mod` leads to is an error.
+#![cfg(target_os = "linux")]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};

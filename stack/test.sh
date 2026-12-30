@@ -146,6 +146,11 @@ if [ -z "${STACK_JOBS:-}" ] && [ "$jobs_limit" -gt 8 ]; then
   jobs_limit=8
 fi
 
+# A shell of macOS lets a program have 256 files open, and the tests of `server` need more.
+if [ "$(ulimit -Sn)" != unlimited ] && [ "$(ulimit -Sn)" -lt 1024 ]; then
+  ulimit -Sn 1024 2> /dev/null || ulimit -Sn "$(ulimit -Hn)" 2> /dev/null || :
+fi
+
 out=${STACK_OUT:-$(mktemp -d)}
 mkdir -p "$out"
 want=" $* "
