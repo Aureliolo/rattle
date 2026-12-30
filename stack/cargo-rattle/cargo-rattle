@@ -10106,6 +10106,16 @@ class _Function:
         self.has_body = True
         self.spelling = name  # as the compiler spells it in the module that it writes: `mod-Trait-name`
         self.doubts = []  # why the compiler may not have seen it as written (a cfg, a path, a macro)
+        self.same_impls = None  # the names of the impls spelled like its own, and of their functions
+
+
+def _is_named(fn, named):
+    """Whether NAMED has the function. Of impls with one spelling, the compiler numbers one that waits for a macro
+    after the others, so a number does not say which impl it is: each of them that has this function must be there."""
+    if fn.same_impls is None:
+        return fn.spelling in named
+    impls, functions = fn.same_impls
+    return sum("%s-%s" % (impl, fn.name) in named for impl in impls) == functions.count(fn.name)
 
 
 class _Scan:
@@ -10550,9 +10560,25 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
         return outer, inner, i
 
     def items(i, folder, path, flags, in_test, until_brace, trail, doubt):
-        impl_counts = {}
+        impl_counts, same_impls = {}, {}  # of this module's `impl` blocks, by spelling
+        conditional, calls = set(), False  # the spellings under a `#[cfg]`, and whether a macro is called here
+
+        def number_doubts():
+            """`status` cannot count an `impl` under a `#[cfg]`, or one that a macro writes, so it cannot say
+            which number the compiler gave to the others of that spelling."""
+            for first, (impls, _, functions) in same_impls.items():
+                if first in conditional:
+                    why = "an `impl` of this spelling that is under a `#[cfg]`"
+                elif calls and len(impls) > 1:
+                    why = "a macro call beside `impl`s of one spelling"
+                else:
+                    continue
+                for fn in functions:
+                    fn.doubts.append(why)
+
         while i < n:
             if lexemes[i][0] == "}":
+                number_doubts()
                 return i + 1 if until_brace else i
             outer, inner, i = attributes(i)
             for body in inner:
@@ -10645,11 +10671,23 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 head = [x[0] for x in lexemes[i:j]]
                 label = _impl_label(head)
                 if j < n and lexemes[j][0] == "{":
-                    spelling = _impl_spelling(head)
-                    if word == "impl" and not (in_test or cfg_test) and not here:
+                    spelling = first = _impl_spelling(head)
+                    is_impl = word == "impl" and not (in_test or cfg_test)
+                    if is_impl and here:
+                        conditional.add(first)
+                    elif is_impl:
                         spelling = _fresh_impl_spelling(impl_counts, spelling)
+                    before = len(scan.functions)
                     i = items(j + 1, folder, path + [label], set(flags), in_test or cfg_test, True,
                               trail + (spelling,), doubt + here)
+                    if is_impl:
+                        impls, names, functions = same_impls.setdefault(first, ([], [], []))
+                        functions += scan.functions[before:]
+                        if not here:
+                            impls.append("-".join(trail + (spelling,)))
+                            for fn in scan.functions[before:]:
+                                fn.same_impls = (impls, names)
+                                names.append(fn.name)
                 else:
                     i = j + 1
                 continue
@@ -10664,6 +10702,7 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 last += 2
             if last + 1 < n and lexemes[last + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", lexemes[last][0]):
                 scan.item_calls += 1
+                calls = True
             if i + 1 < n and lexemes[i + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", word or ""):
                 scan.macros += 1  # a call at item level may write functions
                 end = skip_item(i)
@@ -10671,6 +10710,7 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 i = end
                 continue
             i = skip_item(i)
+        number_doubts()
         return i
 
     def foreign_block(i, path, abi):
@@ -11303,7 +11343,7 @@ def status_report(project, target, everything=False, compiler=None):
                     why_not_seen = "under " + ", ".join(fn.doubts) + ", so the compiler may not have seen it as written"
                 elif named is None:
                     why_not_seen = "the proof record has no list of named functions from the compiler"
-                elif fn.spelling not in named:
+                elif not _is_named(fn, named):
                     why_not_seen = "the proof names no function `%s`" % fn.spelling
                 else:
                     why_not_seen = None
