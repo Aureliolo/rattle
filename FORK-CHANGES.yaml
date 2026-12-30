@@ -2158,3 +2158,5 @@ files:
   - {"path": "rattle/library/core/proofs/Sequences/Search.antt", "change": "edited", "why": "Answer the `are_equal-ends` and `are_equal-allowed` goals of `starts_with` and `ends_with` (#452)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Answers.antt", "change": "edited", "why": "The needs record of `PartialEq for Vec` (#452)"}
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the needs record of `PartialEq for Vec` (#452)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route"}
