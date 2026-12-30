@@ -782,7 +782,7 @@ def write_program_entry(name, entry):
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     old = packages.get(name)
     packages[name] = entry
-    write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
+    write_plain(prog, manifest_text(prog_manifest, prog))
     return old, prog_manifest["packages"]
 
 
@@ -944,7 +944,7 @@ def add_folder(given, index=None):
     if old == new and not needed:
         print("cargo rattle: %s %s is %s already" % (name, visible(version), visible(path)))
         return
-    write_plain(prog, json.dumps(program, indent=2) + "\n")
+    write_plain(prog, manifest_text(program, prog))
     print("cargo rattle: added %s %s (%s)" % (name, visible(version), visible(path)))
     for other, entry in needed:
         print("cargo rattle: added %s %s (%s), which %s needs"
@@ -1251,7 +1251,7 @@ def cmd_add(args):
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     packages[name] = {
         "version": version, "url": url, "sha256": digest}
-    write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
+    write_plain(prog, manifest_text(prog_manifest, prog))
     print("cargo rattle: added %s %s" % (name, visible(version)))
     print("  sha256: %s" % digest)
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
@@ -1367,7 +1367,7 @@ def cmd_remove(args):
     if args.dry_run:
         print("cargo rattle: warning: not writing %s, because of --dry-run" % MANIFEST)
         return
-    write_plain(path, json.dumps(data, indent=2) + "\n")
+    write_plain(path, manifest_text(data, path))
     print("cargo rattle: wrote %s" % (path.relative_to(ws.root).as_posix() if ws else path.name))
     if gone:
         print("  take it out of `use_repo` in MODULE.bazel and out of `deps` too, if it is there")
@@ -1631,6 +1631,19 @@ def _json_object(path):
     if type(data) is not dict:
         die("%s is not a JSON object" % path)
     return data
+
+
+# Characters that no reader sees and that change how a line reads: a manifest that `cargo rattle` writes has them as
+# escapes, and half of a surrogate pair too, which no file can hold.
+_ESCAPED_IN_JSON = re.compile("[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
+def manifest_text(data, path):
+    """The text for the manifest PATH with DATA in it. Letters outside ASCII stay as they are, unless the file has
+    none: then what it has are escapes, and those stay. A byte order mark in front is no letter."""
+    old = read_regular(path, MOST_MANIFEST)
+    text = json.dumps(data, indent=2, ensure_ascii=old is not None and old.removeprefix(b"\xef\xbb\xbf").isascii()) + "\n"
+    return _ESCAPED_IN_JSON.sub(lambda c: "\\u%04x" % ord(c.group()), text)
 
 
 def _member_pattern(text, key, where):
@@ -7660,7 +7673,7 @@ def cmd_update(args):
               % (MANIFEST, LOCK_FILE))
         return
     for file, data in writes:
-        write_plain(file, json.dumps(data, indent=2) + "\n")
+        write_plain(file, manifest_text(data, file))
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
