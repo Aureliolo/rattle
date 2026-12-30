@@ -20229,6 +20229,13 @@ def _name_guess(name):
     return re.sub(r"[^a-z0-9_-]", "", text.lower().replace(" ", "-"))
 
 
+# The words of KEYWORDS in rattle/compiler/syntax/src/keyword.rt, without those that `_reserved_crate_name` names itself.
+_KEYWORDS = frozenset("""
+    abstract as async await become box break const continue do dyn else ensures enum false final fn for gen ghost if impl in let
+    loop macro match mod move mut override priv pub ref requires return static struct trait true try type typeof unsafe unsized
+    virtual where while yield""".split())
+
+
 def _reserved_crate_name(name):
     cname = crate_name_for(name)
     if cname in _WINDOWS_DEVICES:
@@ -20239,6 +20246,8 @@ def _reserved_crate_name(name):
     # the path `use` for an object's list of versions.
     if cname in ("crate", "extern", "self", "super", "use"):
         return "`%s` is reserved by the compiler" % name
+    if cname in _KEYWORDS:  # the compiler takes such a crate, but there is no `r#match` for a crate
+        return "`%s` is a keyword of Rattle, so no `.rt` file could name its crate" % name
     return None
 
 
@@ -20441,8 +20450,11 @@ def _bazel_targets(root, build):
             if (len(fields) != len(call.keywords) or None in fields or len(call.args) > 1
                     or (call.args and "name" in fields)):
                 raise ValueError("need named arguments after the target name, each given once")
-            if not _CRATE_NAME.fullmatch(name) or len(name) > 200 or package_name_problem(name):
+            if not _CRATE_NAME.fullmatch(name) or len(name) > 200:
                 raise ValueError("not an available crate name")
+            problem = package_name_problem(name)
+            if problem:
+                raise ValueError(problem)
             if ":" in path or "\\" in path:
                 raise ValueError("not a package path")
             deps, settings = _bazel_crate(folder, package, kind, fields)
