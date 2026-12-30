@@ -370,6 +370,20 @@ pub(crate) fn within_depth(expr: &Expr) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses a list of columns, given by their numbers in `table`, that has one of them twice. The numbers are all below
+/// the width of the table, so one flag each finds the repeat in one walk, where looking back over the list takes its
+/// square.
+fn named_once(targets: impl Iterator<Item = usize>, table: &Table) -> Result<(), String> {
+    let mut named = vec![false; table.columns.len()];
+    for target in targets {
+        if named[target] {
+            return Err("a column is named twice".into());
+        }
+        named[target] = true;
+    }
+    Ok(())
+}
+
 /// Runs one statement that is not BEGIN, COMMIT or ROLLBACK (those belong
 /// to the caller, who owns the copies).
 pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Result<Output, String> {
@@ -403,15 +417,7 @@ pub(crate) fn run_changed(tables: &mut Tables, statement: &Statement, params: &[
                 Some(names) => names.iter().map(|n| table.column(n)).collect::<Result<_, _>>()?,
                 None => (0..table.columns.len()).collect(),
             };
-            // A column is named twice when its number is met twice. The numbers are all below the width of the table,
-            // so one flag each finds the repeat in one walk, where looking back over the list takes its square.
-            let mut named = vec![false; table.columns.len()];
-            for &target in &targets {
-                if named[target] {
-                    return Err("a column is named twice".into());
-                }
-                named[target] = true;
-            }
+            named_once(targets.iter().copied(), table)?;
             if table.rows.len() + rows.len() > MAX_ROWS {
                 return Err(format!("a table holds {MAX_ROWS} rows at most"));
             }
@@ -438,6 +444,11 @@ pub(crate) fn run_changed(tables: &mut Tables, statement: &Statement, params: &[
         Statement::Update { table: name, set, filter } => {
             let table = tables.get_mut(name).ok_or_else(|| format!("no table {name}"))?;
             let targets: Vec<(usize, &Expr)> = set.iter().map(|(n, e)| Ok((table.column(n)?, e))).collect::<Result<_, String>>()?;
+            named_once(targets.iter().map(|(target, _)| *target), table)?;
+            // Before any row is read, so that a misspelled name is an error also where no row is changed.
+            for expr in set.iter().map(|(_, expr)| expr).chain(filter) {
+                aggregate::check_columns(expr, &table.columns)?;
+            }
             let mut changed = Vec::new();
             // A row whose values the SET leaves as they were is no change, and the caller need not write the file
             // for it: of its cells only those that the SET names can differ, so those are the ones compared.
@@ -473,6 +484,9 @@ pub(crate) fn run_changed(tables: &mut Tables, statement: &Statement, params: &[
         }
         Statement::Delete { table: name, filter } => {
             let table = tables.get_mut(name).ok_or_else(|| format!("no table {name}"))?;
+            if let Some(expr) = filter {
+                aggregate::check_columns(expr, &table.columns)?;
+            }
             let mut goes = Vec::with_capacity(table.rows.len());
             let filter = Filter::new(filter, table, params);
             for row in &table.rows {
