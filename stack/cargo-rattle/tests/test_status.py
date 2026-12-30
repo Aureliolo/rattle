@@ -288,7 +288,7 @@ class StatusTests(ProveBase):
         text = self.status()
         for name in ("from_a_doc", "from_a_comment", "from_a_string", "it_runs"):
             self.assertNotIn(name, text)
-        self.assertIn("1 #[test] function is not counted", text)
+        self.assertIn("\n1 function only for tests (`#[test]` or `#[cfg(test)]`) is not counted\n", text)
 
     def test_the_listing_never_says_a_function_was_only_tested(self):
         self.program()
@@ -1276,6 +1276,36 @@ class StatusTests(ProveBase):
         notes = {f["name"]: f["notes"] for c in report["crates"] for f in c["functions"]}
         self.assertTrue(any("cfg(any(test," in n for n in notes["app::m::checks::no_contract"]), notes)
         self.assertTrue(any("cfg(any(test," in n for n in notes["app::inner_mod::inner_fn"]), notes)
+
+    def test_a_function_under_a_cfg_test_of_its_own_is_only_for_tests(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": (
+            "fn main() {}\n"
+            "#[cfg(test)]\nfn helper() {}\n"
+            "#[cfg(test)]\n#[total]\npub(crate) fn with_a_contract() {}\n"
+            "#[cfg(all(test, unix))]\nfn on_unix() {}\n"
+            '#[cfg(test)]\nextern "C" fn callback() {}\n'
+            "struct S;\nimpl S {\n    #[cfg(test)]\n    fn method() {}\n    fn kept() {}\n}\n"
+            "#[cfg(test)]\n#[test]\nfn a_test() {}\n"
+            "fn after() {}\n"
+            '#[cfg(any(test, feature = "x"))]\nfn either() {}\n'
+            "#[cfg(not(test))]\nfn never() {}\n"
+            "// #[cfg(test)]\nfn after_a_comment() {}\n"
+            "/* #[cfg(test)] */\nfn after_a_block() {}\n"
+            'const A: &str = "#[cfg(test)]";\nfn after_a_string() {}\n'
+            'const B: &str = r#"#[cfg(test)]"#;\nfn after_a_raw_string() {}\n')})
+        listed = ["main", "S::kept", "after", "either", "never", "after_a_comment", "after_a_block", "after_a_string",
+                  "after_a_raw_string"]
+        self.assertEqual(self.states(), {"app::" + name: "no-contract" for name in listed})
+        summary = self.report()["summary"]
+        self.assertEqual((summary["tests"], summary["no-contract"], summary["unproved"]), (6, len(listed), 0))
+        self.assertIn("\n6 functions only for tests (`#[test]` or `#[cfg(test)]`) are not counted\n", self.status())
+
+    def test_a_proved_program_has_nothing_unproved_when_a_helper_of_its_tests_has_a_contract(self):
+        # the proof of the program is made without its tests, so its list doesn't name the helper
+        states = self.trap({"src/main.rt": self.main_with("#[cfg(test)]\n#[total]\nfn helper() {}")}, ["good", "main"])
+        self.assertNotIn("app::helper", states)
+        summary = self.report()["summary"]
+        self.assertEqual((summary["unproved"], summary["tests"]), (0, 1), states)
 
     def test_cfg_is_test_only_boolean_combinations(self):
         # `cfg(all(test, ...))` and equivalent forms remain test-only; `any(test, ...)` and

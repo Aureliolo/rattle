@@ -10565,7 +10565,7 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 fn.contract += marks
                 fn.contract += [m for m in sorted(flags) if m not in marks
                                 and not (m == "total" and "partial" in names)]
-                if "test" in names or in_test:
+                if "test" in names or in_test or cfg_test:
                     fn.kind = "test"
                 fn.is_test = any(map(_makes_a_test, outer))
                 if "unconfined" in names:
@@ -11368,7 +11368,8 @@ def status_text(report):
     if s["not-compiled"]:
         out.append("%d not compiled: the proof does not name them, and they are under a `cfg`" % s["not-compiled"])
     if s["tests"]:
-        out.append("%d #[test] function%s not counted" % (s["tests"], " is" if s["tests"] == 1 else "s are"))
+        out.append("%d function%s only for tests (`#[test]` or `#[cfg(test)]`) %s not counted"
+                   % ((s["tests"],) + (("", "is") if s["tests"] == 1 else ("s", "are"))))
     if report.get("axioms"):
         out.append("accepted logic axioms:")
         out += ["  %s (crate `%s`)" % (a["name"], a["crate"]) for a in report["axioms"]]
