@@ -454,6 +454,7 @@ fn main() {
     // SAFETY: `block` is laid out as the runtime reads it and `about` states its size. It holds nothing that needs a
     // helper to be copied. The copy points to `about` too, which lives until the end of `main`.
     let copy = unsafe { _Block_copy((&raw const block).cast()) };
+    assert!(!copy.is_null() && copy != (&raw mut block).cast());
     block.sign = 1;
     assert_eq!(sorted((&raw mut block).cast()), [1, 2, 3]);
     assert_eq!(sorted(copy), [3, 2, 1]);
