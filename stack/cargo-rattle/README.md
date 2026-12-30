@@ -206,8 +206,8 @@ itself, and what it leads to is left alone. These are the person's own choice an
 folder named with `--target-dir`, the one that `new` or `init` gets, the one that `pack` writes into, and the
 `install` root. A link is refused in the PATH of `vendor` when that is below the project's folder or the current one,
 at `src` for `init`, and at the archive's own name for `pack`. A package's `test` uses the target folder too, but its
-doc tests are built in a temporary folder, and a package that is downloaded for them goes into `target/packages`,
-whatever `--target-dir` says. A Bazel `test` and `install` use Bazel's output tree.
+doc tests are built in a temporary folder, and a package that is downloaded for them goes into the
+`packages` of the target folder. A Bazel `test` and `install` use Bazel's output tree.
 
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
@@ -1589,8 +1589,9 @@ pass (`--no-run` and `--target` skip them). The package is the nearest folder at
 `--doc` runs only the examples and needs no Bazel.
 
 Each example is built as a program of its own that depends on the library (and on the
-library's other crates of the package), with `rattle build --unproved`, and run. The compiler
-is a folder with `rattle` and `std/`, as `stack/rattle.sh` takes it, named by `--compiler` or
+library's other crates of the package, and those of its `packages`), with
+`rattle build --unproved`, and run. The compiler is a folder with `rattle` and `std/`,
+as `stack/rattle.sh` takes it, named by `--compiler` or
 `$RATTLE_COMPILER`. Examples and no compiler is a refusal (exit 1), not a pass. **Nothing is
 proved here**: an example checks what the library does, and the proofs stay with `rattle_test`
 and Bazel.
@@ -1619,8 +1620,7 @@ Rustdoc's rules, as far as Rattle has them:
   (`name.rt`, `name/mod.rt`, `.rs` too), not a module with a `#[path]`.
 
 Not supported: `/** */` doc comments, a `?` at the end of an example (the wrapper's `main`
-returns nothing), doc comments from macros, and an example that needs a crate from another
-package (it is refused, as Rattle has none yet). The scan reads lines, not Rattle: a `///` line
+returns nothing), and doc comments from macros. The scan reads lines, not Rattle: a `///` line
 inside a raw string, or braces in a raw string, can confuse the name of a test, never what runs.
 The examples are not run by Bazel, so they do not show in `bazel test //...`.
 
