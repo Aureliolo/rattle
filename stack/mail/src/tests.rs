@@ -185,6 +185,25 @@ fn non_ascii_subject_becomes_an_encoded_word() {
 }
 
 #[test]
+fn a_subject_that_looks_like_an_encoded_word_is_shown_as_it_was_written() {
+    // "=?UTF-8?B?SGk=?=" as it is would be shown as "Hi".
+    let mut msg = basic_message();
+    msg.subject = "What is =?UTF-8?B?SGk=?= for?".to_string();
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    assert!(!text.contains("=?UTF-8?B?SGk=?="), "got: {text}");
+    assert!(text.contains("\r\nSubject: =?UTF-8?B?V2hhdCBpcyA9P1VURi04P0I/U0drPT89IGZvcj8=?=\r\n"), "got: {text}");
+    // A `=` and a `?` apart start no encoded-word.
+    assert_eq!(encoded_word("1 + 1 = 2? Yes?="), "1 + 1 = 2? Yes?=");
+
+    // The space fills the first Q word. The apparent word after it is literal text.
+    let prefix = "a".repeat(62);
+    msg.subject = format!("{prefix} =?UTF-8?Q?yes?=");
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    let folded = format!("\r\nSubject:\r\n =?UTF-8?Q?{prefix}_?=\r\n =?UTF-8?B?PT9VVEYtOD9RP3llcz89?=\r\n");
+    assert!(text.contains(&folded), "got: {text}");
+}
+
+#[test]
 fn a_header_with_encoded_words_is_folded_at_76_characters() {
     // RFC 2047 section 2: a line with an encoded-word has at most 76 characters.
     let mut msg = basic_message();
