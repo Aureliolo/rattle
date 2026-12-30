@@ -2160,3 +2160,4 @@ files:
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the needs record of `PartialEq for Vec` (#452)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it"}
