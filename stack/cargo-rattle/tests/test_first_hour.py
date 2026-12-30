@@ -8,6 +8,7 @@ in a package, a folder with a Cargo.toml and no Rattle.json, a crate from crates
 Run: python3 -m unittest discover -s tests -v
 """
 
+import argparse
 import json
 import unittest
 from unittest import mock
@@ -158,6 +159,98 @@ class CratesIo(Base):
         self.assertEqual(cargo_rattle.cargo_dependency_names(self.work), {"serde_json", "tempfile", "cc"})
         write(self.work / "Cargo.toml", "this is not toml [")
         self.assertEqual(cargo_rattle.cargo_dependency_names(self.work), set())
+
+
+class UnlistedCrate(Base):
+    def refuse(self, folder, crate, name, line="    %s::f();"):
+        """What `build` says when the compiler finds no NAME in the source of CRATE, in this LINE."""
+        line = line % name
+        def compiler(cmd, cwd, *rest):
+            if cmd[1] in ("bodies", "build", "interface") and cmd[cmd.index("--crate-name") + 1] == crate:
+                return 1, "", ("error: nothing named `%s` is in scope\n --> src/main.rt:12:5\n   |\n12 | %s\n   |     ^^\n\n"
+                               "found 1 error\n" % (name, line))
+            return self.fake(cmd, cwd, *rest)
+        with mock.patch.object(cargo_rattle, "run_compiler", compiler):
+            code, _, err = self.build(folder)
+        self.assertEqual(code, 101, err)
+        self.assertIn("could not compile `%s`" % crate, err)
+        return err
+
+    def deps(self, folder, crate, *deps):
+        manifest = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+        manifest["crates"][crate]["deps"] = list(deps)
+        write(folder / "Rattle.json", json.dumps(manifest))
+
+    def test_a_package_that_add_put_in_is_named(self):
+        self.assertEqual(self.run_in(self.work, "new", "--lib", "tally")[0], 0)
+        folder = self.project("app")
+        self.assertEqual(self.run_in(folder, "add", "--path", "../tally")[0], 0)
+        write(folder / "Cargo.toml", '[package]\nname = "app"\n[dependencies]\ntally = "1"\n')
+        err = self.refuse(folder, "app", "tally")
+        self.assertIn("help: `tally` is a crate that `app` does not list: add \"tally\" to its `deps` in Rattle.json\n", err)
+        self.assertNotIn("Cargo.toml", err)  # it is not that one
+        self.deps(folder, "app", "std", "tally")
+        self.assertEqual(self.build(folder)[0], 0)
+
+    def test_a_crate_of_the_package_and_of_the_standard_library_is_named(self):
+        folder = self.two_crates()
+        self.deps(folder, "app_b", "std")
+        self.assertIn("`app_a` is a crate that `app_b` does not list: add", self.refuse(folder, "app_b", "app_a"))
+        self.assertIn("`os` is a crate that `app_a` does not list: add", self.refuse(self.two_crates("app2"), "app_a", "os"))
+
+    def test_the_program_beside_a_library_is_named_as_the_manifest_does(self):
+        folder = self.two_crates()
+        write(folder / "src" / "lib.rt", "pub fn f() {}\n")
+        self.deps(folder, "app", "std", "app_a")
+        self.assertIn("`app_b` is a crate that `app` does not list: add", self.refuse(folder, "app_main", "app_b"))
+
+    def test_only_a_name_in_the_place_of_a_crate_counts(self):
+        folder = self.project("app")
+        for line in ("%s::f();", "use %s;", "pub use %s as t;", "use {std::a, %s};", "extern crate %s;", "let x: %s :: T = y;", "f(<%s::T>::g());"):
+            self.assertIn("help: `heap` is a crate", self.refuse(folder, "app", "heap", line), line)
+        for line in ("let x = %s;", "%s(3);", "%s.len();", "fn f(x: %s) {}", "%s = 3;", "crate::%s::f();", "use super::%s::f;",
+                     "let x = %s + my_heap::f();", "use std::a; %s(3);",
+                     "use %s_b::f;"):
+            self.assertNotIn("help:", self.refuse(folder, "app", "heap", line), line)
+
+    def test_a_file_of_tests_is_not_said_to_have_deps(self):
+        folder = self.project("app")
+        write(folder / "tests" / "smoke.rt", "#[test]\nfn t() { os::f(); }\n")
+        project = cargo_rattle.load_project(argparse.Namespace(manifest_path=str(folder / "Rattle.json"), package=None))
+        crate = cargo_rattle._test_crate(project, "smoke", folder / "tests" / "smoke.rt")
+        job = mock.Mock(project=project, compiler=mock.Mock(libraries=lambda: ["os"]), path=lambda path: path.name)
+        said = "error: nothing named `os` is in scope\n --> tests/smoke.rt:2:10\n  |\n2 | fn t() { os::f(); }\n"
+        self.assertEqual(cargo_rattle.unlisted_crate_help(job, crate, said), "help: `os` is a crate that your package does "
+                         "not list: add \"os\" to the `deps` of its crate in Rattle.json")
+
+    def test_a_name_that_deps_can_not_mend_gets_no_line(self):
+        folder = self.two_crates()
+        for crate, name in (("app", "other"),    # no crate
+                            ("app", "app_a"),    # listed
+                            ("app_a", "app_b"),  # it needs `app_a` itself
+                            ("app_a", "app")):
+            self.assertNotIn("help:", self.refuse(folder, crate, name), name)
+        self.deps(folder, "app", "std")
+        self.assertNotIn("help:", self.refuse(folder, "app_a", "app"))  # a program
+
+
+class UnlistedCrateInAProof(ProveBase):
+    def test_a_proof_names_the_crate_too(self):
+        folder = self.package(self.work / "p", {"point": ("lib", ["std"], {}), "sift": ("lib", ["std"], {})})
+
+        def fail(command, cwd, env, what):
+            if command[1] == "theorem" and command[command.index("--crate-name") + 1] == "sift":
+                return 1, "", "error: nothing named `point` is in scope\n --> a.rt:12:5\n   |\n12 |     point::f();\n   |     ^^\n"
+            self.exec(command, cwd, env, what)
+            return 0, "", ""
+        with mock.patch.object(cargo_rattle, "_prove_exec", fail):
+            code, _, err = self.prove(folder)
+        self.assertEqual(code, 101, err)
+        self.assertIn("help: `point` is a crate that `sift` does not list: add \"point\" to its `deps` in Rattle.json\n", err)
+        self.assertEqual(err.count("does not list"), 1)
+        with mock.patch.object(cargo_rattle, "_prove_exec", fail):
+            code, out, err = self.prove(folder, "--message-format", "json")
+        self.assertNotIn("does not list", out + err)
 
 
 class OverflowGoal(ProveBase):
