@@ -544,6 +544,10 @@ Before the first step, the files that `rattle_library` names (`src/`, and the `.
 `proofs/`) are copied into `target/prove/in/`, and the steps read the copies: a file that you save while it runs, a file
 outside those folders and a link in them change nothing, as in Bazel's sandbox, and a link or a folder that is a link is
 refused. A step runs with the environment that Bazel gives it (nothing of yours), and one command at a time in a target folder.
+On Windows it also gets a folder for temporary files, which `prove` makes in yours (`TMPDIR`, or else `TEMP`) and removes at
+the end. There the proof of a program keeps its tables. They need a disk of this computer that has sparse files, as NTFS
+has, with 8.6 GB free, and a path of at most 187 characters. Otherwise they can take 8 GB of memory for each thread, up to 64 GB: `prove` says so before it starts,
+and `doctor` warns of it.
 A crate named like one of the standard library, with a `src/lib.rt` and a `src/lib.rs`, with a dependency named twice or with
 a setting of the wrong type is refused, as Bazel refuses it.
 
@@ -634,7 +638,9 @@ your package by itself, because a package that you only downloaded to check it i
 whole numbers, bools and `&mut` of them as parameters, a number for each, a `requires` that computes true on them, and a
 goal of an `ensures`. Use it on a package that you wrote or have read: the function can do anything that your user can
 (it gets a group of processes of its own that ends when the ten seconds are up, and limits on memory, on what it writes
-and on processor time, where the system has them, but no more). `prove --run-values` builds a small program with
+and on processor time, where the system has them, but no more. On Windows `prove` sets none on processor time, and
+Windows has none on what it writes to files of its own. What it prints is limited there too, but not to the byte: `prove`
+looks at the size while the program runs, and stops it over 1 MiB). `prove --run-values` builds a small program with
 `rattle build --unproved`, calls the function on the numbers, and says what came back:
 
 ```text
@@ -1945,6 +1951,7 @@ order of crates, what makes a build fresh, a failed build and Ctrl+C, paths with
 letters, packages by path and by archive, and the status lines. The compiler is a stand-in (`run_compiler`),
 so no test needs the real one; with `RATTLE_COMPILER` set to a Linux compiler package it also builds and runs
 real programs.
+`tests/test_interrupt.py` covers Ctrl+C in `doctor`, `bench` and `test --doc`: the word, the exit status, and that nothing is left running.
 `tests/test_doc_tests.py` covers the doc tests: the fences, hidden lines, the wrapper, the names (also in
 nested modules), each attribute and the refusals, against a stand-in compiler (a shell script); with
 `RATTLE_COMPILER` set to a compiler package it also builds and runs real examples.

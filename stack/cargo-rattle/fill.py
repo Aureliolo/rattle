@@ -209,8 +209,8 @@ def _block_guard(f, guard, at):
             return None
         width, limit, length, counter = reverse.groups()
     # Derivation names the loop after the first variable it tests, not necessarily the moving one.
-    name = counter if limit.isdecimal() else limit
-    if width and not width.isdecimal() and (width in f.params or _local_before(f, width, at)):
+    name = limit if limit.isidentifier() else counter
+    if width and width.isidentifier() and (width in f.params or _local_before(f, width, at)):
         name = width
     return name, (counter, "<", limit, length)
 
@@ -221,8 +221,11 @@ def loops(f):
     seen = {}
 
     def named(loop):
-        seen[loop.field] = count = seen.get(loop.field, 0) + 1
-        if count > 1:
+        # `with_count` in derivation/src/names.rt numbers a reserved field from its first use.
+        field = loop.field
+        seen[field] = count = seen.get(field, 0) + 1
+        if (count > 1 or field in ("args", "requires")
+                or field.endswith(("-requires", "-allowed", "-smaller", "-init", "-preserved", "-by_hand"))):
             loop.name = "%s-%d" % (loop.name, count)
         return loop
 
@@ -295,15 +298,22 @@ def loops(f):
 
 def interval(f, loop, counter, op, stop, length):
     """Try the distance between two local values, without guessing what initialized either."""
-    if length or (op == "!=" and stop != "0"):
+    if length:
         return
-    if stop.isdecimal():
-        other = stop
+    if stop[0].isdigit():
+        # The proof needs a natural, not a Rattle base prefix, underscore or type suffix.
+        digits = re.sub(r"[ui](?:8|16|32|64|128|size)$", "", stop).replace("_", "")
+        try:
+            other = str(int(digits, 0 if digits.startswith(("0x", "0o", "0b")) else 10))
+        except ValueError:
+            return
     elif stop in f.params:
         other = "now.args." + stop
     elif _local_before(f, stop, loop.at):
         other = "now." + stop
     else:
+        return
+    if op == "!=" and other != "0":
         return
     low, high = "now." + counter, other
     if op != "<":

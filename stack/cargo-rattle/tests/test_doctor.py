@@ -335,8 +335,22 @@ class DoctorTrialTests(unittest.TestCase):
             compiler = _fake_compiler(tmp, with_prove_kit=True)
             for windows, said in ((True, "a new package was proved for x86_64-linux, not for Windows in 3 s"), (False, "a new package was proved in 3 s")):
                 with self.subTest(windows=windows), mock.patch.object(cargo_rattle, "IS_WINDOWS", windows), \
+                        mock.patch.object(cargo_rattle, "_tables_in_memory", return_value=None), \
                         mock.patch.object(cargo_rattle, "_doctor_step", return_value=(0, "", "42", 3)):
-                    self.assertEqual(cargo_rattle._doctor_trial(compiler)[1][:3], ("ok", "Trial proof", said))
+                    self.assertEqual(cargo_rattle._doctor_trial(compiler)[1], ("ok", "Trial proof", said, None))
+
+    def test_a_folder_that_can_not_hold_the_tables_of_a_proof_is_a_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compiler = _fake_compiler(tmp, with_prove_kit=True)
+            with mock.patch.object(cargo_rattle, "_doctor_step", return_value=(0, "", "42", 3)), \
+                    mock.patch.object(cargo_rattle, "_tables_in_memory", return_value="too little room"):
+                got, label, _, remedy = cargo_rattle._doctor_trial(compiler)[1]
+            self.assertEqual((got, label, remedy), ("warning", "Trial proof", "too little room"))
+            with mock.patch.object(cargo_rattle, "_doctor_step", side_effect=lambda args, *_: (int(args == ["prove"]), "it ended", "42", 3)), \
+                    mock.patch.object(cargo_rattle, "_tables_in_memory", return_value="too little room"):
+                got, label, _, remedy = cargo_rattle._doctor_trial(compiler)[1]
+            self.assertEqual((got, label), ("error", "Trial proof"))
+            self.assertTrue(remedy.startswith("too little room. If that isn't it, run `cargo rattle new hello`"), remedy)
 
 
 class DoctorCheckProveKitTests(unittest.TestCase):

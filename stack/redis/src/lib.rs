@@ -200,6 +200,16 @@ fn refused_sign_in(error: Error) -> Error {
     Error::Server(format!("{} the server refused AUTH", code.unwrap_or("ERR")))
 }
 
+/// What setting a timeout came to. macOS refuses it with `InvalidInput` on a connection that has
+/// ended both ways, as a reset leaves it. A read or a write there returns at once, and only it says
+/// what happened, so the refusal is left out. (`left` never gives the other invalid input, zero.)
+fn unless_ended(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
+}
+
 /// Runs `look`, a lookup of a host's addresses, and waits for it only until
 /// `deadline`. The system's lookup cannot be given a time limit, so it runs
 /// in a thread of its own; one that is too slow is left to finish alone.
@@ -267,7 +277,7 @@ impl Wire {
             let left = Self::left(deadline)?;
             let slice = &bytes[..bytes.len().min(WRITE_SLICE)];
             let result = match &mut self.transport {
-                Transport::Plain(stream) => stream.set_write_timeout(Some(left)).and_then(|()| stream.write(slice)),
+                Transport::Plain(stream) => unless_ended(stream.set_write_timeout(Some(left))).and_then(|()| stream.write(slice)),
                 Transport::Tls(stream) => stream.write(slice),
             };
             match result {
@@ -296,7 +306,7 @@ impl Wire {
             let mut chunk = [0u8; 32 * 1024];
             let left = Self::left(deadline)?;
             let result = match &mut self.transport {
-                Transport::Plain(stream) => stream.set_read_timeout(Some(left)).and_then(|()| stream.read(&mut chunk)),
+                Transport::Plain(stream) => unless_ended(stream.set_read_timeout(Some(left))).and_then(|()| stream.read(&mut chunk)),
                 Transport::Tls(stream) => {
                     stream.set_deadline(Some(deadline));
                     stream.read(&mut chunk)

@@ -30,6 +30,11 @@
 //!   taken them, so a write that timed out does not leave a hole in the stream; bytes that came in and are not yet
 //!   handled are kept as well. A `read` that has data gives it and writes nothing: what the connection has to say
 //!   goes out before the next read from the socket, or with the next write.
+//! - **A socket that takes no more is still read.** A server may answer, with a 413 say, and reset the connection
+//!   while the client still sends. Once connected, a `read` leaves out that the socket refused a write for that: it
+//!   gives what came in, and then the socket says how it ended. Every later call that has to write gives the
+//!   refusal. Only a `close_notify` makes that an end of the data, here as anywhere. (Windows can drop what came
+//!   in when the reset arrives.)
 //! - **On Windows a write that timed out ends the writing.** The system says that the connection is then in an
 //!   indeterminate state (`SO_SNDTIMEO`), and bytes of a send that reported a timeout can still arrive: sending
 //!   them again would double them. So nothing more is written, not even a `close_notify`, and every call that
@@ -58,7 +63,8 @@ const READ_SIZE: usize = 16 * 1024;
 /// The most that dropping a stream waits for the socket to take its `close_notify`.
 const DROP_WAIT: Duration = Duration::from_millis(20);
 
-/// What a socket must be able to do for a deadline: the timeouts of `TcpStream`.
+/// What a socket must be able to do for a deadline: the timeouts of `TcpStream`. The error `InvalidInput` is taken to
+/// say that the connection is over, and the read or the write is then tried without the timeout.
 pub trait Timeouts {
     fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()>;
     fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()>;
@@ -151,6 +157,16 @@ fn io_error(error: Error) -> io::Error {
     io::Error::new(kind, error)
 }
 
+/// What setting a timeout came to. macOS refuses it with `InvalidInput` on a connection that has
+/// ended both ways, as a reset leaves it. A read or a write there returns at once, and only it says
+/// what happened, so the refusal is left out. (`left` never gives the other invalid input, zero.)
+pub(crate) fn unless_ended(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
+}
+
 /// A TLS 1.3 client connection over `S` (see the module doc).
 pub struct TlsStream<S: Read + Write + Timeouts> {
     inner: S,
@@ -165,6 +181,8 @@ pub struct TlsStream<S: Read + Write + Timeouts> {
     pub(crate) timeout_ends_writing: bool,
     /// Such a timeout happened: nothing more goes to the socket.
     stalled: bool,
+    /// How the socket refused a write because the connection is over: nothing more goes to it, and it is still read.
+    broken: Option<io::ErrorKind>,
     failed: Option<Failed>,
     /// The last failure or truncation that a call gave.
     error: Option<Error>,
@@ -196,6 +214,7 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
             sent: 0,
             timeout_ends_writing: cfg!(windows),
             stalled: false,
+            broken: None,
             failed: None,
             error: None,
             closed: false,
@@ -296,14 +315,14 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
 
     fn arm_read(&self) -> io::Result<()> {
         match self.left()? {
-            Some(left) => self.inner.set_read_timeout(Some(left)),
+            Some(left) => unless_ended(self.inner.set_read_timeout(Some(left))),
             None => Ok(()),
         }
     }
 
     fn arm_write(&self) -> io::Result<()> {
         match self.left()? {
-            Some(left) => self.inner.set_write_timeout(Some(left)),
+            Some(left) => unless_ended(self.inner.set_write_timeout(Some(left))),
             None => Ok(()),
         }
     }
@@ -314,6 +333,10 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "TLS: a write timed out, and nothing more can be written"));
         }
         let more = self.conn.output();
+        if let Some(kind) = self.broken {
+            // (`more` is dropped: it can go nowhere)
+            return Err(kind.into());
+        }
         if self.sent == self.outbox.len() {
             self.outbox.clear();
             self.sent = 0;
@@ -328,6 +351,9 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
                     self.stalled = self.timeout_ends_writing && e.kind() == io::ErrorKind::TimedOut;
+                    if matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted) {
+                        self.broken = Some(e.kind());
+                    }
                     return Err(e);
                 }
             }
@@ -348,13 +374,16 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
         Ok(())
     }
 
-    /// `take_in`, and then what the connection has to say goes out.
+    /// `take_in`, and then what the connection has to say goes out, if the socket still takes anything.
     fn feed(&mut self) -> io::Result<()> {
         if let Err(failed) = self.take_in() {
             return Err(self.fail(failed));
         }
         // An answer to a `KeyUpdate`, say, goes out before anything else is read.
-        self.flush_output()
+        match self.flush_output() {
+            Err(_) if self.broken.is_some() => Ok(()),
+            result => result,
+        }
     }
 
     /// One read from the socket, handed to the connection. The number of bytes read: 0 is the end of the socket.
@@ -385,14 +414,13 @@ impl<S: Read + Write + Timeouts> Read for TlsStream<S> {
         }
         loop {
             // The data comes before a failure that is known already: it may have come in with the record that failed.
-            let data = self.conn.read(buf.len());
-            if !data.is_empty() {
-                buf[..data.len()].copy_from_slice(&data);
+            let n = self.conn.read_into(buf);
+            if n != 0 {
                 // What was waiting for room in the read queue can come in now. No error may leave this call any
-                // more, since `data` is out of the connection: so nothing is written here, where the socket may
+                // more, since the data is in the caller's buffer: so nothing is written here, where the socket may
                 // not take it, and a failure of the connection is what the next call says.
                 let _ = self.take_in();
-                return Ok(data.len());
+                return Ok(n);
             }
             if let Some(failed) = self.failed {
                 return Err(self.failure(failed));

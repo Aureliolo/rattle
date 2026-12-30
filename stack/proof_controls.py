@@ -100,7 +100,7 @@ TOKEN = re.compile(
     |(?P<char>b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[^}]*\}|.)|[^'\\\n])')
     |(?P<life>'[A-Za-z_]\w*)
     |(?P<number>\d(?:[\w]|\.(?=\d))*)
-    |(?P<word>\$?[A-Za-z_]\w*)
+    |(?P<word>(?:\$|r\#)?[A-Za-z_]\w*)
     |(?P<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|%=|\^=|&=|\|=|<<|>>|\.\.|[^\w\s])""",
     re.VERBOSE | re.DOTALL)
 OPEN, CLOSE = {"(": ")", "[": "]", "{": "}"}, {")", "]", "}"}
@@ -204,7 +204,9 @@ def read(text):
             continue
         if kind == "sign" and word in OPEN:
             stack.append((items, word, i, space))
-            invocation = len(items) >= 2 and items[-1].is_("!") and items[-2].kind == "word"
+            # `if !{ ... }` negates an expression. `check!{ ... }` and `r#if!{ ... }` take tokens.
+            invocation = (len(items) >= 2 and items[-1].is_("!") and items[-2].kind == "word"
+                          and items[-2].text not in STOPS)
             rules = len(items) >= 3 and items[-3].is_("macro_rules") and items[-2].is_("!")
             items = _MacroTokens() if invocation or rules or isinstance(items, _MacroTokens) else []
         elif kind == "sign" and word in CLOSE:

@@ -453,18 +453,24 @@ fn a_client_that_takes_a_response_too_slowly_is_cut_at_the_timeout() {
     for path in ["big", "stream"] {
         let mut stream = connect(server.address);
         stream.write_all(format!("GET /{path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
-        // The client reads nothing for three timeouts; the socket's buffers take some of the answer, never all of it.
-        std::thread::sleep(SHORT * 3);
-        let mut taken = 0;
+        // The write timeout starts after the handler has made the answer. Wait for the write to begin.
+        let status = b"HTTP/1.1 200 OK\r\n";
         let mut chunk = vec![0u8; 1 << 16];
+        stream.read_exact(&mut chunk[..status.len()]).unwrap();
+        assert_eq!(&chunk[..status.len()], status);
+        // Read no more for three timeouts. The socket's buffers take some of the answer, never all of it.
+        std::thread::sleep(SHORT * 3);
+        let mut taken = status.len();
         loop {
             match stream.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(n) => taken += n,
-                Err(_) => break,
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => panic!("{e}"),
             }
         }
-        assert!(taken > 0 && taken < size, "{path}: {taken} of {size} bytes");
+        assert!(taken < size, "{path}: {taken} of {size} bytes");
     }
 }
 

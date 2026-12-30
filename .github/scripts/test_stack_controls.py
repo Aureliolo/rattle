@@ -25,6 +25,7 @@ FAKE_RUSTC = """#!/bin/sh
 # and "KIND crate_name" in FAIL does not build. With "run crate_name" in FAIL the tests build and fail. "KIND crate_name"
 # in SLOW (a list with | between) takes a second, and so do its tests with "run crate_name". STEPS notes what starts and ends. Tests pass only with the library of their crate beside them. A test program lists two tests and
 # says that one passed and one is ignored; "FAULT crate_name" in LEFT_OUT makes it or the list of its files wrong.
+# SLASH is what the list of files has before the name of each.
 kind=bin; name=; out=; src=; files=/dev/null
 while [ $# -gt 0 ]; do
   case $1 in
@@ -47,7 +48,7 @@ needs=; [ "$SLOW" ] && [ $kind = test ] && needs="[ -e '$(dirname "$out")/lib$na
 status=0; [ "run $name" = "$FAIL" ] && status=101
 if [ $kind = test ]; then
   for file in "${src%/*}"/*.rs; do
-    [ "${file##*/} $name" = "$LEFT_OUT" ] || echo "$file:"
+    [ "${file##*/} $name" = "$LEFT_OUT" ] || printf '%s\\n' "${file%/*}${SLASH:-/}${file##*/}:"
   done > "$files"
 fi
 result="1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s"
@@ -328,6 +329,9 @@ class WhatTestShBuilds(unittest.TestCase):
         self.folder("csv", {"src/more.rs": "#[test]\nfn a_test() {}\n"})
         self.assertEqual(self.run_test_sh("csv")[0].returncode, 0)
         self.left_out("the tests of csv/src/more.rs are not compiled", LEFT_OUT="more.rs csv")
+        # rustc on Windows lists the file as src\more.rs
+        self.assertEqual(self.run_test_sh("csv", SLASH="\\")[0].returncode, 0)
+        self.left_out("the tests of csv/src/more.rs are not compiled", LEFT_OUT="more.rs csv", SLASH="\\")
         # a file without tests may be left out, as those for another system are
         self.folder("csv", {"src/more.rs": ""})
         self.assertEqual(self.run_test_sh("csv", LEFT_OUT="more.rs csv")[0].returncode, 0)

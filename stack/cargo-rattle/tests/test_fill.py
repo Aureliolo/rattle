@@ -182,6 +182,24 @@ class Fill(unittest.TestCase):
         _, loop = one("fn f() { let mut i = 0u32; while 16 - i >= 4 { i += 4; } }")
         self.assertEqual((loop.field, loop.measure), ("loop-i", "(16 - now.i)"))
 
+    def test_equivalent_literal_bounds_give_the_same_distance(self):
+        for literal in ("016", "1_6u32", "0x10", "0x1_0_u32", "0o20", "0b10000", "16usize"):
+            for guard in (f"{literal} - i >= 4", f"4 <= {literal} - i", f"i < {literal}"):
+                with self.subTest(guard=guard):
+                    _, loop = one(f"fn f() {{ let mut i = 0; while {guard} {{ i += 4; }} }}")
+                    self.assertEqual(loop.field, "loop-i")
+                    self.assertEqual(fill.base(loop), ["now.i ≤ 16"])
+                    self.assertEqual(loop.measure, "(16 - now.i)")
+
+    def test_reserved_fields_are_numbered_from_one(self):
+        f = next(fill.functions("fn f(n: u32) { let mut i = 0; "
+                                "'args: while n - i >= 4 { i += 4; } 'args: while i < n { i += 1; } "
+                                "'requires: while i < n { i += 1; } 'init: while i < n { i += 1; } }"))
+        self.assertEqual([loop.field for loop in fill.loops(f)], ["args-1", "args-2", "requires-1", "init"])
+        for name in ("requires", "allowed", "smaller", "init", "preserved", "by_hand"):
+            _, loop = one(f"fn f(n: u32) {{ let mut {name} = 0; while {name} < n {{ {name} += 1; }} }}")
+            self.assertEqual(loop.field, f"loop-{name}-1")
+
     def test_a_label_does_not_number_an_inferred_field_of_the_same_name(self):
         f = next(fill.functions("fn f(n: u32) { let mut i = 0; "
                                 "'n: while 2 <= n - i { i += 2; } while n - i >= 1 { i += 1; } }"))
@@ -345,6 +363,15 @@ def load_cargo_rattle():
 class CheckedInterval(unittest.TestCase):
     def test_a_whole_block_must_fit_and_the_counter_must_advance(self):
         source = """#[total]
+pub fn end_of_chunk() -> u32
+    ensures { result ≡ 16 }
+{
+    let mut i = 0u32;
+    'args: while 0x10_u32 - i >= 1 { i += 1; }
+    i
+}
+
+#[total]
 pub fn first_tail(size: u32) -> u32
     ensures extent { result ≤ size }
     ensures tail { size - result < 4 }

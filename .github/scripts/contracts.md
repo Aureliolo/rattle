@@ -22,6 +22,11 @@ A change that touches no contract prints nothing.
 | `.antt` in a `specs/` folder or in `rattle/logic` | each top-level definition, as tokens without comments; every `axiom` or `postulate` in any `.antt` |
 | `BUILD.bazel` | `srcs`, `root` and `src` of any target (a file or glob that left, `exclude` added, a variable); a library added under the name of an existing one; `proved`, `proves_on_build`, `unproved`, `unproved_tests`, `axioms`, `tags` (`manual`), and for tests `status`, `expected`, `deps`, `srcs`, `data`, `args`; a rule or a list item (`for name in [...]`) taken out |
 
+A new `ghost` member is a note: a value in an `impl` can replace a trait default, but the
+comparison doesn't know which promises more. Moving a member to another file makes no
+row if the qualified name, declaration or value, and tokens match. Each new occurrence
+accounts for only one old one. A member that stayed in place doesn't count as a move.
+
 A changed `specs/` definition lists the contracts that cite it (at most six, and a count), also
 through other spec definitions that use it, in this crate or in a crate whose name the citing file
 mentions. It reads the base's contracts for that, so a contract that the same change adds is a row of its own.

@@ -22,7 +22,7 @@
 //! request's handler to finish needs more workers than it has waiting.
 
 use crate::{
-    closing, dated, ends_at_close, parse_more, pull, refusal, sweep, Call, Conn, Drain, DrainPlace, End, Handle, Handler, Patience, Plain,
+    append_piece, closing, dated, discard_head, ends_at_close, parse_more, pull, refusal, sweep, Call, Conn, Drain, DrainPlace, End, Handle, Handler, Patience, Plain,
     Server, Shared, CONTINUE, DRAIN_TIME, MAX_BODY, MAX_DRAIN, MAX_REQUESTS, MAX_UPGRADED, TIMEOUT,
 };
 use http::chunked::{self, Decoder};
@@ -794,7 +794,7 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
         }
         buffer.extend_from_slice(&chunk[..n]);
     };
-    *buffer = buffer.split_off(used);
+    discard_head(buffer, used);
     let framing = request.framing().expect("parse checked it");
     let length = if let Framing::Length(n) = framing { n } else { 0 };
     let keep = framing == Framing::Length(0) && !request.wants_close();
@@ -824,6 +824,8 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
             Ok(body) => body,
             Err(response) => return failed(response),
         }
+    } else if length == 0 {
+        Vec::new()
     } else {
         let mut body = std::mem::take(buffer);
         *buffer = if body.len() > length { body.split_off(length) } else { Vec::new() };
@@ -898,6 +900,7 @@ async fn send_streamed(io: &Io, response: &Response, head: bool) -> io::Result<b
         return Ok(true);
     }
     let promised = response.promised_length();
+    let chunked = response.is_chunked();
     let mut sent: u64 = 0;
     loop {
         let piece = match next.take() {
@@ -909,11 +912,15 @@ async fn send_streamed(io: &Io, response: &Response, head: bool) -> io::Result<b
                 sent += piece.len() as u64;
                 let too_long = promised.is_some_and(|promised| sent > promised);
                 if !too_long {
-                    out.extend(if response.is_chunked() { http::response::chunk(&piece) } else { piece });
+                    append_piece(&mut out, piece, chunked);
                 }
                 if !out.is_empty() {
                     io.put(&out).await?;
+                }
+                if chunked {
                     out.clear();
+                } else {
+                    out = Vec::new();
                 }
                 if too_long {
                     return Ok(false);
@@ -921,7 +928,7 @@ async fn send_streamed(io: &Io, response: &Response, head: bool) -> io::Result<b
             }
             None => {
                 let whole = !promised.is_some_and(|promised| sent < promised);
-                if whole && response.is_chunked() {
+                if whole && chunked {
                     out.extend_from_slice(LAST_CHUNK);
                 }
                 if !out.is_empty() {

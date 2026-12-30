@@ -41,7 +41,7 @@
 //! read the file and can't be given to the new one.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The largest payload `enqueue` accepts: 1 MiB.
@@ -169,7 +169,9 @@ impl Durable {
     /// Opens the file and replays it; `lock` is already held.
     fn open_locked(path: &Path, lock: File) -> Result<Durable, Error> {
         let mut reader = private().read(true).write(true).create(true).open(path)?;
-        let (entries, next_id, kept) = replay(&mut reader)?;
+        // Use the same buffer for the records and the lookahead for a torn tail.
+        // Truncation uses the number of bytes replayed, not the file's read-ahead position.
+        let (entries, next_id, kept) = replay(&mut BufReader::new(&mut reader))?;
         let cut_bytes = reader.metadata()?.len().saturating_sub(kept);
         // A torn record left in place would sit in front of the next one.
         if cut_bytes > 0 {
@@ -501,7 +503,7 @@ fn find(entries: &[Entry], id: u64) -> Option<usize> {
 
 /// Reads until `buf` is full or the file ends; returns how many bytes were
 /// read.
-fn read_up_to(file: &mut File, buf: &mut [u8]) -> Result<usize, Error> {
+fn read_up_to(file: &mut impl Read, buf: &mut [u8]) -> Result<usize, Error> {
     let mut done = 0;
     while done < buf.len() {
         match file.read(&mut buf[done..]) {
@@ -640,7 +642,7 @@ fn apply(entries: &mut Vec<Entry>, last_id: &mut u64, body: &[u8]) -> Result<(),
 /// Whether all the rest of the file is zeros, as in a file that grew in a crash
 /// before its data was written. The tail may be any length: it is read in
 /// pieces.
-fn only_zeros_left(file: &mut File) -> Result<bool, Error> {
+fn only_zeros_left(file: &mut impl Read) -> Result<bool, Error> {
     let mut piece = [0u8; 8192];
     loop {
         let read = read_up_to(file, &mut piece)?;
@@ -682,7 +684,7 @@ fn holds_a_record(bytes: &[u8]) -> bool {
 /// one and torn. Its length can't say where it ends, so what is left has to fit
 /// in one record and to hold no whole one. A payload that holds the bytes of a
 /// whole record makes the answer no, for they may be a record that was synced.
-fn is_torn_tail(file: &mut File, header: &[u8]) -> Result<bool, Error> {
+fn is_torn_tail(file: &mut impl Read, header: &[u8]) -> Result<bool, Error> {
     let mut rest = vec![0u8; MAX_BODY + 1];
     let read = read_up_to(file, &mut rest)?;
     rest.truncate(read);
@@ -695,7 +697,7 @@ fn is_torn_tail(file: &mut File, header: &[u8]) -> Result<bool, Error> {
 /// Replays the file: the jobs not done in id order, the next id and how many bytes
 /// the complete records take. A torn last record is left out of that count;
 /// damage before it is `Error::Corrupt`.
-fn replay(file: &mut File) -> Result<(Vec<Entry>, u64, u64), Error> {
+fn replay(file: &mut impl Read) -> Result<(Vec<Entry>, u64, u64), Error> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut last_id = 0u64;
     let mut kept = 0u64;

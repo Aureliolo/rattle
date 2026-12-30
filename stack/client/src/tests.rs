@@ -3,14 +3,14 @@
 //! loopback sockets, against `server` and against a hand-written peer.
 
 use crate::request::Request;
-use crate::response::{chunk_error, chunk_limits, framing, parse_head, Framing, Head, Parsed};
+use crate::response::{chunk_error, chunk_limits, framing, parse_head, parse_more, Framing, Head, Parsed};
 use http::chunked::Decoder;
 use crate::url::Url;
-use crate::{open, receive, resolve, send, Error, Options, Response, Within, MAX_INTERIM, WRITE_SLICE};
+use crate::{open, receive, resolve, send, unless_ended, Error, Options, Response, Within, MAX_INTERIM, WRITE_SLICE};
 use http::response::Response as Served;
 use http::router::Router;
 use server::{serve, Call, Handler};
-use std::io::{Cursor, Read, Write};
+use std::io::{self, Cursor, Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -275,6 +275,22 @@ fn every_prefix_of_a_head_is_incomplete_never_refused() {
     for cut in 0..input.len() {
         assert_eq!(parse_head(&input.as_bytes()[..cut], &options()), Ok(Parsed::Incomplete), "cut at {cut}");
     }
+}
+
+#[test]
+fn the_search_for_a_blank_line_resumes_and_starts_over_after_an_interim_answer() {
+    let first = b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n";
+    let next = b"HTTP/1.1 200 OK\r\n\r\nbody";
+    let mut seen = 0;
+    for cut in 0..first.len() {
+        assert_eq!(parse_more(&first[..cut], &options(), &mut seen), Ok(Parsed::Incomplete));
+        assert_eq!(seen, cut);
+    }
+    let Ok(Parsed::Done(head, used)) = parse_more(first, &options(), &mut seen) else { panic!() };
+    assert_eq!((head.status, used), (103, first.len()));
+    assert_eq!(seen, 0);
+    let Ok(Parsed::Done(head, used)) = parse_more(next, &options(), &mut seen) else { panic!() };
+    assert_eq!((head.status, &next[used..]), (200, &b"body"[..]));
 }
 
 #[test]
@@ -701,6 +717,24 @@ fn opened_body(script: &str, step: usize) -> Result<String, std::io::ErrorKind> 
 }
 
 #[test]
+fn small_reads_of_the_bytes_that_came_with_the_head_leave_them_in_place() {
+    let mut body = crate::Body {
+        stream: None,
+        early: Cursor::new(b"abcd".to_vec()),
+        left: Some(4),
+        idle: Duration::from_secs(1),
+    };
+    let mut buf = [0u8; 3];
+    assert_eq!(body.read(&mut []).unwrap(), 0);
+    assert_eq!(body.read(&mut buf).unwrap(), 3);
+    assert_eq!(&buf, b"abc");
+    assert_eq!(body.early.get_ref().as_slice(), b"abcd");
+    assert_eq!(body.read(&mut buf).unwrap(), 1);
+    assert_eq!(buf[0], b'd');
+    assert_eq!(body.read(&mut buf).unwrap(), 0);
+}
+
+#[test]
 fn an_opened_answer_gives_its_head_and_then_its_body_as_it_comes() {
     for step in [usize::MAX, 1] {
         let until_close = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: 1\n\ndata: 2\n\n";
@@ -740,8 +774,7 @@ fn a_peer_that_sends_a_broken_answer_gets_an_error() {
 }
 
 #[test]
-// On macOS and Windows the reset that the close sends drops the answer the client had not read yet.
-#[cfg_attr(target_os = "macos", ignore = "macOS drops unread data when the peer resets")]
+// On Windows the reset that the close sends drops the answer the client had not read yet.
 #[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 fn an_answer_sent_before_the_body_was_read_still_counts() {
     let (listener, address) = bind();
@@ -815,6 +848,28 @@ fn refusals_timeouts_and_a_trickling_peer_are_told_apart() {
     });
     assert_eq!(send(&get(&format!("http://{address}/")), &quick), Err(Error::Timeout));
     slow_body.join().unwrap();
+}
+
+#[test]
+fn a_connection_that_was_reset_says_so_and_not_that_its_timeout_was_refused() {
+    let (listener, address) = bind();
+    for write in [true, false] {
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        stream.write_all(b"unread").unwrap();
+        let theirs = listener.accept().unwrap().0;
+        theirs.peek(&mut [0]).unwrap();
+        // Closed with bytes still unread: that is a reset.
+        drop(theirs);
+        std::thread::sleep(Duration::from_millis(150));
+        let mut within = Within { stream, deadline: Instant::now() + Duration::from_secs(5) };
+        let error = if write { within.write(b"x") } else { within.read(&mut [0]) }.unwrap_err();
+        let ended = [io::ErrorKind::ConnectionReset, io::ErrorKind::ConnectionAborted, io::ErrorKind::BrokenPipe];
+        assert!(ended.contains(&error.kind()), "write: {write}, {error}");
+    }
+    // The same refusal on every system, and nothing else is left out.
+    assert!(unless_ended(Err(io::ErrorKind::InvalidInput.into())).is_ok());
+    let other = unless_ended(Err(io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
 }
 
 #[test]

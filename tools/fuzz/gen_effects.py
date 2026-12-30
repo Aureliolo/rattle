@@ -1,6 +1,7 @@
 # Copyright 2026 Open Rattle contributors
+# Modified by the Rattle Foundation contributors, 2026.
 # SPDX-License-Identifier: Apache-2.0
-"""The groups `drop`, `order`, `consts` and `collections` of generate.py: what a program prints while values are dropped,
+"""The groups `drop`, `cleanup`, `order`, `places`, `consts` and `collections` of generate.py: what a program prints while values are dropped,
 in which order operands are evaluated, what constants and statics hold, and what the standard collections do."""
 
 
@@ -48,6 +49,63 @@ class Effects:
             f"let r: Result<D, D> = if {self.cond(scope, 1)} {{ Ok(D({n()})) }} else {{ Err(D({n()})) }}; let _ = r.map(|d| d.0 + 1).unwrap_or(0);",
             f"let mut it = vec![D(40), D(41), D(42)].into_iter(); let first = it.next(); println!(\"m{tag} {{}}\", first.map_or(0, |d| d.0)); drop(it);"]
         return ["{"] + self.nested([rng.choice(options)]) + ["}"]
+
+    def cleanup(self, scope):
+        # On a `?` exit, the initialized operands go in reverse order. A finished
+        # tuple instead drops its fields in order. Parts not moved are still live.
+        rng = self.cleanup_rng
+        count = rng.randint(3, 6)
+        saved, first = rng.sample(range(count), 2)
+        fields = ", ".join(f"Parcel(n + {i})" for i in range(count))
+        self.reg("cleanup", [
+            "struct Parcel(u32);",
+            'impl Drop for Parcel { fn drop(&mut self) { println!("parcel {}", self.0); } }',
+            "fn parcel(n: u32, keep: bool) -> Option<Parcel> { if keep { Some(Parcel(n)) } else { None } }",
+            "#[inline(never)]",
+            "fn pack(n: u32, stop: u8) -> Option<u32> {",
+            f"    let parts = ({fields});",
+            f"    let moved = parts.{saved};",
+            f"    let _packed = (parts.{first}, parcel(n + 6, stop != 1)?, moved, parcel(n + 7, stop != 2)?);",
+            "    Some(n)",
+            "}",
+        ])
+        var, _, _ = rng.choice(scope.scalars)
+        return ["for stop in 0u8..3 {", f"    let packed = pack({var} as u32 & 255, stop);",
+                '    println!("packed {} {:?}", stop, packed);', "}"]
+
+    def places(self, scope, ty):
+        # Only the first += has two known primitive operands. With a reference
+        # or a type parameter the borrow of the place comes before the RHS.
+        self.reg("places", [
+            "struct Slots<T>([T; 4]);",
+            "impl<T> std::ops::Index<usize> for Slots<T> {",
+            "    type Output = T;",
+            "    fn index(&self, i: usize) -> &T { &self.0[i] }",
+            "}",
+            "impl<T> std::ops::IndexMut<usize> for Slots<T> {",
+            "    fn index_mut(&mut self, i: usize) -> &mut T {",
+            '        println!("selected {}", i);',
+            "        &mut self.0[i]",
+            "    }",
+            "}",
+            "#[inline(never)]",
+            "fn add_at<T: std::ops::AddAssign<T>>(row: &mut Slots<T>, mut at: usize, to: usize, item: T) {",
+            "    row[at] += { at = to; item };",
+            '    println!("end {}", at);',
+            "}",
+        ])
+        start, end = self.place_rng.sample(range(4), 2)
+        var, _, _ = self.place_rng.choice(scope.scalars)
+        # Even three updates to the same slot fit in i8.
+        return ["{", f"    let (start, end) = ({start}usize, {end}usize);",
+                f"    let change = ({var} as {ty} & 31) + 1;",
+                f"    let mut row = Slots([0{ty}; 4]);",
+                '    println!("places {} {} {}", start, end, change);',
+                "    let mut at = start;",
+                "    row[at] += { at = end; change };",
+                "    row[at] += { at = start; &change };",
+                "    add_at(&mut row, at, end, change);",
+                '    println!("slots {:?}", row.0);', "}"]
 
     # order
 

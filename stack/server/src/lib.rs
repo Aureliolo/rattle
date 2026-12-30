@@ -1247,8 +1247,10 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
             h2::Sniff::Http1 => {}
         }
     }
+    // The requests on a connection share one read buffer.
+    let mut chunk = [0u8; 4096];
     for served in 1..=MAX_REQUESTS {
-        let Some(answer) = answer(stream, router, &mut buffer, life)? else { return Ok(End::Quiet) };
+        let Some(answer) = answer(stream, router, &mut buffer, &mut chunk, life)? else { return Ok(End::Quiet) };
         // A stop closes the connection after the request in hand; pipelined
         // requests behind it are not answered (RFC 9112 section 9.3.2: the
         // client may send them again).
@@ -1320,11 +1322,21 @@ fn parse_more(buffer: &[u8], seen: &mut usize) -> Result<Parsed, Refused> {
     parse(buffer)
 }
 
+/// Keep the bytes after the head in place while they still take up most
+/// of the buffer. A short tail should not hold a large allocation, and
+/// an idle connection with no bytes left should give it all back.
+fn discard_head(buffer: &mut Vec<u8>, used: usize) {
+    if buffer.len() - used > buffer.capacity() / 2 {
+        buffer.drain(..used);
+    } else {
+        *buffer = buffer.split_off(used);
+    }
+}
+
 /// Reads one request, leaving what follows it in `buffer`. None when the
 /// client left, or sat idle, between requests.
-fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &mut Vec<u8>, life: &Life) -> io::Result<Option<Answer>> {
+fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &mut Vec<u8>, chunk: &mut [u8], life: &Life) -> io::Result<Option<Answer>> {
     let end = |response| Ok(Some(Answer { response, head: false, keep: false }));
-    let mut chunk = [0u8; 4096];
     // Waiting for the first byte of a request: look up every `IDLE_TICK`.
     let idle_since = Instant::now();
     let mut ticking = buffer.is_empty() && life.set_timeout.is_some();
@@ -1342,7 +1354,7 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
             Err(refused) => return end(refusal(refused)),
         }
         before_read(life, deadline)?;
-        let n = match stream.read(&mut chunk) {
+        let n = match stream.read(chunk) {
             Ok(n) => n,
             Err(e) if buffer.is_empty() && matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
                 let again = ticking || e.kind() == ErrorKind::Interrupted;
@@ -1368,7 +1380,7 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
         buffer.extend_from_slice(&chunk[..n]);
         ticking = false;
     };
-    *buffer = buffer.split_off(used);
+    discard_head(buffer, used);
     let framing = request.framing().expect("parse checked it");
     let length = if let Framing::Length(n) = framing { n } else { 0 };
     // Past this line the body counts as unread, so each early answer below
@@ -1402,16 +1414,20 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
         stream.flush()?;
     }
     let body = if framing == Framing::Chunked {
-        match read_chunked(stream, buffer, life, deadline)? {
+        match read_chunked(stream, buffer, chunk, life, deadline)? {
             Ok(body) => body,
             Err(response) => return failed(response),
         }
+    } else if length == 0 {
+        // Everything left in the buffer belongs to what follows this request.
+        Vec::new()
     } else {
         let mut body = std::mem::take(buffer);
         *buffer = if body.len() > length { body.split_off(length) } else { Vec::new() };
         while body.len() < length {
             before_read(life, deadline)?;
-            let n = match stream.read(&mut chunk[..(length - body.len()).min(4096)]) {
+            let want = (length - body.len()).min(chunk.len());
+            let n = match stream.read(&mut chunk[..want]) {
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 read => read?,
             };
@@ -1435,9 +1451,8 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
 
 /// Reads a chunked body, leaving what follows it in `buffer`. The answer to
 /// send instead when it is refused, too large or ends early.
-fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, life: &Life, deadline: Option<Instant>) -> io::Result<Result<Vec<u8>, Response>> {
+fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, chunk: &mut [u8], life: &Life, deadline: Option<Instant>) -> io::Result<Result<Vec<u8>, Response>> {
     let mut decoder = Decoder::new(chunked::Limits::new(MAX_BODY));
-    let mut chunk = [0u8; 4096];
     loop {
         match decoder.feed(buffer) {
             Ok(used) => buffer.drain(..used),
@@ -1449,7 +1464,7 @@ fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, life: &Life, deadl
             return Ok(Ok(decoder.into_body()));
         }
         before_read(life, deadline)?;
-        let n = match stream.read(&mut chunk) {
+        let n = match stream.read(chunk) {
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             read => read?,
         };
@@ -1463,6 +1478,18 @@ fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, life: &Life, deadl
 /// The next piece of a streamed body; a panic in the producer is an error.
 fn pull(response: &Response) -> Option<io::Result<Vec<u8>>> {
     caught(AssertUnwindSafe(|| response.next_piece())).unwrap_or_else(|_| Some(Err(io::Error::other("a piece panicked"))))
+}
+
+/// The first piece shares a write with the head. Later, a piece that
+/// needs no framing can go out in the buffer the producer gave us.
+fn append_piece(out: &mut Vec<u8>, piece: Vec<u8>, chunked: bool) {
+    if chunked {
+        http::response::append_chunk(out, &piece);
+    } else if out.is_empty() {
+        *out = piece;
+    } else {
+        out.extend_from_slice(&piece);
+    }
 }
 
 /// What became of a streamed response.
@@ -1492,6 +1519,7 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
         return Ok(Sent::Whole);
     }
     let promised = response.promised_length();
+    let chunked = response.is_chunked();
     let mut sent: u64 = 0;
     loop {
         match next.take().unwrap_or_else(|| pull(response)) {
@@ -1499,12 +1527,17 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
                 sent += piece.len() as u64;
                 let too_long = promised.is_some_and(|promised| sent > promised);
                 if !too_long {
-                    out.extend(if response.is_chunked() { http::response::chunk(&piece) } else { piece });
+                    append_piece(&mut out, piece, chunked);
                 }
                 if !out.is_empty() {
                     put(stream, life, &out)?;
                     stream.flush()?;
+                }
+                // Keep only our own scratch space, not the producer's allocation.
+                if chunked {
                     out.clear();
+                } else {
+                    out = Vec::new();
                 }
                 if too_long {
                     return Ok(Sent::Cut);
@@ -1512,7 +1545,7 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
             }
             None => {
                 let whole = !promised.is_some_and(|promised| sent < promised);
-                if whole && response.is_chunked() {
+                if whole && chunked {
                     out.extend_from_slice(LAST_CHUNK);
                 }
                 if !out.is_empty() {

@@ -176,6 +176,19 @@ class Replay(ProveBase):
         self.assertEqual(status, 0, err)
         self.assertIn("Proved `app`", err)
 
+    def test_a_step_on_windows_gets_a_folder_for_temporary_files_that_goes_with_it(self):
+        folders = []
+
+        def look(command, cwd, env, what):
+            self.assertEqual((set(env), env["TEMP"]), ({"GLIBC_TUNABLES", "TEMP", "TMP"}, env["TMP"]))
+            write(Path(env["TEMP"]) / "tables", "of a worker")
+            folders.append(Path(env["TEMP"]))
+            return 0, "", ""
+        step = {"mnemonic": "RattleTheorem", "label": "//library/core:core", "args": ["theorem"], "writes": [], "copy_from": None}
+        with mock.patch.object(tool.cargo_rattle, "IS_WINDOWS", True), mock.patch.object(tool.cargo_rattle, "_prove_exec", look):
+            tool.run_step(self.exe, self.tmp, step)
+        self.assertEqual([folder.exists() for folder in folders], [False])
+
     def test_a_step_that_ends_badly_leaves_no_kit(self):
         self.answer["theorem of //library/alloc:alloc"] = lambda cwd: (1, "", "error: a goal of alloc\n")
         self.refused("error: a goal of alloc")
