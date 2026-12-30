@@ -71,6 +71,8 @@ fn bytes() -> [u8; factorial(3) as usize] {
 }
 
 // reference: const.param
+const LEN: usize = 2;
+
 struct Buffer<const N: usize = 4>([u8; N]);
 
 impl<const N: usize> Buffer<N> {
@@ -118,6 +120,8 @@ fn main() {
     println!("{}", cube);
     let small: Buffer = Buffer([0; 4]);
     println!("{} {}", small.0.len(), Buffer([0; 3]).twice());
+    let named: Buffer<LEN> = Buffer([0; LEN]);
+    println!("{}", named.twice());
     show::<true, -3>();
     show::<{ 1 > 2 }, { 2 * 3 }>();
     println!("{}", <Named<Square> as Sides>::SIDES);

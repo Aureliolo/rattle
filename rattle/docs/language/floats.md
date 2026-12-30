@@ -1,6 +1,6 @@
 # Floats
 
-`f32` and `f64` are the usual floats of 32 and 64 bits (IEEE 754), and in a module with `#![dialect(Rust)]` they do what Rust's do. [One program](../../tests/language/reference/floats/main.rt) shows it, and rustc gives the same output. [A small one](../../tests/language/reference/floats/clamps/main.rt) panics. [A folder of refusals](../../tests/errors/reference) shows what doesn't compile. In any other module an operator on floats needs a proof that its result isn't a NaN, and [the guide](../REFERENCE.md#operators-need-a-proof) has that, with `MaybeNan` for a float that may be one.
+`f32` and `f64` are the usual floats of 32 and 64 bits (IEEE 754), and in a module with `#![dialect(Rust)]` they do what Rust's do. The last digits of a function such as `tan` can differ, as they can between two systems with rustc. [One program](../../tests/language/reference/floats/main.rt) shows it, and rustc gives the same output. [A small one](../../tests/language/reference/floats/clamps/main.rt) panics. [A folder of refusals](../../tests/errors/reference) shows what doesn't compile. In any other module an operator on floats needs a proof that its result isn't a NaN, and [the guide](../REFERENCE.md#operators-need-a-proof) has that, with `MaybeNan` for a float that may be one.
 
 ## Values
 
@@ -11,10 +11,10 @@ r[float.mix]
 Nothing turns into a float by itself. An integer and a float don't add or multiply, nor do an `f32` and an `f64`, and a `1` isn't a float: ``expected `f64`, found `i32` ``. Write `1.0`, or cast.
 
 r[float.arithmetic]
-A result is rounded to the nearest float, so `0.1 + 0.2` prints `0.30000000000000004` as an `f64`. `%` has the sign of its left side, and `rem_euclid` is never negative.
+A result is rounded to the nearest float, so `0.1 + 0.2` prints `0.30000000000000004` as an `f64`. `%` has the sign of its left side, and `rem_euclid` is never below zero, though it can be `-0`.
 
 r[float.infinite]
-No operator on floats panics. A result that is too large is `inf`, and so is `1.0 / 0.0`. `0.0 / 0.0` and the root of a negative number are NaN.
+No operator on floats panics. A result that is too large is `inf`, or `-inf` below zero, and `1.0 / 0.0` is `inf`. `0.0 / 0.0` and the root of a negative number are NaN.
 
 ## Comparing
 
@@ -44,7 +44,7 @@ A float literal and a range of floats can be patterns. A NaN matches neither.
 ## Text
 
 r[float.print]
-`{}` writes as few digits as give the same float back, with no exponent, and `1.0` as `1`. `{:?}` writes `1.0`, and an exponent for a very large or a very small number, as in `1e21` and `1e-7`. `{:.2}` rounds to two decimals, and `{:e}` always writes an exponent.
+`{}` writes as few digits as give the same float back, with no exponent, and `1.0` as `1`. `{:?}` writes `1.0`, and an exponent for a very large or a very small number, as in `1e21` and `1e-7`. `{:.2}` rounds to two decimals, and `{:e}` writes an exponent for every finite number.
 
 r[float.parse]
 `parse` takes `1e3`, `-.5`, `inf` and `NaN`, and gives an `Err` for `1,5`.

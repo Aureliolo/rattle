@@ -27,7 +27,7 @@ A constant can't need itself, even through another one: `this constant's value d
 ## What can run while compiling
 
 r[const.fn]
-A constant can call a `const fn`, which the program can also call as it runs. Any other function is refused: ``only a `const fn` can be called here, and no thread local can be used``. `String::from` is one of those, so a constant that holds text is a `&str`.
+A constant can call a `const fn`, which the program can also call as it runs. Any other function is refused: ``only a `const fn` can be called here, and no thread local can be used``. `String::from` is one of those, so write the text of a constant as a `&str`.
 
 r[const.fn-for] differs
 A `for` over `a..b` with integers, written in the `for` itself, works in a `const fn`. One over a variable that holds such a range, over `a..=b`, an array or an adapter such as `rev` is refused there, as any call of a function that isn't `const`. Stable Rust refuses them all, and code for both uses a `while`.
@@ -47,7 +47,10 @@ r[const.length]
 An array's length is a constant, and may call a `const fn`. A variable can't be one: ``nothing named `count` is in scope``.
 
 r[const.param]
-A struct, an impl or a function can take a constant, as `Buffer<const N: usize>` does. A struct's may have a default. An argument that isn't a plain value stands in braces, as in `show::<{ 1 > 2 }, { 2 * 3 }>()`.
+A struct, an impl or a function can take a constant, as `Buffer<const N: usize>` does. A struct's may have a default. A literal or a name is an argument as it is, as in `Buffer<LEN>`. A computed one stands in braces, as in `show::<{ 1 > 2 }, { 2 * 3 }>()`.
+
+r[const.param-path] differs
+A path is an argument as it is too, as in `show::<limits::LOW>()` or `show::<i32::MAX>()`. Rust asks for braces there.
 
 r[const.param-wide] differs
 A const parameter is a `bool`, a `char` or an integer of up to 64 bits. A `u128` is refused, and Rust takes it: ``not supported yet: const parameters other than `bool`, `char` and integers of up to 64 bits``.
@@ -56,7 +59,7 @@ r[const.param-char] differs
 Code that reads a `char` parameter compiles and runs as in Rust, [as here](../../tests/language/reference/constants/char_param/main.rt), but Rattle can't write its proof yet: ``no proof can be generated yet for a `char` that is computed from anything but a `u8` ``.
 
 r[const.generic] differs
-A constant can't compute with a generic parameter. `const TWICE: usize = N * 2;` in an `impl<const N: usize>` and `const { N + 1 }` are both refused with ``a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)``. The same holds for `size_of::<T>()`, and for a trait's default such as `const B: usize = Self::A + 1;`. Write a function instead, as `fn twice(&self) -> usize { N * 2 }`.
+A constant can't compute with a generic parameter. `const TWICE: usize = N * 2;` in an `impl<const N: usize>` and `const { N + 1 }` are both refused with ``a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)``. The same holds for `size_of::<T>()`, for a value whose type has `T` in it, such as a `None` of type `Option<T>`, and for a trait's default that reads another of its constants, as `const B: usize = Self::A + 1;` does. Write a function instead, as `fn twice(&self) -> usize { N * 2 }`.
 
 r[const.forward]
 An impl's constant may be the constant of a type that it is generic over, as in `const SIDES: usize = T::SIDES;`.

@@ -51,13 +51,13 @@ r[fn.main-code]
 A `std::process::ExitCode` is the status itself, also inside an `Ok`. `ExitCode::from(9)` gives 9, and `ExitCode::SUCCESS` gives 0.
 
 r[fn.main-type]
-Any other type, but for `u8` (below), needs `std::process::Termination`, which a type of your own can implement. `i32` is refused: ``` `i32` doesn't implement `Termination` ```. The error of a `Result` needs `Debug`: ``` `Result<(), Failure>` doesn't implement `Termination`, since `Failure` doesn't implement `Debug` ```.
+Any other type needs `std::process::Termination`, which a type of your own can implement. The exceptions are `u8` (below) and `!`, for [a `main` that never returns](../../tests/main/never.rt). `i32` is refused: ``` `i32` doesn't implement `Termination` ```. The error of a `Result` needs `Debug`: ``` `Result<(), Failure>` doesn't implement `Termination`, since `Failure` doesn't implement `Debug` ```.
 
 r[fn.main-byte] differs
-`main` may also return a `u8`, which is the status. A `Result` can't hold one: ``` `Result<u8, String>` doesn't implement `Termination`, since `u8` doesn't implement `Termination` ```.
+`main` may also return a `u8`, which is the status. A `Result` can't have one as its `Ok`, only as its error: ``` `Result<u8, String>` doesn't implement `Termination`, since `u8` doesn't implement `Termination` ```.
 
 r[fn.main-not-yet] differs
-Two results that Rust takes are refused so far: `impl Termination`, and a `Result` whose `Ok` can't happen, as in `Result<!, String>`.
+Some results that Rust takes are refused so far: one with an `impl` in it, as `impl Termination`, `Infallible` itself, a `Result` whose `Ok` is `!` or `Infallible`, as in `Result<!, String>`, and one whose error is `!`.
 
 ## Contracts
 
