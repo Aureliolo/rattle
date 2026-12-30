@@ -574,8 +574,7 @@ Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code
 - A pinned reference to an array coerces to `&pin mut [T]` or `&pin const [T]`. Its elements are pinned, and are reached by index.
 - A linear value can't live across an `await`, since the future may be dropped there.
 - An `async` block captures as a closure does, and [takes an `async fn`'s clauses](../tests/programs/blocks/src/main.rt). It can't capture a linear value, and it outlives only what its function's type parameters do. There are no generators.
-- An `async` closure is a closure that returns such a block, which takes the arguments. It can't lend its captures yet. So it is `FnOnce` if it changes one, and if it is `move`, it can't change a copy or only read what has a destructor, unless it is passed as `FnOnce`. With `|x: &T|` each call picks its lifetime, which the output can't have. It takes no clauses, and there is no `AsyncFn`.
-- Polling an `async fn`'s future after it was ready panics.
+- An `async` closure is a closure that returns such a block, which takes the arguments. It can't lend its captures yet, and [the page on `async`](language/async.md#where-rust-does-otherwise) says what that rules out, and what a poll of a finished future does. With `|x: &T|` each call picks its lifetime, which the output can't have. It takes no clauses.
 - `#[total]` on an `async fn` says that each poll ends. A loop's measure needn't fall in a turn that awaits a future whose `suspends` is true.
 - A future is `Send` or `Sync` if its arguments are, and all that it holds across an `await`. A variable that was ever borrowed counts to the end of its block. A returned `impl Trait` likewise goes by its real type. So editing a body can break a caller.
 - That test doesn't see lifetimes. So a held type's `unsafe impl` can ask `T: 'static` only of a type with no lifetime, and can't have a bound such as `F: Fn(&u8)`. It may repeat the `T: 'a` that a field `&'a T` implies.
