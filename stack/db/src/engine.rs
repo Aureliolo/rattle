@@ -289,10 +289,11 @@ fn window(offset: &Option<Expr>, limit: &Option<Expr>, table: &Table, params: &[
 /// The column names a SELECT returns, in pick order.
 fn column_names(table: &Table, picks: &[Pick]) -> Vec<String> {
     let mut columns = Vec::new();
-    for pick in picks {
+    for (at, pick) in picks.iter().enumerate() {
         match pick {
             // A joined column is `q.col` inside; its name outside is `col`.
             Pick::All => columns.extend(table.columns.iter().map(|c| c.name.rsplit('.').next().unwrap_or(&c.name).to_string())),
+            Pick::Expr(_, label) if label.is_empty() => columns.push(format!("column{}", at + 1)),
             Pick::Expr(_, label) => columns.push(label.clone()),
             Pick::Count => columns.push("count".into()),
         }
@@ -462,6 +463,7 @@ pub fn read(tables: &Tables, statement: &Statement, params: &[Value]) -> Result<
             // The names are rewritten first, so what follows sees one table
             // and plain names whether or not the query joins or qualifies.
             let mut exprs = Exprs { picks: picks.clone(), filter: filter.clone(), group: group.clone(), having: having.clone(), order: order.clone() };
+            let terms = crate::order::take(picks, &mut exprs.order);
             let joined;
             let table = if joins.is_empty() {
                 let table = tables.get(name).ok_or_else(|| format!("no table {name}"))?;
@@ -471,6 +473,7 @@ pub fn read(tables: &Tables, statement: &Statement, params: &[Value]) -> Result<
                 joined = join::joined(tables, name, alias.as_deref(), joins, &mut exprs, params)?;
                 &joined
             };
+            crate::order::put(terms, &exprs.picks, &mut exprs.order, table)?;
             let Exprs { picks, filter, group, having, order } = &exprs;
             let mut rows: Vec<&[Value]> = Vec::new();
             for row in &table.rows {
