@@ -750,9 +750,28 @@ def cmd_pack(args):
     print("  upload it to a release, then: cargo rattle add <its-url>")
 
 
+def program_folder():
+    """The folder whose Rattle.json `add`, `remove`, `update` and `vendor` take: the nearest one at or above you, as for
+    `build`. With none, or in a Bazel module that has none yet, it is the folder you are in, and `add` makes the file there."""
+    here = Path.cwd().resolve()
+    package, module = package_root(here), bazel_module_root(here)
+    if package is None or (module is not None and package in module.parents):
+        return here
+    return package
+
+
+def _program_manifest(given):
+    """The manifest that `vendor` and `update` read: GIVEN, or that of `program_folder`, as seen from here. On Windows
+    no relative path leads to another drive, and a folder can be on one by its name only (`subst`)."""
+    if given:
+        return Path(given)
+    file = program_folder() / MANIFEST
+    return Path(os.path.relpath(file)) if _same_drive(file) else file
+
+
 def write_program_entry(name, entry):
-    """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
-    prog = Path.cwd() / PROGRAM_MANIFEST
+    """Put `entry` into the `packages` of the program's Rattle.json under `name`, as `add` does."""
+    prog = program_folder() / PROGRAM_MANIFEST
     prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
     if type(packages) is not dict:
@@ -779,7 +798,7 @@ def add_from_index(args):
     not trusted, so the record itself is checked to carry that `from` before anything is
     written."""
     name, at, wanted = args.url.partition("@")
-    here = Path.cwd().resolve()
+    here = program_folder()
     index = IndexSource(args.index)
     if _INDEX_NAME.fullmatch(name) and (not at or _VERS.fullmatch(wanted)):
         address = None
@@ -846,9 +865,9 @@ def add_from_index(args):
 
 
 def refuse_add_at_workspace_root():
-    """`add` writes `packages` into the manifest here, and a workspace root holds only
+    """`add` writes `packages` into the program's manifest, and a workspace root holds only
     `workspace`: refuse before the package is resolved or the manifest is changed."""
-    prog = Path.cwd() / PROGRAM_MANIFEST
+    prog = program_folder() / PROGRAM_MANIFEST
     if not prog.is_file():
         return
     try:
@@ -880,7 +899,7 @@ def add_folder(given, index=None):
     """`add --path DIR`: the entry names a folder of this machine. `packages` is one list for
     the whole graph, so this replaces the package for everything that uses it, as `[patch]`
     does in Cargo. Bazel reads the folder's own Rattle.json, so the folder needs one."""
-    here = Path.cwd().resolve()
+    here = program_folder()
     folder = Path(given).resolve()
     file = folder / MANIFEST
     if folder == here:
@@ -1221,7 +1240,7 @@ def cmd_add(args):
         die("refused (%s): %s" % (refusal.code, refusal.detail))
     name, version = manifest["name"], manifest["version"]
 
-    prog = Path.cwd() / PROGRAM_MANIFEST
+    prog = program_folder() / PROGRAM_MANIFEST
     prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
     if type(packages) is not dict:
@@ -1238,13 +1257,13 @@ def cmd_add(args):
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
           " hash at build time, so nothing here has to be believed" % PROGRAM_MANIFEST)
     _note_other_crate_names(name, manifest)
-    _warn_crate_clashes(packages, Path.cwd(), {name}, _index_of(args), manifest)
+    _warn_crate_clashes(packages, prog.parent, {name}, _index_of(args), manifest)
 
 
 def _removal_manifest(args):
-    """(manifest file, workspace or None) that `remove` changes: the one here, or that of
+    """(manifest file, workspace or None) that `remove` changes: that of `program_folder`, or that of
     the workspace member that `-p` names. One file, as `cargo remove` changes one."""
-    here = Path.cwd()
+    here = program_folder()
     if not (here / MANIFEST).is_file():
         die("no %s in %s" % (MANIFEST, here))
     found = locate(here)
@@ -2431,7 +2450,7 @@ def no_program_manifest(given, path):
 
 
 def cmd_vendor(args):
-    manifest_file = Path(args.manifest_path or MANIFEST)
+    manifest_file = _program_manifest(args.manifest_path)
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die(no_program_manifest(args.manifest_path, manifest_file))
     base = manifest_file.resolve().parent
@@ -2448,7 +2467,8 @@ def cmd_vendor(args):
             die("`packages` of %s has to be an object" % manifest_file)
         own = data.get("name")
         _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
-    out = Path(os.path.abspath(args.path or VENDOR_FOLDER))
+    # beside the Rattle.json that was found, and not in the src/ that the command was typed in
+    out = Path(os.path.abspath(args.path or (VENDOR_FOLDER if args.manifest_path else base / VENDOR_FOLDER)))
     for inside in (base, Path.cwd()):  # below the project no link leads the copies somewhere else
         if inside in out.parents:
             refuse_links(inside, out, "give `vendor` the folder that you mean")
@@ -5267,7 +5287,7 @@ def build_tests(job, target):
     """Build one program of tests: the crates below as `build` does, the crate under test with its
     tests, and the harness. Fills `target`; ends the command if the compiler refuses something."""
     project, crate = job.project, target.crate
-    folder = job.out / "test"
+    folder = job.tests_folder()
     folder.mkdir(parents=True, exist_ok=True)
     guard(project, folder / ".fingerprint")
     drop_links_in(folder)
@@ -5316,9 +5336,9 @@ def _tree_sum(package, folder):
 
 
 def link_harness(job, target, io):
-    """The program that runs one test of `target`, in target/PROFILE/test."""
+    """The program that runs one test of `target`, in `tests_folder`."""
     project, tested = job.project, target.crate
-    folder = job.out / "test"
+    folder = job.tests_folder()
     name = "%s_%s_%s" % ("io_harness" if io else "harness", target.kind, tested.name)
     source = folder / (name + "-crate") / "src" / "main.rt"
     guard(project, source.parent)
@@ -5594,6 +5614,7 @@ def run_package_tests(args):
             die("--doc runs only the doc tests, so it takes no --lib, --bin, --test or --tests")
         list_only = _doc_list_only(args)
         args.filter = opts.filters[0] if opts.filters else None
+        refuse_workspace_root(find_manifest(args.manifest_path).parent, "go into a member, or name one with --manifest-path")
         return run_doc_command(args, list_only=list_only)
     job = Build(args, "test")
     job.extra_sums = {}
@@ -5688,7 +5709,7 @@ def cmd_test(args):
     here = Path.cwd().resolve()
     package = package_root(here)
     if manifest or (bazel_module_root(here) is None and package is not None
-                    and "crates" in _json_object(package / MANIFEST)):
+                    and not {"crates", "workspace"}.isdisjoint(_json_object(package / MANIFEST))):
         return run_package_tests(args)
     if args.doc:
         list_only = _doc_list_only(args)
@@ -6222,8 +6243,9 @@ def _doc_list_only(args):
 
 
 def run_doc_command(args, only_if_package=False, list_only=False):
-    """The doc tests of the package that you are in; exit 101 if one fails."""
-    package = package_root(Path.cwd().resolve())
+    """The doc tests of the package that you are in or name with --manifest-path; exit 101 if one fails."""
+    named = getattr(args, "manifest_path", None)
+    package = find_manifest(named).parent if named else package_root(Path.cwd().resolve())
     if package is None:
         if only_if_package:
             return
@@ -6590,6 +6612,7 @@ def cmd_bench(args):
     package = package_root(Path.cwd().resolve())
     if package is None:
         die("no %s in %s or above it: benchmarks belong to a package" % (MANIFEST, Path.cwd()))
+    refuse_workspace_root(package)
     if getattr(args, "locked", False):
         check_locked(package, None)
     if args.sample_size < _BENCH_LEAST_SAMPLES:
@@ -6902,6 +6925,7 @@ def _fuzz_package():
     package = package_root(Path.cwd().resolve())
     if package is None:
         die("no %s in %s or above it: fuzz targets belong to a package" % (MANIFEST, Path.cwd()))
+    refuse_workspace_root(package)
     return package
 
 
@@ -7617,7 +7641,7 @@ def plan_update(folder, index, names, precise, recursive):
 
 
 def cmd_update(args):
-    manifest_file = Path(args.manifest_path or MANIFEST)
+    manifest_file = _program_manifest(args.manifest_path)
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die(no_program_manifest(args.manifest_path, manifest_file))
     folder = manifest_file.resolve().parent
@@ -8994,6 +9018,13 @@ def _package_entry(project, name, entry, args):
     return package
 
 
+def refuse_workspace_root(package, advice="go into a member"):
+    """For a command that looks into one package: of a workspace root it would say that there is nothing to run, with
+    status 0, whatever the members have. In a Bazel module, whose tests Bazel finds, that is as it was."""
+    if bazel_module_root(package) is None and "workspace" in _json_object(package / MANIFEST):
+        die("%s is a workspace root: %s" % (package / MANIFEST, advice))
+
+
 def find_manifest(manifest_path):
     if manifest_path:
         file = Path(manifest_path).resolve()
@@ -9898,11 +9929,18 @@ class Build:
                     "checks a pointer or a length that the caller gives")
         print("note: no verdict covers `%s`, %s" % (self.path(final), says), file=sys.stderr)
 
+    def tests_folder(self):
+        """Where `test` puts what it builds: target/PROFILE/test, or test.d if a crate of this package is named `test`.
+        Its program goes to target/PROFILE/test, unless there is a src/lib.rt, and that can come and go."""
+        crate = self.project.crates.get("test")
+        ours = crate is not None and crate.package is self.project.package  # `build` puts no other package's program there
+        return self.out / ("test.d" if ours else "test")
+
     # a library, or a check: the steps of the compiler, each crate after its dependencies
     def steps(self, order, upto, tested=None, placed=()):
         """Run `interface`, `bodies` and (for `upto` == "object") `object` for each crate, or for
         `upto` == "interface" only that one. True when all succeeded. For `test`, the crate `tested` keeps
-        its tests, and the crates of `placed` have their files in the folder test/ of the profile."""
+        its tests, and the crates of `placed` have their files in `tests_folder`."""
         self.out.mkdir(parents=True, exist_ok=True)
         libs = self.libraries()
         std = self.compiler.std
@@ -9915,7 +9953,7 @@ class Build:
                     "standard library, and this package's std folder has no %s: build without --release, "
                     "or use a package that has them" % ", ".join(lacking))
         def folder_of(name):
-            return self.out / "test" if name in placed else self.out
+            return self.tests_folder() if name in placed else self.out
 
         for name in order:
             crate = self.project.crates[name]
@@ -20282,6 +20320,13 @@ def _name_guess(name):
     return re.sub(r"[^a-z0-9_-]", "", text.lower().replace(" ", "-"))
 
 
+# The words of KEYWORDS in rattle/compiler/syntax/src/keyword.rt, without those that `_reserved_crate_name` names itself.
+_KEYWORDS = frozenset("""
+    abstract as async await become box break const continue do dyn else ensures enum false final fn for gen ghost if impl in let
+    loop macro match mod move mut override priv pub ref requires return static struct trait true try type typeof unsafe unsized
+    virtual where while yield""".split())
+
+
 def _reserved_crate_name(name):
     cname = crate_name_for(name)
     if cname in _WINDOWS_DEVICES:
@@ -20292,6 +20337,8 @@ def _reserved_crate_name(name):
     # the path `use` for an object's list of versions.
     if cname in ("crate", "extern", "self", "super", "use"):
         return "`%s` is reserved by the compiler" % name
+    if cname in _KEYWORDS:  # the compiler takes such a crate, but there is no `r#match` for a crate
+        return "`%s` is a keyword of Rattle, so no `.rt` file could name its crate" % name
     return None
 
 
@@ -20494,8 +20541,11 @@ def _bazel_targets(root, build):
             if (len(fields) != len(call.keywords) or None in fields or len(call.args) > 1
                     or (call.args and "name" in fields)):
                 raise ValueError("need named arguments after the target name, each given once")
-            if not _CRATE_NAME.fullmatch(name) or len(name) > 200 or package_name_problem(name):
+            if not _CRATE_NAME.fullmatch(name) or len(name) > 200:
                 raise ValueError("not an available crate name")
+            problem = package_name_problem(name)
+            if problem:
+                raise ValueError(problem)
             if ":" in path or "\\" in path:
                 raise ValueError("not a package path")
             deps, settings = _bazel_crate(folder, package, kind, fields)
