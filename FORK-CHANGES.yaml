@@ -1066,6 +1066,7 @@ files:
   - {"path": "rattle/tests/errors/markers/pinned_slices.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/markers/shared_pins.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/objects/counted.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
+  - {"path": "rattle/tests/errors/BUILD.bazel", "change": "edited", "why": "The refusals of the language reference's page on crates use two crates of their own (#104)"}
   - {"path": "rattle/tests/errors/objects/pinned_upcasts.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/operations/guards.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/patterns.stderr", "change": "edited", "why": "A borrow error, a `match` that lacks an arm or a refutable pattern is printed with its code, as `error[CODE]` (#1151, #25)"}
