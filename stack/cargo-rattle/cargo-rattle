@@ -16463,6 +16463,7 @@ _ST_UINTS = {"u8": 8, "u16": 16, "u32": 32, "u64": 64, "u128": 128, "usize": 64}
 _ST_SINTS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "i128": 128, "isize": 64}
 _ST_PORTION = 90  # helpers in one run when the compiler cut its list of errors, which it does at 100
 _ST_INPUTS, _ST_OUTPUTS = 5, 7   # the most candidate inputs, and outcomes for each, of one round
+_ST_TURNS = 3  # the most values of a constant's name that are tried, each in a round of its own
 
 
 class _StUnreadable(Exception):
@@ -16921,24 +16922,54 @@ def _st_number(text):
 
 
 def _st_constants(text, items, consts, aliases):
-    """`consts` gets {name: value} of the constants that are written as a plain number, and `aliases` {name: the other
-    one's name} of those that name another. ITEMS are the file's, so a comment or a string has none."""
+    """`consts` gets {name: [values]} of the constants that are written as a plain number, and `aliases` {name: [the other
+    ones' names]} of those that name another. Two modules may each have a constant of one name, and both count. ITEMS are
+    the file's, so a comment or a string has none."""
     for it in items:
         if it.group("{"):
             _st_constants(text, it.items, consts, aliases)
         elif it.is_("const"):
-            if number := _ST_CONST.match(text, it.start):
-                consts[number[1]] = _st_number(number[2])
-            elif alias := _ST_ALIAS.match(text, it.start):
-                aliases[alias[1]] = alias[2]
+            for found, kept, read in ((_ST_CONST, consts, _st_number), (_ST_ALIAS, aliases, str)):
+                if m := found.match(text, it.start):
+                    kept[m[1]] = [v for v in kept.get(m[1], []) if v != read(m[2])] + [read(m[2])]
 
 
-def _st_numbers(f, consts):
-    """The first six distinct numbers of this contract, not of the whole crate. CONSTS has the values of constants."""
-    numbers = []
+def _st_follow_aliases(consts, aliases):
+    """Give each constant that names another the values of that one, also over several steps. What the last such line gives
+    is the last one read, and the rest go before what is there: the last value is the one that is tried first. Only the
+    values that a round can try are kept, or a file with thousands of one name would take minutes."""
+    for name, others in aliases.items():
+        if values := consts.get(others[-1]):
+            consts[name] = [v for v in consts.get(name, []) if v != values[-1]] + [values[-1]]
+    for name, values in consts.items():
+        consts[name] = values[-_ST_TURNS:]
+    grew = True
+    while grew:
+        grew = False
+        for name, others in aliases.items():
+            values = consts.get(name, [])
+            new = list(dict.fromkeys(v for other in others for v in consts.get(other, []) if v not in values))
+            if new and len(values) < _ST_TURNS:
+                consts[name], grew = (new + values)[-_ST_TURNS:], True
+
+
+def _st_constant(consts, name, turn):
+    """The value of a constant in this turn, or None: first the last one that was read, then the ones before it, and around."""
+    values = consts.get(name)
+    return values[-1 - turn % len(values)] if values else None
+
+
+def _st_numbers(f, consts, turn=0):
+    """The first six distinct numbers of this contract, not of the whole crate. CONSTS has the values of constants. After
+    the first turn, two paths that end in one name get two of its values, so that some round has both."""
+    numbers, paths = [], {}
     for _, clause in f.clauses:
         for match in re.finditer(r"(?<![\w.^])(?:%s)(?![\w.^])|\btypes\.(?:\w+-)*(\w+)" % _ST_NUMBER, clause):
-            n = consts.get(match[1]) if match[1] else _st_number(match[0])
+            if match[1]:
+                own = paths.setdefault(match[1], {})  # {a path: how many others came before it}
+                n = _st_constant(consts, match[1], turn and turn + own.setdefault(match[0], len(own)))
+            else:
+                n = _st_number(match[0])
             if n is not None and n not in numbers:
                 numbers.append(n)
                 if len(numbers) == 6:
@@ -16964,15 +16995,32 @@ class _StTypes:
         self.defs, self.models = defs or {}, set(models)
         self.enums, self.ctors = enums or {}, ctors or {}
         self.made = {}  # (type, depth): what `values` found, or why it found nothing
+        self.turn = 0
 
-    def for_function(self, f):
-        numbers = _st_numbers(f, self.consts)
-        if numbers == self.numbers:
+    def for_function(self, f, turn=0):
+        numbers = _st_numbers(f, self.consts, turn)
+        if numbers == self.numbers and turn == self.turn:
             return self
         # Share the crate's definitions, but even a cached Option or struct can contain these numbers.
         local = copy_module.copy(self)
-        local.numbers, local.made = numbers, {}
+        local.numbers, local.turn, local.made = numbers, turn, {}
         return local
+
+    def turns(self, f, kinds):
+        """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
+        turn of its own for each, so that no value takes the place of another."""
+        seen = []
+        for turn in range(min(_ST_TURNS, max(map(len, self.consts.values()), default=1))):
+            local = self.for_function(f, turn)
+            try:
+                values = [local.values(kind) for kind in kinds]
+            except _StNoValues:
+                if not turn:
+                    raise
+                continue
+            if values not in seen:
+                seen.append(values)
+                yield local
 
     def carries(self, kind, seen=None):
         seen = set() if seen is None else seen  # each type once: what it holds is the same on every way
@@ -17047,7 +17095,7 @@ class _StTypes:
 
     def length(self, text):
         """The length of an array type, a number or a constant of the crate; None if it is too long to write out."""
-        n = int(text) if text.isdigit() else self.consts.get(text)
+        n = int(text) if text.isdigit() else _st_constant(self.consts, text, self.turn)
         return n if n is not None and n <= 64 else None
 
     def values(self, kind, depth=0):
@@ -17770,10 +17818,20 @@ def _st_one_crate(job, name, functions, types, examples=False):
                 loose.append(f)
 
     def candidates(f, counter):
-        """[(inputs, [outcomes])] to try for one function."""
+        """[(inputs, [outcomes])] to try for one function, each input once: a later round adds its outcomes to it."""
+        out = []
+        for local in types.turns(f, [made[f].concrete(k) for k in [k for _, k, _ in f.params] + [f.returns]]):
+            for values, outcomes in round_of(f, counter, local):
+                had = next((found for tried, found in out if tried == values), None)
+                if had is None:
+                    out.append((values, outcomes))
+                else:
+                    had += [outcome for outcome in outcomes if outcome not in had]
+        return out
+
+    def round_of(f, counter, local):
         helpers = made[f]
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
-        local = types.for_function(f)
         domains = [local.values(k) for k in kinds]
         result_kind = helpers.concrete(f.returns)
         mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
@@ -17843,10 +17901,11 @@ def _st_one_crate(job, name, functions, types, examples=False):
     for f in needs_input:
         try:
             helpers = made[f]
-            local = types.for_function(f)
-            domains = [local.values(helpers.concrete(k)) for _, k, _ in f.params]
-            asked[f] = [v for v in _StTypes.product(domains, most=200)
-                        if not _st_hopeless(f, "requires", _st_env(f, v))][:8]
+            kinds, asked[f] = [helpers.concrete(k) for _, k, _ in f.params], []
+            for local in types.turns(f, kinds):
+                domains = [local.values(k) for k in kinds]
+                asked[f] += [v for v in _StTypes.product(domains, most=200)
+                             if v not in asked[f] and not _st_hopeless(f, "requires", _st_env(f, v))][:8]
             for n, values in enumerate(asked[f]):
                 helper = "strength_%d_in%d" % (f.number, n)
                 second.append((helper, f.path, f.at, helpers.inputs(helper, values), f.prefix + helper))
@@ -17938,7 +17997,8 @@ def _st_examples(job, name, canary, made, out, fixed_inputs):
             allowed = []
         verdict.examples = {"inputs": _st_inputs(f, values), "allowed": allowed, "excluded": None}
         trials[f] = []
-        for n, x in enumerate(_st_integers(f.returns, _st_numbers(f, make.types.consts))):
+        numbers = [n for turn in range(_ST_TURNS) for n in _st_numbers(f, make.types.consts, turn)]
+        for n, x in enumerate(_st_integers(f.returns, numbers)):
             if x in allowed:
                 continue
             yes, no = (f"strength_{f.number}_{tag}{n}" for tag in ("allow", "exclude"))
@@ -18023,7 +18083,7 @@ def _st_run(args, work):
             try:
                 items = _st_read(text)
                 _st_constants(text, items, consts, aliases)
-                consts.update((c, consts[other]) for c, other in aliases.items() if other in consts)
+                _st_follow_aliases(consts, aliases)
                 _st_enums(text, items, found=own)
                 _st_definitions(text, items, defs=defs, models=models)
             except _StUnreadable as why:
