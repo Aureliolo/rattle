@@ -6276,12 +6276,11 @@ def run_doc_tests(package, args):
 # ---------------------------------------------------------------------------
 # bench: `cargo bench` and criterion, for a package's `benches/`. Each `benches/NAME.rt` (or
 # `benches/NAME/main.rt`, `.rs` too) is a whole program, as Cargo's bench targets are, and it is
-# built against the libraries of the package like a doc test (`rattle build --unproved`: this
-# compiler has one mode, and no optimization switch). What is timed is one run of the program,
-# from `fork` to exit, with the clock of this command (`time.perf_counter`), not a clock inside
-# the program: `std::time::Instant` reads `clock_gettime`, which is Linux only, and a program
-# that times itself has to be written for it. The statistics are criterion's (its user guide,
-# "Command-Line Output" and "Analysis Process"), with one run for a sample.
+# built against the libraries of the package like a doc test (`rattle build --unproved`, without
+# the `-O3` of `build --release`). What is timed is one run of the program, from `fork` to exit,
+# with the clock of this command (`time.perf_counter`), not a clock inside the program: one that
+# times itself with `std::time::Instant` has to be written for it. The statistics are criterion's
+# (its user guide, "Command-Line Output" and "Analysis Process"), with one run for a sample.
 
 _BENCH_RUN_SECONDS = 600
 _BENCH_RESAMPLES = 2000  # bootstrap resamples: criterion takes 100,000, and a run here is slow
