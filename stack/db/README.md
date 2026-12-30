@@ -22,7 +22,7 @@ let found = db.execute("SELECT name FROM item WHERE id = ?", &[Value::Int(1)])?;
 | `aggregate` | The aggregates `sum`, `avg`, `min` and `max` over a group's values (added in `i128`, so row order does not matter), `count(*)` over its rows, `count(expr)` over the rows where it is not NULL, and which columns a grouped query may name |
 | `file` | The file's bytes: a header, the tables and an FNV-1a sum. A file cut short, damaged or crafted is refused whole |
 | `store` | `Database`: opens a file, runs statements with `?` parameters (exactly as many as the statement has), commits by writing a new file, flushing it and renaming it over the old one |
-| `db FILE SQL` | A command that runs one statement and prints the rows, split by tabs |
+| `db FILE SQL` | A command that runs one statement and prints the rows, split by tabs (`print`). A reader that has gone, as in `db FILE SQL \| head -1`, is no error |
 
 What it keeps, each tested in `src/tests.rs`, `src/aggregate_tests.rs`, `src/analysis_tests.rs`, `src/having_tests.rs`, `src/order_tests.rs`, `src/expr_tests.rs` and `src/review_tests.rs`:
 
