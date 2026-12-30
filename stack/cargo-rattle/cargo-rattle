@@ -11212,8 +11212,9 @@ def status_report(project, target, everything=False, compiler=None):
         # nothing of it. With no list, no function is taken as proved.
         named = None
         if state == "proved":
-            named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
-            named = set() if named is None else set(named.get(name, ()))
+            raw_named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
+            if isinstance(raw_named, dict) and raw_named.get(name) is not None:
+                named = set(raw_named[name])
         for fn in sorted(scan.functions, key=lambda f: (f.file, f.line)):
             if fn.kind == "test":
                 counts["tests"] += 1
@@ -11227,7 +11228,9 @@ def status_report(project, target, everything=False, compiler=None):
             elif state == "proved":
                 if fn.doubts:
                     why_not_seen = "under " + ", ".join(fn.doubts) + ", so the compiler may not have seen it as written"
-                elif named is not None and fn.spelling not in named:
+                elif named is None:
+                    why_not_seen = "the proof record has no list of named functions from the compiler"
+                elif fn.spelling not in named:
                     why_not_seen = "the proof names no function `%s`" % fn.spelling
                 else:
                     why_not_seen = None
@@ -14313,12 +14316,12 @@ class Prove:
                     files[key] = _hash_file(path)
             manifests = {k: self.manifest_sums[k]
                          for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
-            lists = {c: (_named_functions(self.items[c]["pc"].theorem, pieces=True) or []) for c in closure}
+            lists = {c: _named_functions(self.items[c]["pc"].theorem, pieces=True) for c in closure}
             entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
                              "manifests": manifests,
                              "features": {c: self.project.crate_features(c) for c in closure},
                              "axioms": _axioms_of_closure(self.project.crates, closure),
-                             "named": lists}
+                             "named": None if any(v is None for v in lists.values()) else lists}
         record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
                   "target": PROOF_TARGET,
                   "kit_sha256": self.kit.json_sha, "programs": entries}

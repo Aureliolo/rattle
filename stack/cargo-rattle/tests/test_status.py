@@ -1059,19 +1059,26 @@ class StatusTests(ProveBase):
 
     def test_with_no_list_from_the_compiler_no_function_is_reported_proved(self):
         states = self.trap({"src/main.rt": self.GOOD + "mod m;\n#[unconfined]\nfn main() {}\n",
-                            "src/m.rs": "#[cfg(any())]\npub fn off() {}\n"}, None)
+                            "src/m.rs": "#[cfg(any())]\npub fn off() {}\n"
+                                        "#[cfg(all())]\n#[total]\npub fn enabled() {}\n"}, None)
         self.assertEqual(states["app::good"], "unproved")
-        self.assertNotEqual(states["app::m::off"], "proved")
+        self.assertEqual(states["app::m::off"], "no-contract")
+        self.assertEqual(states["app::m::enabled"], "unproved")
         record = self.stored_record()
-        self.assertEqual(record["programs"]["app"]["named"]["app"], [])
+        self.assertIsNone(record["programs"]["app"]["named"])
 
     def test_legacy_null_names_are_not_function_proof_evidence(self):
-        states = self.trap({}, ["good", "main"])
+        states = self.trap({"src/main.rt": self.GOOD + "mod m;\n#[unconfined]\nfn main() {}\n",
+                            "src/m.rs": "#[cfg(all())]\n#[total]\npub fn enabled() {}\n"},
+                           ["good", "main", "m-enabled"])
         self.assertEqual(states["app::good"], "proved")
+        self.assertEqual(states["app::m::enabled"], "unproved")
         record = self.stored_record()
         record["programs"]["app"]["named"] = None
         self.keep(record)
-        self.assertEqual(self.states()["app::good"], "unproved")
+        after = self.states()
+        self.assertEqual(after["app::good"], "unproved")
+        self.assertEqual(after["app::m::enabled"], "unproved")
 
     def test_split_root_names_reach_the_status_record(self):
         def split(command, cwd, env, what):
