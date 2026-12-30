@@ -144,10 +144,41 @@ class Values(unittest.TestCase):
         self.assertEqual(types.values("i8")[:3], [0, 1, -1])
         self.assertIn(("Err", True), types.values("Result<i8, bool>"))
 
+    def test_the_numbers_that_a_contract_is_tried_with(self):
+        source = """pub const LIMIT: u8 = 73;
+const MOST: usize = 0x1_0;
+const NAME: &str = "7";
+const TWICE: u8 = 2 * 73;
+const MASK: u8 = 0x_f_;
+// const LIMIT: u8 = 17;
+/* const LIMIT: u8 = 29; */
+const EXAMPLE: &str = r#"const LIMIT: u8 = 37;"#;
+mod nested { pub const SIZE: usize = super::MOST; }
+// const SIZE: usize = super::LIMIT;
+pub fn f(x: u32) -> u8
+    requires { x ≢ 1_000 }
+    requires { x < 0x1_00 }
+    requires { x ≡ types.LIMIT }
+    ensures { result ≡ 1 }
+{ 1 }
+"""
+        [f], _ = cargo_rattle._st_functions(source, Path("lib.rt"))
+        constants, aliases = {}, {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), constants, aliases)
+        self.assertEqual(constants, {"LIMIT": 73, "MOST": 16, "MASK": 15})
+        self.assertEqual(aliases, {"SIZE": "MOST"})
+        types = cargo_rattle._StTypes({}, [], constants).for_function(f)
+        self.assertEqual(types.numbers, [1000, 256, 73, 1])
+        self.assertIn((73,), types.product([types.values("u32")], most=60))
+
+    def test_the_numbers_come_before_their_neighbours(self):
+        types = cargo_rattle._StTypes({}, [10, 20, 30, 40, 50, 60])
+        self.assertEqual(types.values("u8"), [0, 1, 2, 10, 20, 30, 40, 50, 60, 9])
+
     def test_bounded_search_matches_the_ranked_product(self):
         for lengths in ((), (2, 0), (1,), (2, 1, 4, 3, 1), (3, 2, 3, 3, 3), (7, 1, 2)):
             domains = [range(n) for n in lengths]
-            ranked = sorted(itertools.product(*(d[:6] for d in domains)),
+            ranked = sorted(itertools.product(*(d[:10] for d in domains)),
                             key=lambda t: (max(t, default=0), sum(t), t))
             for limit in (0, 1, 12, 60, 200):
                 with self.subTest(lengths=lengths, limit=limit):
@@ -308,6 +339,29 @@ class Verdicts(unittest.TestCase):
             return cargo_rattle._st_one_crate(job, "c", functions, cargo_rattle._StTypes({}, []))
 
     CANARY = "strength_canary_det"
+
+    def test_each_contract_is_tried_with_its_own_numbers(self):
+        source = """#![targets("x86_64-linux")]
+pub fn codes(x: u8) -> u8
+    ensures { x < 10 → x < 20 → x < 30 → x < 40 → x < 50 → x < 60 → result ≡ 0 }
+{ 0 }
+pub fn first(x: u8) -> u8
+    requires { x ≡ 73 }
+    ensures { 40 ≤ result }
+    ensures { result ≤ 41 }
+{ 40 }
+pub fn second(x: u8) -> u8
+    requires { x ≡ 90 }
+    ensures { result ≤ 1 }
+{ 0 }
+"""
+        with self.subTest("a counterexample"):
+            found = {v.f.name: v for v in self.ask(fake_checker(refused=("_det", "_no")), source)}
+            self.assertEqual({n: (v.verdict, v.witness and v.witness[0]) for n, v in found.items() if n != "codes"},
+                             {"first": ("loose", (73,)), "second": ("loose", (90,))})
+        with self.subTest("an input for `fixed`"):
+            found = {v.f.name: v.verdict for v in self.ask(fake_checker(refused=("canary_det", "_no")), source)}
+            self.assertEqual(found, {"codes": "fixed", "first": "fixed", "second": "fixed"})
 
     def test_a_refused_det_without_a_checked_counterexample_is_open(self):
         [v] = self.ask(fake_checker(refused=(self.CANARY, "_det", "_no", "_w")))

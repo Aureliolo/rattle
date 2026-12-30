@@ -16718,13 +16718,35 @@ def _st_constructors(functions):
 _ST_MOST_FIELDS = 32  # of a struct that `strength` makes values of
 
 
-def _st_numbers(f):
-    """The first six distinct numbers of this contract, not of the whole crate."""
+_ST_NUMBER = r"0x_{0,40}[\da-fA-F][\da-fA-F_]{0,40}|\d[\d_]{0,50}"
+_ST_CONST = re.compile(r"const\s+(\w+)\s*:\s*[iu]\w+\s*=\s*(%s)\s*;" % _ST_NUMBER)
+_ST_ALIAS = re.compile(r"const\s+(\w+)\s*:\s*usize\s*=\s*(?:\w+::)+(\w+)\s*;")
+
+
+def _st_number(text):
+    return int(text.replace("_", ""), 16 if text.startswith("0x") else 10)
+
+
+def _st_constants(text, items, consts, aliases):
+    """`consts` gets {name: value} of the constants that are written as a plain number, and `aliases` {name: the other
+    one's name} of those that name another. ITEMS are the file's, so a comment or a string has none."""
+    for it in items:
+        if it.group("{"):
+            _st_constants(text, it.items, consts, aliases)
+        elif it.is_("const"):
+            if number := _ST_CONST.match(text, it.start):
+                consts[number[1]] = _st_number(number[2])
+            elif alias := _ST_ALIAS.match(text, it.start):
+                aliases[alias[1]] = alias[2]
+
+
+def _st_numbers(f, consts):
+    """The first six distinct numbers of this contract, not of the whole crate. CONSTS has the values of constants."""
     numbers = []
     for _, clause in f.clauses:
-        for match in re.finditer(r"(?<![\w.^])\d{1,20}(?![\w.^])", clause):
-            n = int(match[0])
-            if n not in numbers:
+        for match in re.finditer(r"(?<![\w.^])(?:%s)(?![\w.^])|\btypes\.(?:\w+-)*(\w+)" % _ST_NUMBER, clause):
+            n = consts.get(match[1]) if match[1] else _st_number(match[0])
+            if n is not None and n not in numbers:
                 numbers.append(n)
                 if len(numbers) == 6:
                     return numbers
@@ -16735,9 +16757,9 @@ def _st_integers(kind, numbers):
     signed = kind in _ST_SINTS
     bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
     low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
-    wanted = [0, 1] + ([-1] if signed else []) + [2]
+    wanted = [0, 1] + ([-1] if signed else []) + [2] + numbers
     for n in numbers:
-        wanted += [n, n - 1, n + 1]
+        wanted += [n - 1, n + 1]
     wanted += [high, low]
     return list(dict.fromkeys(v for v in wanted if low <= v <= high))[:10]
 
@@ -16751,7 +16773,7 @@ class _StTypes:
         self.made = {}  # (type, depth): what `values` found, or why it found nothing
 
     def for_function(self, f):
-        numbers = _st_numbers(f)
+        numbers = _st_numbers(f, self.consts)
         if numbers == self.numbers:
             return self
         # Share the crate's definitions, but even a cached Option or struct can contain these numbers.
@@ -16940,7 +16962,7 @@ class _StTypes:
             if last >= 0:
                 i = axes[last]
                 value = indices[i] + 1
-                if value < min(len(lists[i]), 6):
+                if value < min(len(lists[i]), 10):
                     raised = indices[:i] + (value,) + indices[i + 1:]
                     heapq.heappush(pending, (max(peak, value), total + 1, raised, last))
                 if last and indices[i] == 1 and not indices[axes[last - 1]]:
@@ -17723,7 +17745,7 @@ def _st_examples(job, name, canary, made, out, fixed_inputs):
             allowed = []
         verdict.examples = {"inputs": _st_inputs(f, values), "allowed": allowed, "excluded": None}
         trials[f] = []
-        for n, x in enumerate(_st_integers(f.returns, _st_numbers(f))):
+        for n, x in enumerate(_st_integers(f.returns, _st_numbers(f, make.types.consts))):
             if x in allowed:
                 continue
             yes, no = (f"strength_{f.number}_{tag}{n}" for tag in ("allow", "exclude"))
@@ -17805,12 +17827,12 @@ def _st_run(args, work):
                 continue
             text = path.read_text(encoding="utf-8")
             job.pristine[name, path] = text
-            consts.update((c, int(n)) for c, n in re.findall(r"\bconst\s+(\w+)\s*:\s*usize\s*=\s*(\d+)\s*;", text))
-            aliases.update(re.findall(r"\bconst\s+(\w+)\s*:\s*usize\s*=\s*(?:\w+::)+(\w+)\s*;", text))
-            consts.update((c, consts[other]) for c, other in aliases.items() if other in consts)
             try:
-                _st_enums(text, found=own)
-                _st_definitions(text, defs=defs, models=models)
+                items = _st_read(text)
+                _st_constants(text, items, consts, aliases)
+                consts.update((c, consts[other]) for c, other in aliases.items() if other in consts)
+                _st_enums(text, items, found=own)
+                _st_definitions(text, items, defs=defs, models=models)
             except _StUnreadable as why:
                 die("%s: %s" % (path.relative_to(crate.folder), why))
             if name not in wanted:
@@ -17821,8 +17843,8 @@ def _st_run(args, work):
                     parts = []
                 elif parts[-1] == "mod":
                     parts = parts[:-1]
-                more, skipped = _st_functions(text, path, prefix="".join(p + "-" for p in parts))
-                _st_structs(text, found=structs, closed=closed)
+                more, skipped = _st_functions(text, path, items, prefix="".join(p + "-" for p in parts))
+                _st_structs(text, items, found=structs, closed=closed)
             except _StUnreadable as why:
                 die("%s: %s" % (path.relative_to(crate.folder), why))
             passed_over += skipped
