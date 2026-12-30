@@ -2456,7 +2456,7 @@ CONTROLS = [
     ("lsp", "lsp/src/place.rs",
      "units += c.len_utf16();",
      "units += c.len_utf16().min(1);",
-     "columns_count_utf_16_units"),
+     ("columns_count_utf_16_units", "line_endings_keep_comments_and_positions_on_the_same_line")),
     ("lsp", "lsp/src/place.rs",
      "Some(of) => roots.iter().any(|root| share_of(root).as_ref() == Some(&of)),",
      "Some(of) => !roots.is_empty() || of.0.is_empty(),",
