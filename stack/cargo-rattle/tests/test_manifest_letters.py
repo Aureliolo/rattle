@@ -27,10 +27,10 @@ class Letters(unittest.TestCase):
         (self.dir / "dep/Rattle.json").write_text(json.dumps(
             {"name": "dep", "version": "0.1.0", "crates": {"dep": {"path": "."}}}))
 
-    def there_and_back(self, words):
+    def there_and_back(self, words, start=""):
         """Adds a package to a manifest with WORDS, a JSON text, removes it again, and gives the bytes before, between
         and after."""
-        self.manifest.write_text('{\n  "description": %s,\n  "packages": {}\n}\n' % words, encoding="utf-8")
+        self.manifest.write_text(start + '{\n  "description": %s,\n  "packages": {}\n}\n' % words, encoding="utf-8")
         seen = [self.manifest.read_bytes()]
         for command in (("add", "--path", "../dep"), ("remove", "dep")):
             with _cwd(self.manifest.parent):
@@ -44,6 +44,13 @@ class Letters(unittest.TestCase):
             before, between, after = self.there_and_back(words)
             self.assertIn(words.encode(), between)
             self.assertEqual(after, before)
+
+    def test_a_byte_order_mark_is_no_letter(self):
+        for words in ('"Caf\\u00e9"', '"Caf\u00e9"'):
+            _, between, after = self.there_and_back(words, "\ufeff")
+            for text in between, after:
+                self.assertIn(words.encode(), text)
+                self.assertTrue(text.startswith(b"{"))  # a file that `cargo rattle` writes has no mark
 
     def test_add_of_an_archive_keeps_them_too(self):
         archive, _ = make_archive(self.dir, "tiny", "0.1.0")
