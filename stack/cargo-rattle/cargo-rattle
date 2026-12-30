@@ -5468,9 +5468,11 @@ class _TestRun:
             else:
                 todo.append(test)
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.opts.threads)
-        futures = {pool.submit(self.one, t): t for t in todo}
+        futures = {}
         try:
-            for future in concurrent.futures.as_completed(futures):
+            with ctrl_c_waits():
+                futures.update((pool.submit(self.one, t), t) for t in todo)
+            for future in each_done(futures):
                 test = futures[future]
                 passed, output, note = future.result()
                 self.line(test, "ok" if passed else "FAILED", "." if passed else "F")
@@ -6092,8 +6094,8 @@ class _DocProcesses:
         with self.lock:
             if self.stopped:
                 raise KeyboardInterrupt
-            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                    encoding="utf-8", errors="replace", **options)
+            proc = start_program(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 encoding="utf-8", errors="replace", **options)
             self.running.add(proc)
         try:
             with proc:  # which closes the pipe, and doesn't read on: a child of `proc` may hold it open
@@ -6101,6 +6103,7 @@ class _DocProcesses:
                     out, _ = proc.communicate(timeout=timeout)
                 except BaseException:
                     proc.kill()
+                    proc.wait()  # after a Ctrl+C, `with` waits for a quarter of a second only
                     raise
         finally:
             with self.lock:
@@ -6244,9 +6247,12 @@ def run_doc_tests(package, args):
             with ThreadPoolExecutor(max_workers=max(1, args.jobs or min(4, os.cpu_count() or 1))) as pool:
                 processes = _DocProcesses()
                 try:
-                    futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
-                                           crate_features, processes)
-                               for i, t in enumerate(chosen)]
+                    with ctrl_c_waits():
+                        futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
+                                               crate_features, processes)
+                                   for i, t in enumerate(chosen)]
+                    for _ in each_done(futures):
+                        pass
                     results = [f.result() for f in futures]
                 except KeyboardInterrupt:
                     processes.stop()  # else the examples that wait would still run
@@ -6579,9 +6585,7 @@ def cmd_bench(args):
         command = app_command(compiler, crates, sorted(crates), file, program)
         shown = visible(file.relative_to(package).as_posix())
         try:
-            built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, encoding="utf-8", errors="replace",
-                                   timeout=_DOC_BUILD_SECONDS, check=False)
+            built = _DocProcesses().run(command, _DOC_BUILD_SECONDS)
             problem = (None if built.returncode == 0
                        else "the benchmark did not compile:\n" + _output_of(built))
         except subprocess.TimeoutExpired:
@@ -9427,12 +9431,55 @@ def _safe_streams():
                 pass
 
 
+@contextlib.contextmanager
+def ctrl_c_waits():
+    """A Ctrl+C that comes in the block is raised at its end: a KeyboardInterrupt in the middle of `Popen` loses the process, and
+    one in the middle of a wait for threads keeps their locks."""
+    came, before = [], signal.getsignal(signal.SIGINT)
+    if callable(before):  # one that is ignored stays so: a program that is started takes that over
+        try:
+            signal.signal(signal.SIGINT, lambda *got: came.append(got))
+        except ValueError:  # not the main thread, and only that one is interrupted
+            before = None
+    try:
+        yield
+    finally:
+        if callable(before):
+            signal.signal(signal.SIGINT, before)
+            if came:
+                before(*came[0])
+
+
+def start_program(command, stop=subprocess.Popen.kill, **options):
+    """`subprocess.Popen`, for a program that Ctrl+C has to end: STOP does that if it comes while the program starts."""
+    proc = None
+    try:
+        with ctrl_c_waits():
+            proc = subprocess.Popen(command, **options)
+        return proc
+    except BaseException:
+        if proc is not None:
+            with proc:  # which waits for it, and closes its pipes
+                stop(proc)
+        raise
+
+
+def each_done(futures):
+    """The futures, as they end. A Ctrl+C is seen between two short waits."""
+    import concurrent.futures
+    waiting = set(futures)
+    while waiting:
+        with ctrl_c_waits():
+            done, waiting = concurrent.futures.wait(waiting, timeout=0.1, return_when=concurrent.futures.FIRST_COMPLETED)
+        yield from done
+
+
 def run_compiler(command, cwd, seconds=_BUILD_SECONDS):
     """Run the compiler: (status, stdout, stderr). Ctrl+C stops it, and then this raises
     KeyboardInterrupt. Nothing goes through a shell."""
     try:
-        proc = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = start_program(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
         die("could not start the compiler %s: %s" % (command[0], e))
     try:
@@ -19998,9 +20045,9 @@ def _doctor_step(args, cwd, compiler):
                    **{RECORD_HOME_ENV: home})
         start = time.time()
         try:
-            proc = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, cwd=str(cwd), env=env,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    start_new_session=not IS_WINDOWS)
+            proc = start_program([sys.executable, os.path.abspath(__file__)] + args, _stop_tree, cwd=str(cwd), env=env,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=not IS_WINDOWS)
         except OSError as e:
             return -1, "cannot start %s: %s" % (sys.executable, e), "", 0.0
         try:
