@@ -11,6 +11,7 @@ Run: python3 -m unittest discover -s tests -v
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 from test_cargo_rattle import _cwd, run_cargo_rattle
@@ -78,6 +79,16 @@ class PackVersionTests(unittest.TestCase):
                 for text in (err, refusal):
                     self.assertIn("(%s): " % code_word, text)
                     self.assertIn(why, text)
+
+    def test_add_refuses_an_archive_whose_manifest_has_no_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory).resolve() / "a.zip"
+            with zipfile.ZipFile(archive, "w") as z:  # the folder is named as the missing name and version are written
+                z.writestr("None-None/Rattle.json", json.dumps({"crates": {"demo": {"path": "."}}}))
+            with _cwd(Path(directory)):
+                code, _, err = run_cargo_rattle("add", archive.as_uri())
+            self.assertEqual((code, (Path(directory) / "Rattle.json").exists()), (1, False))
+            self.assertIn("(manifest-form): the manifest inside has no name/version", err)
 
     def test_a_name_with_a_newline_at_its_end_is_refused(self):
         # `$` in a pattern matches before a final newline; the name would be a file name.
