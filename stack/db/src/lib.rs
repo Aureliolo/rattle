@@ -81,6 +81,8 @@ mod depth_tests;
 #[cfg(test)]
 mod expr_tests;
 #[cfg(test)]
+mod filter_tests;
+#[cfg(test)]
 mod having_tests;
 #[cfg(test)]
 mod order_tests;
