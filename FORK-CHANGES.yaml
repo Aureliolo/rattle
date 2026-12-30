@@ -2000,8 +2000,8 @@ files:
   - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/declared/BUILD.bazel", "change": "edited", "why": "`corpus_samples` exports the folder that another package reads by path"}
   - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/cold/BUILD.bazel", "change": "edited", "why": "`corpus_sample` exports the folder that another package reads by path"}
   - {"path": "rattle/compiler/backend/codegen/quick/tests/fetches/BUILD.bazel", "change": "edited", "why": "`corpus_sample` exports the folder that another package reads by path"}
-  - {"path": "antt/mathlib/tools/check.py", "change": "edited", "why": "Tell the workers the library names (#616); Run on macOS without `JOBS` (#616); A theorem's label is one file name; `--library` checks `p256` too (#676)"}
-  - {"path": "antt/mathlib/tools/run.sh", "change": "edited", "why": "Say that `library` checks `p256` too (#676)"}
+  - {"path": "antt/mathlib/tools/check.py", "change": "edited", "why": "Tell the workers the library names (#616); Run on macOS without `JOBS` (#616); A theorem's label is one file name; `--library` checks `p256` and `x25519` too (#676)"}
+  - {"path": "antt/mathlib/tools/run.sh", "change": "edited", "why": "Say that `library` checks `p256` and `x25519` too (#676)"}
   - {"path": "antt/mathlib/tools/reach.py", "change": "edited", "why": "Stop if the old tree cannot be removed"}
   - {"path": "antt/mathlib/tools/port/over.sh", "change": "edited", "why": "Each name is one argument"}
   - {"path": "antt/mathlib/tools/port/src/env.rs", "change": "edited", "why": "Refuse a dump whose terms name a part that is not an earlier node"}
@@ -2118,7 +2118,7 @@ files:
   - {"path": "antt/tools/agda2antt/src/names.rs", "change": "edited", "why": "Writes stay inside the output, work and copy directories"}
   - {"path": "rattle/bootstrap/notices.sh", "change": "edited", "why": "Each license and notice path stays whole when it is copied; Keep each discovered notice path intact when copying it into the release tree"}
   - {"path": "antt/tools/agda2antt/src/sample.rs", "change": "edited", "why": "sample copies the libraries into a new directory of its own; sample copies libraries into a new private directory; Writes stay inside the output, work and copy directories"}
-  - {"path": "antt/mathlib/DETAILS.md", "change": "edited", "why": "Record a held run after #618 on CPython 3.14.2 with the fork server, and the failing one before it (#616); `library` checks `p256` too (#676)"}
+  - {"path": "antt/mathlib/DETAILS.md", "change": "edited", "why": "Record a held run after #618 on CPython 3.14.2 with the fork server, and the failing one before it (#616); `library` checks `p256` and `x25519` too (#676)"}
   - {"path": "rattle/compiler/interpreter/src/machine/statics.rt", "change": "edited", "why": "A static that is an array of bytes from a file or a byte string is filled from the packed bytes, without a value per byte (#451)"}
   - {"path": "rattle/compiler/interpreter/tests/src/computed.rt", "change": "edited", "why": "Tests of the values and the limit of a packed byte array (#451)"}
   - {"path": "antt/crates/antt-core/src/lib.rs", "change": "edited", "why": "Refuse a leading plus in a size, as `antt check` does"}
