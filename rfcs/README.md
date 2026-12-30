@@ -25,7 +25,7 @@ An RFC may be written by a person, an agent, or both. The rules in [CONTRIBUTING
 
 ## Index
 
-Some of the older notes were written with the numbers of another tracker. So a bare number in their text, such as `#16` in the one on Windows, doesn't mean our issue of that number. The links below are to ours.
+Some of the older notes have bare numbers in their text that don't fit the issues here: `#16` in the one on Windows is meant for Windows, and our #16 is about proving a large crate. The links below are to ours.
 
 | RFC | Subject | Tracking issue |
 |---|---|---|
