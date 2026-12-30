@@ -31,8 +31,9 @@ An app's folder has its pages at the top (`index.html` and any other
   listens on `/__app/changes`; the server looks at the folder four times a
   second. A changed style sheet is swapped in place, a changed page patches
   only the text and attributes that changed (so what your scripts did stays),
-  and any other change, or a file that comes or goes, reloads the page. Dot
-  files and `dist/` are not watched.
+  and any other change, or a file that comes or goes, reloads the page. So does
+  a style sheet that the page doesn't link itself, such as one that another
+  sheet imports. Dot files and `dist/` are not watched.
 - `bundle` writes `assets/` under hashed names, its style sheets and scripts
   minified (`assets --minify-css --minify-js`), then each page with its
   `src`, `href`, `srcset`, `imagesrcset` and `poster` to `assets/...` pointed
