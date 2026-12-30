@@ -15935,10 +15935,13 @@ _FILL_PENDING = "target/fill-pending"  # a line with the process id, then a line
 
 
 @contextlib.contextmanager
-def _stop_unwinds():
+def _stop_unwinds(once=False):
     """SIGTERM and SIGHUP stop as Ctrl+C does, so the `finally` that puts proofs/ back runs. A signal that
-    somebody has set to be ignored (`nohup`) stays so."""
+    somebody has set to be ignored (`nohup`) stays so. With ONCE the first is the only one that counts: the system and
+    the shell each send a SIGHUP when a terminal is closed."""
     def stop(*_):
+        for number in was if once else ():
+            signal.signal(number, signal.SIG_IGN)
         raise KeyboardInterrupt
 
     was = {}
@@ -15958,7 +15961,7 @@ def _stop_unwinds():
 
 @contextlib.contextmanager
 def _not_to_be_stopped():
-    """While proofs/ is put back, a second Ctrl+C or SIGTERM does not leave it half done."""
+    """While proofs/ is put back, or programs are ended, a second Ctrl+C or SIGTERM does not leave it half done."""
     was = {}
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)
@@ -16173,6 +16176,25 @@ def exit_text(code):
     return "exit status: %d" % code
 
 
+@contextlib.contextmanager
+def _passed_on_to(proc):
+    """A `kill` of this process reaches it alone: SIGTERM and SIGHUP go on to PROC, which decides what to do. A signal
+    that somebody has set to be ignored (`nohup`) stays so."""
+    was = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) == signal.SIG_DFL:
+            try:
+                was[number] = signal.signal(number, lambda got, _: proc.send_signal(got))
+            except ValueError:  # not the main thread
+                pass
+    try:
+        yield
+    finally:
+        for number, handler in was.items():
+            signal.signal(number, handler)
+
+
 def cmd_run(args):
     job, programs = run_build(args, "run")
     program = programs[0]
@@ -16186,12 +16208,13 @@ def cmd_run(args):
                 "shorter folder, such as C:\\work, or name a short one with --target-dir"
                 % (program, len(str(program))))
         die("could not start %s: %s" % (program, e))
-    while True:
-        try:  # Ctrl+C reaches the program as well; it decides what to do, and so do we after it
-            code = proc.wait()
-            break
-        except KeyboardInterrupt:
-            continue
+    with _passed_on_to(proc):
+        while True:
+            try:  # Ctrl+C reaches the program as well; it decides what to do, and so do we after it
+                code = proc.wait()
+                break
+            except KeyboardInterrupt:
+                continue
     if code != 0:
         print("error: process didn't exit successfully: `%s` (%s)" % (shown, exit_text(code)),
               file=sys.stderr)
@@ -18529,6 +18552,15 @@ def _check_json(args):
     sys.exit(status)
 
 
+def _signal_group(leader, number):
+    """Whether the process group of LEADER took signal NUMBER: there is none when all its processes have ended."""
+    try:
+        os.killpg(leader, number)
+        return True
+    except OSError:
+        return False
+
+
 def _kill_tree(proc):
     """End a child and what it started. Nothing is left running."""
     if proc.poll() is not None:
@@ -18536,16 +18568,20 @@ def _kill_tree(proc):
     if os.name == "nt":  # the system this runs on, not the compiler's target
         subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
     else:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(proc.pid, sig)
-            except OSError:
-                break
-            try:
-                proc.wait(2)
-                break
-            except subprocess.TimeoutExpired:
-                continue
+        # First the child alone: `run` passes the signal on, and its program would get it twice.
+        proc.terminate()
+        try:
+            proc.wait(2)
+            # Then what it left behind, which gets as long.
+            end = time.monotonic() + 2
+            number = signal.SIGTERM
+            while _signal_group(proc.pid, number) and time.monotonic() < end:
+                number = 0  # only asks whether there is one
+                time.sleep(0.01)
+        except subprocess.TimeoutExpired:
+            pass
+        finally:  # also if a Ctrl+C ends the wait
+            _signal_group(proc.pid, signal.SIGKILL)
     try:
         proc.wait(5)
     except subprocess.TimeoutExpired:
@@ -19073,12 +19109,8 @@ class Watch:
         self.out.flush()
 
     # --- the loop
+    @_stop_unwinds(once=True)  # a terminal that is closed sends a SIGHUP
     def run(self, max_cycles=None):
-        previous = signal.getsignal(signal.SIGTERM)
-        try:
-            signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-        except ValueError:  # not the main thread
-            previous = None
         try:
             self.cycle()
             if self.result.problem and self.result.project is None:
@@ -19092,14 +19124,16 @@ class Watch:
         except KeyboardInterrupt:
             pass
         finally:
-            self.stop_phases()
-            if previous is not None:
-                signal.signal(signal.SIGTERM, previous)
-        if self.json:
-            self.report.emit({"reason": "watch-stopped", "cycles": self.cycles})
-        else:
-            self.out.write("\nstopped\n")
-            self.out.flush()
+            with _not_to_be_stopped():
+                self.stop_phases()
+        try:
+            if self.json:
+                self.report.emit({"reason": "watch-stopped", "cycles": self.cycles})
+            else:
+                self.out.write("\nstopped\n")
+                self.out.flush()
+        except OSError:  # the terminal is closed
+            pass
         return 0
 
 
