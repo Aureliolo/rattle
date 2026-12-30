@@ -135,6 +135,15 @@ class Values(unittest.TestCase):
         with self.assertRaises(cargo_rattle._StNoValues):
             self.types.values("f64")
 
+    def test_result_payloads_use_only_numbers_that_fit_the_arm(self):
+        types = cargo_rattle._StTypes({}, [1, 250, 300])
+        values = types.values("Result<i8, u8>")
+        self.assertIn(("Err", 250), values)
+        self.assertNotIn(("Ok", 250), values)
+        self.assertNotIn(("Err", 300), values)
+        self.assertEqual(types.values("i8")[:3], [0, 1, -1])
+        self.assertIn(("Err", True), types.values("Result<i8, bool>"))
+
     def test_bounded_search_matches_the_ranked_product(self):
         for lengths in ((), (2, 0), (1,), (2, 1, 4, 3, 1), (3, 2, 3, 3, 3), (7, 1, 2)):
             domains = [range(n) for n in lengths]
@@ -558,6 +567,18 @@ pub fn missing_ok(status: &Result<u8, u8>) -> u8
 { 1 }
 
 #[total]
+pub fn accept(status: Result<u8, u8>) -> u8
+    requires { status ≡ Ok 73 }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
+pub fn retry(status: &Result<u8, i16>) -> u8
+    requires { status.now ≡ Err (pos 90) }
+    ensures { result ≤ 1 }
+{ 1 }
+
+#[total]
 pub fn ack(status: Result<(), u8>) -> u8
     requires { status ≡ Ok tt }
     ensures { result ≤ 1 }
@@ -583,8 +604,9 @@ pub fn impossible(status: Result<u8, u8>) -> u8
             found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
             self.assertEqual({f: e["verdict"] for f, e in found.items()},
                              {"missing_error": "loose", "missing_ok": "loose", "ack": "loose",
-                              "fixed": "fixed", "impossible": "open"}, found)
-            for name, status in (("missing_error", "Err(1)"), ("missing_ok", "Ok(2)"), ("ack", "Ok(())")):
+                              "accept": "loose", "retry": "loose", "fixed": "fixed", "impossible": "open"}, found)
+            for name, status in (("missing_error", "Err(1)"), ("missing_ok", "Ok(2)"), ("ack", "Ok(())"),
+                                 ("accept", "Ok(73)"), ("retry", "Err(90)")):
                 w = found[name]["witness"]
                 self.assertEqual(w["inputs"], "status = " + status)
                 self.assertEqual({w["first"], w["second"]}, {"result = 0", "result = 1"})
