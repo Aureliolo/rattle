@@ -10180,24 +10180,92 @@ def _impl_label(head):
 
 
 def _impl_spelling(head):
-    """The part of a function's spelling that its `impl` or `trait` gives: `Trait` for a trait,
-    `impl-Type` for an inherent impl and `impl-Trait-for-Type` for a trait's impl, as the compiler
-    spells them. A type with a path or generics may be spelled otherwise: then the proof's list does
-    not name the function, and it counts for nothing."""
-    words = head[1:]
+    """The part of a function's spelling that its `impl` or `trait` gives: `Trait` for a trait, or
+    the compiler's `impl_name` (`rattle/compiler/resolve/src/collect/impl_name.rt`) for an `impl`:
+    all words of the trait path, `for`, self type and optional `as Name` joined with `-`, after
+    dropping leading `<generics>`, polarity (`!`/`?`), trailing `where`/`logic` clauses, and level
+    arguments."""
     if head[0] == "trait":
         return _impl_label(head)
+    words = head[1:]
+    levels = set()
     if words[:1] == ["<"]:
         depth = 0
         for k, w in enumerate(words):
             depth += (w == "<") - (w == ">")
             if depth == 0:
+                gen = words[1:k]
+                gdepth = 0
+                gi = 0
+                while gi < len(gen):
+                    gw = gen[gi]
+                    if gw in ("<", "(", "["):
+                        gdepth += 1
+                    elif gw in (">", ")", "]"):
+                        gdepth = max(0, gdepth - 1)
+                    elif (gdepth == 0 and gw == "level" and gi + 1 < len(gen)
+                          and re.fullmatch(r"[A-Za-z_]\w*", gen[gi + 1])):
+                        levels.add(gen[gi + 1])
+                        gi += 1
+                    gi += 1
                 words = words[k + 1:]
                 break
-    if "for" in words:
-        at = words.index("for")
-        return "impl-%s-for-%s" % (_impl_label(["impl"] + words[:at]), _impl_label(["impl"] + words[at + 1:]))
-    return "impl-%s" % _impl_label(["impl"] + words)
+    if words[:1] in (["!"], ["?"]):
+        words = words[1:]
+    depth = 0
+    for k, w in enumerate(words):
+        if w in ("<", "(", "["):
+            depth += 1
+        elif w in (">", ")", "]"):
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if w == "where":
+                words = words[:k]
+                break
+            if w == "logic" and k + 1 < len(words) and re.fullmatch(r"[A-Za-z_]\w*", words[k + 1]):
+                words = words[:k]
+                break
+    written = " ".join(words)
+    if levels:
+        kept, arg, is_arg = [], [], False
+        for ch in written:
+            if ch in "<,>":
+                text = "".join(arg)
+                if not (is_arg and ch != "<" and text.strip() in levels):
+                    kept.append(text)
+                kept.append(ch)
+                arg.clear()
+                is_arg = ch != ">"
+            else:
+                arg.append(ch)
+        kept.append("".join(arg))
+        written = "".join(kept)
+    out = ["impl"]
+    in_word = False
+    for ch in written:
+        is_letter = (ch.isascii() and ch.isalnum()) or (ch == "_" and in_word)
+        if is_letter and not in_word:
+            out.append("-")
+        if is_letter:
+            out.append(ch)
+        in_word = is_letter
+    return "".join(out)
+
+
+def _fresh_impl_spelling(counts, name):
+    """Number repeated impl headers in one module as the compiler's `fresh_path` does (`impl-T`,
+    `impl-T-2`, `impl-T-3`, skipping names already taken)."""
+    count = counts.get(name)
+    if count is None:
+        counts[name] = 1
+        return name
+    while True:
+        count += 1
+        candidate = "%s-%d" % (name, count)
+        if candidate not in counts:
+            counts[candidate] = 1
+            counts[name] = count
+            return candidate
 
 
 def _cfg_is_test_only(body: list[str]) -> bool:
@@ -10482,6 +10550,7 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
         return outer, inner, i
 
     def items(i, folder, path, flags, in_test, until_brace, trail, doubt):
+        impl_counts = {}
         while i < n:
             if lexemes[i][0] == "}":
                 return i + 1 if until_brace else i
@@ -10573,10 +10642,14 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 j = i + 1
                 while j < n and lexemes[j][0] not in ("{", ";"):
                     j += 1
-                label = _impl_label([x[0] for x in lexemes[i:j]])
+                head = [x[0] for x in lexemes[i:j]]
+                label = _impl_label(head)
                 if j < n and lexemes[j][0] == "{":
+                    spelling = _impl_spelling(head)
+                    if word == "impl" and not (in_test or cfg_test) and not here:
+                        spelling = _fresh_impl_spelling(impl_counts, spelling)
                     i = items(j + 1, folder, path + [label], set(flags), in_test or cfg_test, True,
-                              trail + (_impl_spelling([x[0] for x in lexemes[i:j]]),), doubt + here)
+                              trail + (spelling,), doubt + here)
                 else:
                     i = j + 1
                 continue
