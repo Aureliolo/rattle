@@ -1130,7 +1130,8 @@ files:
   - {"path": "rattle/library/core/src/num/limits.rt", "change": "edited", "why": "State each integer's least and greatest values, at the target width for words (#17)"}
   - {"path": "rattle/library/core/tests/numbers/mixed_signs/src/lib.rt", "change": "edited", "why": "Prove that callers can bias a sample, clip a byte and subtract from the last index (#17)"}
   - {"path": "rattle/library/core/src/num/nonzero/unsigned.rt", "change": "edited", "why": "the lowest and highest one, and `bit_width` (#881)"}
-  - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the unsigned one-isolation proofs for every width and the return proof for RefCell::replace_with (#17)"}
+  - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the unsigned one-isolation proofs for every width and the return proofs for RefCell::replace_with and array::repeat (#17)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Array/Answers.antt", "change": "edited", "why": "Prove that array::repeat keeps the original for the last position (#17)"}
   - {"path": "rattle/library/core/proofs/Shared/RefCell.antt", "change": "edited", "why": "Connect the callback's final loan to the value that replace_with returns (#17)"}
   - {"path": "rattle/library/core/proofs/Numbers/Integers.antt", "change": "edited", "why": "exports the new `Ones` proof module"}
   - {"path": "rattle/library/core/specs/Lemmas/Numbers/Integers/Bits.antt", "change": "edited", "why": "the bit-position and wrapping-shift lemmas used by the one-isolation proofs"}
@@ -1562,9 +1563,11 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/slice/copies.rt", "change": "edited", "why": "`concat` and `join` of parts that own their elements"}
   - {"path": "rattle/library/third_party/rust/std/src/sync/once.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds; `wait`, `wait_force` and `call_once_force` (#881)"}
   - {"path": "rattle/library/core/proofs/Sequences/Slice/ByWords/Words.antt", "change": "edited", "why": "`read_lanes` cuts its slice by `split_at`, which a `const fn` can call"}
-  - {"path": "rattle/library/core/src/array.rt", "change": "edited", "why": "More methods are `const`, as in Rust; `ensures` for `array::from_mut` (#17)"}
+  - {"path": "rattle/library/core/src/array.rt", "change": "edited", "why": "More methods are `const`, as in Rust; `ensures` for `array::from_mut` and `array::repeat` (#17)"}
   - {"path": "rattle/library/core/src/cell/plain_cell.rt", "change": "edited", "why": "More methods are const, as in Rust; keep the update callback's postcondition (#17); More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/array/traits.rt", "change": "edited", "why": "Give and document the array Index and IndexMut contracts for selection, writeback and panics (#448)"}
+  - {"path": "rattle/library/core/tests/sequences/array_items/src/lib.rt", "change": "edited", "why": "Callers that distinguish the original elements of an array from their clones (#17)"}
+  - {"path": "rattle/library/core/tests/sequences/array_items/proofs/Lib.antt", "change": "edited", "why": "Prove the array callers' claims from the element clone relation (#17)"}
   - {"path": "rattle/library/core/tests/operators/src/indexing.rt", "change": "edited", "why": "Total callers read and replace an array element through the traits and keep the other elements (#448)"}
   - {"path": "rattle/library/core/src/char/ascii.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/char/unicode.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
@@ -1737,7 +1740,9 @@ files:
   - {"path": "rattle/library/core/proofs/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17); contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/specs/Lemmas/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17); contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/specs/Lib.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); contracts for `size_hint` (#17)"}
-  - {"path": "rattle/library/core/src/array/iter.rt", "change": "edited", "why": "`as_slice` and `as_mut_slice` of an array's iterator say what they lend (#17); contracts for `size_hint` (#17)"}
+  - {"path": "rattle/library/core/src/array/iter.rt", "change": "edited", "why": "`as_slice` and `as_mut_slice` of an array's iterator say what they lend (#17); contracts for `size_hint` and cloning the remaining window (#17)"}
+  - {"path": "rattle/library/core/proofs/Invariants/Array.antt", "change": "edited", "why": "Relate the prefix already copied to the remaining elements of an array iterator (#17)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Array/Iter.antt", "change": "edited", "why": "Extend the clone relation by one pair at each iteration (#17)"}
   - {"path": "rattle/library/core/src/iter.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/third_party/rust/core/specs/Traits/Iterator.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/option/edit.rt", "change": "edited", "why": "`take_if` says what it takes and what it leaves (#17)"}
@@ -1753,7 +1758,7 @@ files:
   - {"path": "rattle/library/alloc/src/vec/drain.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/alloc/src/vec/into_iter.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/alloc/src/vec/replacing.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
-  - {"path": "rattle/library/core/proofs/Sequences/Array/Slots.antt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Array/Slots.antt", "change": "edited", "why": "Contracts for `size_hint` and how a filled slot extends a cloned window (#17)"}
   - {"path": "rattle/library/core/specs/Lemmas/Text/Characters.antt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/specs/Sequences/Slice/Chunks.antt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/char/escape/ascii.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
@@ -2150,3 +2155,9 @@ files:
   - {"path": "rattle/compiler/proving/prover/src/layouts/closures.rt", "change": "edited", "why": "Record typing headers for body-local closure impls alongside closure types (#1040)"}
   - {"path": "rattle/compiler/proving/prover/src/layouts.rt", "change": "edited", "why": "Emit `impl_header` when importing a body-local closure impl from a dependency (#1040)"}
   - {"path": "rattle/tests/prover/futures.sh", "change": "edited", "why": "Test proving a crate over an `async fn` with `Fn`/`FnMut`/`FnOnce` bounds in a dependency (#1040)"}
+  - {"path": "rattle/third_party/rust/compiler/elaborate/src/walk/control.rt", "change": "edited", "why": "What `if let` and `while let` look at is captured as what a `match` looks at"}
+  - {"path": "rattle/compiler/elaborate/src/walk/task.rt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/lemmas/Waiting.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/specs/Internal/Parts.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/specs/Internal/Tasks.antt", "change": "edited", "why": "The task of an `if let` no longer carries what it looks at"}
+  - {"path": "rattle/compiler/elaborate/tests/cases/lib.rt", "change": "edited", "why": "A closure captures from an `if let` only what it binds: what the case expects (#1092)."}

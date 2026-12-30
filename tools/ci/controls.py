@@ -35,6 +35,13 @@ ORDER_BAD = "      - id: ask\n        env:\n          GH_TOKEN: ${{ github.token
 
 
 CONTROLS = [
+    (".github/workflows/cache.yml", '      - "antt/**"\n', "",
+     "test_workflow_rules.TriggersOfMain", "test_the_cache_is_built_when_antt_changes_and_once_a_day"),
+    (".github/workflows/cache.yml", "          workspaces: antt\n          shared-key: antt-check\n",
+     "          workspaces: rattle\n          shared-key: antt-check\n",
+     "test_workflow_rules.TriggersOfMain", "test_every_workspace_whose_cache_is_saved_lies_under_antt"),
+    (".github/workflows/codeql.yml", '      - "**/*.rs"\n', "",
+     "test_workflow_rules.TriggersOfMain", "test_the_scan_of_main_runs_for_every_file_that_a_scanner_reads"),
     (CI + "proof_job_reuse.py", 'inputs["reused"] == inputs["units"]', 'inputs["reused"] > 0',
      "test_proof_job_reuse.Weights", ("test_elapsed_once_per_job_and_no_credit_for_mixed",
                                      "test_unknown_duration_is_reported_and_excluded")),
