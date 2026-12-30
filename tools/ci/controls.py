@@ -2570,6 +2570,10 @@ CONTROLS = [
     (CI + "step_memory.py", "self.look()", "pass",
      "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
     # The merge line is read from a group that is not the checkout's own.
+    (CI + "red.py", '{QUICK_BUILD} --level', '{QUICK_BUILD} --compiler-too --level',
+     "test_red.Compiler", "test_the_quick_build_takes_the_arguments_that_red_gives_it"),
+    (CI + "red.py", '[sys.executable, QUICK_BUILD, "--level"', '[sys.executable, QUICK_BUILD, "--compiler-too", "--level"',
+     "test_red.Compiler", "test_the_quick_build_takes_the_arguments_that_red_gives_it"),
     (CI + "red.py", 'elif group == "Checking out the ref":', 'elif group == "Checking out":',
      "test_red.Bazel.test_the_merge_commit_is_read_from_the_checkout_group_not_from_a_test_print",
      "test_the_merge_commit_is_read_from_the_checkout_group_not_from_a_test_print"),
@@ -2587,6 +2591,7 @@ COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/a
 
 
 COPY.append("stack/proof_controls.py")
+COPY.append("tools/incremental")    # test_red.py gives red.py's arguments to the parser of build.py
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]

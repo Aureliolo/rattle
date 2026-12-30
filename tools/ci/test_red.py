@@ -662,6 +662,27 @@ class Compiler(unittest.TestCase):
         self.assertEqual(self.target.read_text(encoding="utf-8"), "built")
         self.assertEqual(json.loads(self.note.read_text(encoding="utf-8"))["by"], "script")
 
+    def test_the_quick_build_takes_the_arguments_that_red_gives_it(self):
+        # The stand-in above takes anything; the real parser of build.py does not. Nothing is built.
+        sys.path.insert(0, str((ROOT / red.QUICK_BUILD).parent))
+        self.addCleanup(sys.path.pop, 0)
+        import build
+        (self.root / red.QUICK_BUILD).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / red.QUICK_BUILD).write_text("pass\n", encoding="utf-8")
+        self.patch_inputs(["rattle/library/std/src/x.rt"])
+        printed = [w for w in red.compiler_commands(self.root, "base", ["rattle/library/std/src/x.rt"]) if red.QUICK_BUILD in w]
+        self.assertEqual(len(printed), 1, printed)
+        calls = []
+        with self.assertRaises(red.Stop):
+            red.prepare_compiler(self.root, "base", False, call=lambda argv, cwd=None: calls.append(argv) or 1)
+        self.assertEqual(len(calls), 1, calls)
+        for words in (printed[0].split()[2:], calls[0][2:]):
+            try:
+                options = build.arguments(words)
+            except SystemExit:
+                self.fail(f"{red.QUICK_BUILD} refuses {words}")
+            self.assertEqual(options.level, red.QUICK_LEVEL)
+
     def test_unchanged_sources_fetch_main_s_compiler(self):
         self.patch_inputs([])
         calls = []
