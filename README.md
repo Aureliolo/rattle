@@ -13,8 +13,8 @@
 
 <p align="center">
   Supported by<br>
-  <a href="https://latchkey.dev/open-source?utm_source=oss-badge"><img src="https://raw.githubusercontent.com/latchkey-dev/badges/main/latchkey-open-source-badge.png" alt="Latchkey Open Source Program" height="28"></a>
-  <a href="https://www.coderabbit.ai/oss"><img src="docs/images/readme/badge-coderabbit.svg" alt="CodeRabbit, free for open source" height="28"></a>
+  <a href="https://latchkey.dev/open-source?utm_source=oss-badge"><img src="docs/images/readme/badge-space.svg" alt="" width="1" height="32"><img src="https://raw.githubusercontent.com/latchkey-dev/badges/main/latchkey-open-source-badge.png" alt="Latchkey Open Source Program" height="28"></a>
+  <a href="https://www.coderabbit.ai/oss"><img src="docs/images/readme/badge-coderabbit.svg" alt="CodeRabbit Open Source Program" height="28"></a>
   <a href="https://github.com/open-source"><img src="docs/images/readme/badge-github.svg" alt="GitHub" height="28"></a>
 </p>
 
