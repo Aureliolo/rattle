@@ -127,6 +127,8 @@ def script_steps():
     add("tests-contracts", "scripts", "unit tests of the list of library contracts",
         PY + ["-m", "unittest", "discover", "-s", "tools/contracts", "-p", "test_*.py"])
     add("tests-bisect", "scripts", "unit tests of the search for a faulty pass", PY + ["-m", "unittest", "discover", "-s", "tools/bisect", "-p", "test_*.py"])
+    add("tests-unicode", "scripts", "unit tests of the script that writes the tables of Unicode",
+        PY + ["-m", "unittest", "discover", "-s", "tools/unicode", "-p", "test_*.py"])
     add("tests-incremental", "scripts", "unit tests of the incremental builder",
         PY + ["-m", "unittest", "discover", "-s", "tools/incremental", "-p", "test_*.py"])
     add("tests-packages", "scripts", "unit tests of the package runner and the weekly summary",
