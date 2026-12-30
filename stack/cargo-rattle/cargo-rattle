@@ -364,30 +364,72 @@ def visible(text, keep=""):
     return _TERMINAL_CONTROL.sub(lambda found: found[0] if found[0] in keep else "\ufffd", text)
 
 
-class _Screen:
+class _Output:
+    """A stream of this command that remembers the last error of a write: nobody reads any more, as after `head`, or a
+    disk is full. One that goes past a `_Screen` notes it there, in OWNER."""
+
+    def __init__(self, stream, owner=None):
+        self.stream, self.owner, self.failed = stream, owner or self, None
+
+    def _noted(self, act, *args):
+        try:
+            return act(*args)
+        except OSError as error:
+            self.owner.failed, error.of_the_output = error, True  # see main()
+            raise
+
+    def write(self, text):
+        return self._noted(self.stream.write, text)
+
+    def flush(self):
+        self._noted(self.stream.flush)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+class _Screen(_Output):
     """sys.stdout or sys.stderr while a command runs: whatever is written as text passes `visible`, so that no
     message has to remember it. Bytes (`.buffer`) and what a program writes by itself go past it, and so do the
     colors of `watch`, which writes to `.stream` and cleans what it shows with `_plain`."""
 
-    def __init__(self, stream):
-        self.stream = stream
+    @property
+    def buffer(self):
+        return _Output(self.stream.buffer, self)
 
     def write(self, text):
-        self.stream.write(visible(text, "\t\n"))
+        super().write(visible(text, "\t\n"))
         return len(text)
 
     def writelines(self, lines):
         for line in lines:
             self.write(line)
 
-    def __getattr__(self, name):
-        return getattr(self.stream, name)
+
+def _screens():
+    if not isinstance(sys.stdout, _Screen):
+        sys.stdout, sys.stderr = _Screen(sys.stdout), _Screen(sys.stderr)
+
+
+def _output_error():
+    """The error that this command's own output ended in, or None. What is left of that output is dropped, or Python
+    would fail on it again as it ends."""
+    found = None
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError:
+            pass  # it is in `failed`
+        if stream.failed is not None:
+            found = found or stream.failed
+            os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+    return found
 
 
 def _unfiltered(stream):
     """The stream below a `_Screen`: for the output of a program that the command built and ran, and for text
     with escape sequences of this command's own."""
-    return stream.stream if isinstance(stream, _Screen) else stream
+    return _Output(stream.stream, stream) if isinstance(stream, _Screen) else stream
 
 
 def calls(text):
@@ -23925,14 +23967,54 @@ class _Parser(argparse.ArgumentParser):
             names = [n for a in self._subparsers._group_actions for n in a.choices]
             near = difflib.get_close_matches(found.group(1), names, n=1, cutoff=0.6)
             if near:
-                print("cargo rattle: no command `%s`; did you mean `%s`?" % (found.group(1), near[0]),
-                      file=sys.stderr)
+                hint = "cargo rattle: no command `%s`; did you mean `%s`?\n" % (found.group(1), near[0])
             else:
-                print("cargo rattle: no command `%s`" % found.group(1), file=sys.stderr)
+                hint = "cargo rattle: no command `%s`\n" % found.group(1)
+            self._print_message(hint, sys.stderr)
         super().error(message)
 
 
+_READER_GONE = 141  # 128 + SIGPIPE: how a shell names the end of a program that writes to nobody, and no success
+
+
 def main():
+    """Run the command of `sys.argv`. If its own output can't be written, it ends here: silently with _READER_GONE if
+    nobody reads it any more, else with one line. A command that has failed by itself keeps its own status."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:  # it was closed before Python started, as by `>&-`
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8", newline=""))
+    code = None
+    try:
+        _run_command()
+    except SystemExit as end:
+        code = end.code
+        if type(code) is str:  # Python would print it after this, where a reader that is gone gives status 120
+            with contextlib.suppress(OSError):
+                builtins.print(code, file=sys.stderr)
+            code = 1
+    except OSError as error:
+        _screens()
+        _output_error()
+        if not hasattr(error, "of_the_output"):  # of a connection, a file, or a program that the command started
+            raise
+    _screens()
+    try:
+        own = _output_error()
+    except KeyboardInterrupt:  # it waited for a reader that is slow, such as `less`: what is left is dropped
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        with contextlib.suppress(OSError):
+            print("\ninterrupted", file=sys.stderr)
+        sys.exit(code or _BUILD_INTERRUPTED)
+    if own is not None and own.errno != errno.EPIPE:
+        with contextlib.suppress(OSError):
+            print("cargo rattle: cannot write the output: %s" % (own.strerror or own), file=sys.stderr)
+        _output_error()
+        sys.exit(code or 1)
+    if own is not None or code is not None:
+        sys.exit(code or (_READER_GONE if own is not None else code))
+
+
+def _run_command():
     ap = _Parser(prog="cargo rattle", description=__doc__.split("\n")[0])
     # Python 3.15 suggests commands after the usage by default. _Parser gives the hint first.
     ap.suggest_on_error = False
@@ -24662,8 +24744,7 @@ def main():
     args = ap.parse_args(argv)
     args.rest = rest
     # After the parser, whose help has colors of its own on a new Python.
-    if not isinstance(sys.stdout, _Screen):
-        sys.stdout, sys.stderr = _Screen(sys.stdout), _Screen(sys.stderr)
+    _screens()
     if "public_index" in args:
         choose_index(args, read_config(Path.cwd(), _home()) if args.index is None else None)
     if _plus_toolchain is not None and getattr(args, "compiler", None):
