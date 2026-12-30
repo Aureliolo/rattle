@@ -436,7 +436,8 @@ experimental and open no issue. The job that writes issues has `issues: write` a
 
 The job `variants` runs the groups of the library's variants that `rattle/tests/programs/variants.sh` does not run by
 itself, a few to a shard. A new group needs a shard: the repo check `variant-edits` (`tools/ci/variant_edits.py`) says so,
-and also that every `edit` of a variant still finds its text.
+and also that every `edit` in `rattle/tests/programs/library_variants.sh` still finds its text. It does not run the edits of
+`cells/variants.sh`.
 
 The job `unproved` of the night builds each test program as `rattle build --unproved` does, which no Bazel test does: once with the
 checks at run time and once with `--unchecked` (`rattle/tests/unproved/both_modes.py`). A program that compiles without the checks has to compile

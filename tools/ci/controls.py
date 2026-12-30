@@ -40,6 +40,8 @@ CONTROLS = [
      "test_variant_edits", "test_a_text_that_left_is_named"),
     (CI + "variant_edits.py", "for name in want if name not in listed]", "for name in want if False]",
      "test_variant_edits", "test_a_group_that_no_shard_runs_is_named"),
+    ("rattle/tests/programs/library_variants.sh", '[[ $(grep -c \'^error\' "$work/errors") == "$found" ]] ||', 'true ||',
+     "test_variant_edits", "test_errors_the_compiler_only_counted_fail"),
     (".github/workflows/cache.yml", '      - "antt/**"\n', "",
      "test_workflow_rules.TriggersOfMain", "test_the_cache_is_built_when_antt_changes_and_once_a_day"),
     (".github/workflows/cache.yml", "          workspaces: antt\n          shared-key: antt-check\n",
@@ -2613,6 +2615,7 @@ COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/a
 
 COPY.append("stack/proof_controls.py")
 COPY.append("tools/incremental")    # test_red.py gives red.py's arguments to the parser of build.py
+COPY.append("rattle/tests/programs/library_variants.sh")    # test_variant_edits.py runs its `refuses`
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]

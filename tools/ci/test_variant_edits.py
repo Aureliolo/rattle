@@ -5,6 +5,7 @@ import contextlib
 import io
 import pathlib
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -105,6 +106,28 @@ class VariantEdits(unittest.TestCase):
         self.assertEqual(status, 1, said)
         self.assertIn("quadratic is not a variant group that needs a shard", said)
         self.assertIn("moves runs twice", said)
+
+@unittest.skipUnless(shutil.which("bash"), "bash is not installed")
+class Refuses(unittest.TestCase):
+    """The real `refuses` of library_variants.sh, with a build that only prints."""
+
+    def refuses(self, said):
+        script = pathlib.Path(__file__).resolve().parents[2] / variant_edits.PROGRAMS / "library_variants.sh"
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "said").write_text(said, encoding="utf-8", newline="\n")
+            harness = ('set -euo pipefail; work=$1; source "$2"; restore() { :; }; '
+                       'build_crate() { cat "$work/said" >&2; return 1; }; refuses core mem-a')
+            return subprocess.run(["bash", "-c", harness, "refuses", pathlib.Path(folder).as_posix(), script.as_posix()],
+                                  capture_output=True, text=True, encoding="utf-8")
+
+    def test_errors_the_compiler_printed_in_full_pass(self):
+        done = self.refuses("error: `mem-a` has goals\nfound 1 error\n")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_errors_the_compiler_only_counted_fail(self):
+        done = self.refuses("error: `mem-a` has goals\nfound 2 errors\n")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("printed only some of its 2 errors", done.stdout)
 
 
 if __name__ == "__main__":
