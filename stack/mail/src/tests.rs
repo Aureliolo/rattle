@@ -1204,11 +1204,15 @@ fn a_refusal_of_several_lines_keeps_them_all_up_to_a_limit() {
 
 #[test]
 fn a_multiline_reply_cannot_change_codes() {
-    for reply in ["550-no mailbox\r\n250 ok", "250-hi\r\n450-try again\r\n250 ok", "250-hi\r\n550 no"] {
+    for reply in ["550-no mailbox\r\n250 ok", "250-hi\r\n450-try again\r\n250 ok"] {
         let (addr, _handle) = fake_server("220 ready", vec![reply]);
         let result = Client::connect("127.0.0.1", addr.port(), Options::default());
         assert!(matches!(result, Err(SmtpError::Protocol(_))), "{reply:?}");
     }
+    // Postfix's postscreen can begin a greeting and end it with a refusal.
+    let (addr, _handle) = fake_server("220-hi\r\n521 no", vec![]);
+    let result = Client::connect("127.0.0.1", addr.port(), Options::default());
+    assert!(matches!(&result, Err(SmtpError::Server(521, text)) if text == "no"));
 }
 
 #[test]
