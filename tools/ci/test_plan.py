@@ -292,6 +292,10 @@ class Other(unittest.TestCase):
         self.assertTrue(p["x86run"])
         self.assertIn("x86-run", p["required"])
 
+    def test_a_change_to_the_x86_lean_also_builds_the_windows_models_that_import_it(self):
+        self.assertEqual(plan(["x86-model/x86/lean/X86.lean"])["lean"], ["win-model", "x86-model"])
+        self.assertEqual(plan(["x86-model/x86-user/lean/X86User.lean"])["lean"], ["x86-model"])
+
     def test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests(self):
         p = plan(["antt/crates/core/src/lib.rs"], event="merge_group")
         self.assertIn("landing", p["required"])
