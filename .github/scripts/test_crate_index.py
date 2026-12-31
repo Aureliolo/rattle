@@ -252,6 +252,15 @@ class Builder(unittest.TestCase):
             self.assertEqual(B.parse_line(line[:-1], "http", "line"), json.loads(line))
             self.assertTrue(line.endswith(b"\n") and line.count(b"\n") == 1)
 
+    def test_the_builder_takes_only_a_bool_as_imported(self):
+        args = dict(url=URL, sha256="0" * 64, size=100, license=LICENSE)
+        for value in (1, "false", 0, None):
+            with self.subTest(value):
+                with self.assertRaises(B.Stop) as caught:
+                    B.build_version(MANIFEST, imported=value, **args)
+                self.assertEqual(caught.exception.code, "field-type")
+        self.assertEqual(B.build_version(MANIFEST, imported=False, **args), B.build_version(MANIFEST, **args))
+
     def test_the_cli_marks_an_imported_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "Rattle.json"
