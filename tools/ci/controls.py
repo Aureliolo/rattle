@@ -2735,7 +2735,8 @@ def run(control):
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
     if out.returncode != 0 and not found:
-        errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
+        last = (out.stderr.strip().splitlines() or ["?"])[-1]
+        errors = {f"(the module did not run to its end, exit status {out.returncode}: {last})"}
     return fails, errors, dict(SKIPPED.findall(out.stderr))
 
 
