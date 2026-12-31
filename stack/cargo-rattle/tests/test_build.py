@@ -1477,6 +1477,44 @@ class Jobs(Base):
         self.assertEqual(code, 0, err)
 
 
+class VersionWarning(Base):
+    BAD = 'warning: the version "banana" in Rattle.json is not three numbers: write it as "0.1.0"'
+
+    def package(self, version, name="hello"):
+        folder = self.project(name)
+        manifest = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+        manifest["version"] = version
+        write(folder / "Rattle.json", json.dumps(manifest))
+        return folder
+
+    def test_check_and_build_say_it_and_go_on_with_status_0(self):
+        folder = self.package("banana")
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertIn(self.BAD, err)
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 0, err)
+        self.assertIn(self.BAD, err)
+
+    def test_a_good_version_and_quiet_say_nothing(self):
+        code, _, err = self.run_in(self.package("0.1.0"), "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("not three numbers", err)
+        code, _, err = self.run_in(self.package("banana", "other"), "check", "--quiet", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("not three numbers", err)
+
+    def test_json_has_it_as_a_warning_line_and_counts_it(self):
+        code, out, err = self.run_in(self.package("banana"), "check", "--compiler", str(self.compiler),
+                                     "--message-format", "json")
+        self.assertEqual(code, 0, err)
+        lines = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([line["reason"] for line in lines], ["error", "check-finished"])
+        self.assertEqual(lines[0]["severity"], "warning")
+        self.assertEqual(lines[0]["message"], self.BAD[len("warning: "):])
+        self.assertEqual((lines[1]["errors"], lines[1]["warnings"], lines[1]["exit_status"]), (0, 1, 0))
+
+
 class Clean(Base):
     def test_clean_removes_target_and_counts(self):
         folder = self.two_crates()

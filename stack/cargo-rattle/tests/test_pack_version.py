@@ -40,7 +40,7 @@ class PackVersionTests(unittest.TestCase):
         self.assertEqual(written, ["pkg/demo-10.20.30.zip"])
 
     def test_a_version_that_is_not_three_numbers_is_refused_and_nothing_is_written(self):
-        for version in ("../../x", "0.1.0/../../x", "0.1.0\\x", "0.1.0\n", " 0.1.0", "0.1.0 ",
+        for version in ("banana", "1.0", "1.0.0-rc.1", "v1.0.0", "01.0.0", "1.0.0.0", "../../x", "0.1.0/../../x", "0.1.0\\x", "0.1.0\n", " 0.1.0", "0.1.0 ",
                         "0.1\x00.0", "\u0661.0.0"):
             with self.subTest(version=version):
                 code, _, err, written = self.pack(version=version)
@@ -49,8 +49,7 @@ class PackVersionTests(unittest.TestCase):
                 self.assertEqual(written, [])
 
     def test_pack_gives_the_advice_to_add_only_for_an_archive_that_add_takes(self):
-        cases = (("0.1.0", "src/more.rt", None, None), ("1.0", "src/more.rt", "manifest-form", '"1.0"'),
-                 ("1.0.0-rc.1", "src/more.rt", "manifest-form", '"1.0.0-rc.1"'),
+        cases = (("0.1.0", "src/more.rt", None, None),
                  ("0.1.0", "caf\u00e9.txt", "zip-name-form", "not printable ASCII"),
                  ("0.1.0", "src/com1.rt", "zip-name-windows", '"com1.rt", which Windows cannot have'))
         for version, file, code_word, why in cases:
