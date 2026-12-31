@@ -6,17 +6,23 @@ rationals Q(i), with no dependencies outside `std`.
 
 ## What is proved and what rests on tests
 
-Plainly: the 41 public kernels (`proved_core.rt`, `json.rt`, `solver.rt`,
-`main.rt`), all 73 arbitrary-precision arithmetic methods in `bigint.rt`, all
-26 polynomial/interval/enclosure methods in `poly.rt`, and the 6-clause
-structural, algebraic (monic, square-free, pairwise-coprime), box-validity,
-pairwise-disjointness, and zero-free factor-contour contracts on `verify` and
-`isolate` are proved by `cargo-rattle prove` to compute what their contracts
-say. The analytic argument principle (linking discrete winding count `1` to
-exact complex root count in `ℂ`), `product == p_monic` / `sf` assembly in
-`verify`, higher-level JSON parsing/formatting beyond the 13 proved kernels,
-and solver completeness rest on tests (`cargo-rattle test`, `self-test`, and
-`platform_smoke.py`).
+The contracts, which `cargo-rattle prove` proves of the program, say:
+
+- the limb, sign, winding-count and certificate-guard kernels, the strict JSON
+  kernels and the big-number arithmetic compute what their `ensures` say;
+- when `verify` accepts, or `isolate` answers: the schema, precision and bound
+  header holds, the root boxes are valid, small enough and pairwise disjoint,
+  the factors are monic, the multiplicities are positive and distinct, and each
+  factor has no root in common with its derivative or with another factor and
+  no zero on the four sides of its boxes, **at every Gaussian rational point**.
+
+They do not say that the roots are right. In particular they do not say that the
+winding number around a box is 1, that the factors multiply to the polynomial,
+that the root bound holds, or that no root is missing: `verify` checks all four,
+and that rests on tests. "No zero" and "coprime" at Gaussian rational points is
+weaker than over the complex numbers: for `x^2 - 2` it says nothing about the
+two roots. That the winding number counts the roots in a box (the argument
+principle) is not proved here either.
 
 `cargo-rattle prove` checks the entire program on `x86_64-linux` for memory
 safety, overflow freedom, slice bounds, and every `requires`/`ensures` contract
@@ -32,10 +38,9 @@ zero `--unproved` functions).
 - **Shared code between solver and verifier**: `verify` in `src/solver.rt`
   never calls `isolate`, `contour`, or `squarefree_factors`, so it checks a
   certificate from its polynomial and contour partitions without re-running the
-  search. However, `verify` and `isolate` share `src/bigint.rt`, `src/poly.rt`,
-  and `src/proved_core.rt`; while those shared modules carry functional
-  `ensures` contracts checked by `cargo-rattle prove`, the verifier is not an
-  independently written implementation.
+  search. It is not an independently written implementation: `verify` and
+  `isolate` share `src/bigint.rt`, `src/poly.rt` and `src/proved_core.rt`, and a
+  fault that those contracts leave open passes both.
 - **Strict JSON input**: the JSON reader in `src/json.rt` implements RFC 8259
   `\uXXXX` and UTF-16 surrogate-pair decoding, rejects leading-zero JSON numbers
   (such as `007`, `01`, `-01`, `01.5`), rejects duplicate object keys at all
@@ -61,26 +66,22 @@ zero `--unproved` functions).
   wired into the live parser and serializer.
 - `src/bigint.rt`, `specs/Arith.antt`, `proofs/{Arith,NatCore,NatOps,NatBits,RatArith,IntRatGauss}.antt`:
   arbitrary-precision `Nat`, `Int`, `Rat`, `Gaussian`, and `exact_det_sign`
-  over Q(i) with exact functional contracts and canonical/positive-denominator
-  invariants.
+  over Q(i), with canonical and positive-denominator invariants.
 - `src/poly.rt`, `proofs/{PolyArith,PolyProofs}.antt`: univariate polynomials
-  over Q(i)[x], Euclidean GCD, Yun/Musser square-free decomposition,
-  arbitrary-precision Cauchy L1 power-of-two root bound (exponential plus
-  binary search with no fixed `2^8191` cap), exact complex interval Horner and
-  shifted Taylor-Horner enclosures, and segment ray-crossing codes, with full
-  functional and enclosure-soundness contracts across all 26 methods and 3
-  structs.
-- `src/solver.rt`, `specs/Solver.antt`, `proofs/{Solver,MathBridge,ArithBridge}.antt`:
+  over Q(i)[x], Euclidean GCD, Yun/Musser square-free decomposition, a Cauchy L1
+  power-of-two root bound (exponential plus binary search with no fixed
+  `2^8191` cap), interval Horner and shifted Taylor-Horner enclosures, and
+  segment ray-crossing codes.
+- `src/solver.rt`, `specs/Solver.antt`, `proofs/ArithBridge.antt`:
   11 `#[total] pub fn` solver/verifier gate kernels, adaptive contour
-  subdivision (`isolate`), certificate verification (`verify`), 6-clause
-  semantic contracts on `verify` and `isolate`, and standalone zero-axiom AnTT
-  bridges over `ℚ` and Dedekind `ℝ` (`ℂ = ℝ × ℝ`).
+  subdivision (`isolate`), certificate verification (`verify`), and their
+  contracts.
 - `src/main.rt`: proved `ray_cli_exit_code` kernel plus thin `#[unconfined]`
   CLI (`solve`, `verify`, `ray`, `self-test`) checking stdout write errors,
   and unit/regression tests (`cargo-rattle test`).
 - `specs/Lib.antt`, `proofs/Lib.antt`, `proofs/Invariants.antt`: top-level
-  specifications, standalone theorems, and loop invariants with termination
-  measures.
+  specifications, the ruleset of the default tactic, and loop invariants with
+  termination measures.
 - `BUILD.bazel`, `run.sh`, `platform_smoke.py`: Bazel targets and native CLI
   behavioral smoke script (Linux/Windows/macOS).
 
@@ -92,59 +93,45 @@ zero `--unproved` functions).
   `src/json.rt` (13), `src/solver.rt` (11), and `src/main.rt` (1) carry exact
   functional `ensures` contracts checked by `cargo-rattle strength --deny-loose`
   (41 fixed, 0 loose, 0 open).
-- `src/bigint.rt` enforces exact functional `ensures` contracts across all 73
-  `Nat`, `Int`, `Rat`, `Gaussian`, and `exact_det_sign` methods (including
-  multi-limb carry propagation and denominator-accurate 2x2 determinant signs)
-  plus `Nat::canonical`, `Int::canonical_zero`, and `Rat::denom_pos` ghost
-  invariants.
-- `src/poly.rt` enforces exact algebraic and soundness contracts across all 26
-  methods and 3 structs: `Poly::{trim, zero, one, is_zero, is_one, degree,
-  coeff, leading, monic, mul, pow_u64, deriv, div_rem, div_exact, gcd,
-  squarefree_factors, strict_bound_check, root_bound, eval_at, shift_coeffs}`,
-  `Interval` (`ghost ordered`, `point`, `from_endpoints`, `add`, `sub`, `mul`
-  containment soundness), `ComplexBox::excludes_zero_flag`, `interval_horner`
-  containment soundness, `enclosure` direct+shifted-Taylor intersection
-  soundness, and `segment_ray_code` exactness.
+- `src/bigint.rt`: 73 of its 87 functions have an `ensures` (not `parse_bytes`,
+  `to_decimal`, `to_str`, `from_i64`, the digit printers and `clone`). Most say
+  the exact value. `Nat::gcd` says less: its result divides both numbers and is
+  positive when one of them is, which returning 1 would also meet.
+- `src/poly.rt`: algebraic contracts for the polynomial and interval methods.
+  Read them for what they say:
+  - `gcd` says that `g` vanishes at exactly those Gaussian rational points where
+    both arguments vanish. That is not divisibility: 1 meets it for
+    `gcd(x^2 - 2, x^2 - 2)`.
+  - `squarefree_factors` says that each factor is non-constant with multiplicity
+    at least 1, not that the factors multiply to the polynomial.
+  - A result of `None` promises nothing, so the contracts speak only about the
+    answers that are given.
+  - `root_bound` says that its answer satisfies the strict Cauchy bound, not
+    that it is the smallest such power of two.
+  - `Interval` and the enclosures say that the interval holds the value, and
+    `segment_ray_code` says which crossing code a segment has.
 - `src/solver.rt` enforces `Budget` (`ghost bounded: work <= max_work`),
   `Budget::tick`, `contour` (`max_work` preservation), `RectBox::{width,height}`,
   `rbox_corner`, `rect_disjoint`, `edge_point`, `check_segment_enclosure`
-  (zero-free segment bounding boxes), `polys_coprime` (no shared Gaussian
+  (segment bounding boxes without zero), `polys_coprime` (no shared Gaussian
   rational root), `verify_side_grid`, `verify_contour` (non-degenerate box, 4
-  sides, strictly increasing `[0,1]` grids, and zero-free segments on all 4
-  sides), `verify_all_root_boxes_valid`, `verify_all_roots_disjoint`,
+  sides, strictly increasing `[0,1]` grids, and no zero at a Gaussian rational
+  point of any of the 4 sides), `verify_all_root_boxes_valid`, `verify_all_roots_disjoint`,
   `verify_factors_header_distinct`, `verify_factors_and_build_products` (monic,
-  square-free, pairwise-coprime factors), `verify_root_contours_and_factors`,
+  square-free and pairwise-coprime factors at Gaussian rational points),
+  `verify_root_contours_and_factors`,
   and 6-clause postconditions on both `verify` and `isolate` (schema/bits/bound/
   work metadata, root-box bounds/precision, pairwise open-interior disjointness,
-  distinct positive factor multiplicities, monic/square-free/pairwise-coprime
-  factors, and 4-sided zero-free factor contours with matching factor
-  attribution).
+  distinct positive factor multiplicities, monic factors, square-free and
+  pairwise coprime at Gaussian rational points, and factor contours without a
+  zero at a Gaussian rational point, with matching factor attribution).
 - Only `read_input_bytes`, `write_all_fd`, and `main` in `src/main.rt` are
   marked `#[unconfined]` for file/stdio system calls.
 
-### 2. Standalone AnTT mathematical theorems (not invoked by `.rt` contracts)
+### 2. Standalone AnTT lemmas (not invoked by `.rt` contracts)
 
-The following zero-axiom AnTT theorems are checked by `cargo-rattle prove` as
-part of `proofs/`, over the same `specs/` definitions, but are standalone
-mathematical proofs rather than preconditions/postconditions called directly by
-`.rt` code:
-
-- `proofs/Lib.antt`: sign-negation involution, segment-reversal crossing
-  antisymmetry (`ray_code_antisymmetry`), and reversed-edge cancellation
-  (`flip_count_*`, `reversed_edge_cancels_*`).
-- `proofs/Json.antt`: RFC 8259 hex-nibble injectivity, UTF-16 surrogate range
-  and injectivity, and strict leading-zero rejection lemmas.
-- `proofs/ArithBridge.antt`, `proofs/MathBridge.antt`, and `proofs/Solver.antt`:
-  complex ring laws, Brahmagupta-Fibonacci norm multiplicativity, exact
-  synthetic Taylor shift, interval Horner and shifted-Taylor intersection
-  enclosure soundness, zero-free straight-line chord homotopy in `ℂ \ {0}`,
-  2x2 determinant <-> positive-ray crossing iff over `ℚ` and Dedekind `ℝ`, the
-  Strict Cauchy L1 Complex Root Bound Theorem over Dedekind `ℂ = ℝ × ℝ`, and
-  the `ℚ → ℝ` bridges for `spec_rect_disjoint_q`, `spec_root_box_valid_q`,
-  `spec_grid_step_q`, `spec_edge_point_q`, `spec_rbox_corner_q`, and
-  `CertValid`. (Two helper lemmas in `proofs/ArithBridge.antt`,
-  `box_zero_free_of_excl` and `poly_is_one_eval_ne_zero`, are invoked directly
-  by `default_tactic` when proving `src/solver.rt`.)
+`proofs/Json.antt` also states facts about the JSON specifications (hex digits,
+UTF-16 surrogates, leading zeros) that no `.rt` contract uses.
 
 Whole-program verdict coverage and its trusted base are as documented in
 `rattle/docs/WHAT-IS-PROVED.md` and `rattle/docs/THREAT_MODEL.md`.
@@ -162,7 +149,8 @@ echo '{"coefficients":[1,0,0,0,1],"bits":12}' | ./target/prove/bin/poly_roots so
 ```
 
 Unit tests (`cargo-rattle test --offline`) include explicit regression coverage
-for multi-limb coefficients above `2^64`, denominator-sensitive `exact_det_sign`
+for one forged certificate against each check of `verify` that is in no
+contract, multi-limb coefficients above `2^64`, denominator-sensitive `exact_det_sign`
 cases across four distinct prime denominators, forged duplicate-box and
 oversized-box certificates, degenerate boxes in `verify_contour`, oversized
 factor degrees rejected before GCD, large-coefficient root bounds

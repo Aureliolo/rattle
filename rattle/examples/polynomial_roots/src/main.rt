@@ -388,6 +388,106 @@ fn test_forged_duplicate_box_and_degenerate_box_rejected() {
 }
 
 #[test]
+fn test_forged_certificates_for_each_check_of_verify() {
+    // verify's contract says nothing about the product, the winding number, the root bound
+    // or the root count: each certificate below is refused only by that check.
+    // The product of the factors: the certificate of x^2 - 1 offered for x^2 - 4.
+    let x2m1 = vec![
+        Gaussian::from_pair(Rat::from_i64(-1), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(0), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(1), Rat::zero()),
+    ];
+    let x2m4 = vec![
+        Gaussian::from_pair(Rat::from_i64(-4), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(0), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(1), Rat::zero()),
+    ];
+    let cert = match isolate(&x2m1, 8, 500_000, None) {
+        Ok(c) => c,
+        Err(_) => panic!("x2m1 must isolate"),
+    };
+    assert!(verify(&x2m1, &cert));
+    assert_eq!(cert.roots.len(), 2);
+    assert!(!verify(&x2m4, &cert));
+
+    // Completeness (root count, total multiplicity, per-factor counts, which back each
+    // other up): no root box, and one root box short.
+    let mut none = cert.clone();
+    none.roots = Vec::new();
+    assert!(!verify(&x2m1, &none));
+    let mut short = cert.clone();
+    short.roots.pop();
+    assert!(!verify(&x2m1, &short));
+
+    // Winding number 1: a box with no root in it, whose sides are all zero-free.
+    let mut empty = cert.clone();
+    let side = Rat::inv_pow2(8);
+    let grid = vec![
+        vec![Rat::zero(), Rat::one()],
+        vec![Rat::zero(), Rat::one()],
+        vec![Rat::zero(), Rat::one()],
+        vec![Rat::zero(), Rat::one()],
+    ];
+    let mut moved = cert.roots[1].clone();
+    moved.rbox = RectBox {
+        x0: Rat::zero(),
+        x1: side.clone(),
+        y0: Rat::zero(),
+        y1: side.clone(),
+    };
+    moved.edges = grid.clone();
+    moved.factor_edges = grid.clone();
+    assert_eq!(verify_contour(&Poly::trim(x2m1.clone()), &moved.rbox, &grid, 1000), Some(0));
+    empty.roots[1] = moved;
+    assert!(!verify(&x2m1, &empty));
+
+    // The winding number of the attributed factor: (x - 1)^2 (x + 1) with the two boxes
+    // given to each other's factor. Counts and multiplicities still add up.
+    let two = vec![
+        Gaussian::from_pair(Rat::from_i64(1), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(-1), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(-1), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(1), Rat::zero()),
+    ];
+    let cert2 = match isolate(&two, 8, 500_000, None) {
+        Ok(c) => c,
+        Err(_) => panic!("two must isolate"),
+    };
+    assert!(verify(&two, &cert2));
+    assert_eq!(cert2.factors.len(), 2);
+    assert_eq!(cert2.roots.len(), 2);
+    let mut first = cert2.roots[0].clone();
+    let mut second = cert2.roots[1].clone();
+    first.factor = cert2.roots[1].factor;
+    first.multiplicity = cert2.roots[1].multiplicity;
+    first.factor_edges = grid.clone();
+    second.factor = cert2.roots[0].factor;
+    second.multiplicity = cert2.roots[0].multiplicity;
+    second.factor_edges = grid.clone();
+    let mut swapped = cert2.clone();
+    swapped.roots[0] = first;
+    swapped.roots[1] = second;
+    assert!(!verify(&two, &swapped));
+
+    // The root bound: 32x^2 - 44x + 15 = 32 (x - 3/4)(x - 5/8) has both roots inside 1, but 1 does not satisfy
+    // the Cauchy bound.
+    let close = vec![
+        Gaussian::from_pair(Rat::from_i64(15), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(-44), Rat::zero()),
+        Gaussian::from_pair(Rat::from_i64(32), Rat::zero()),
+    ];
+    let cert3 = match isolate(&close, 8, 500_000, None) {
+        Ok(c) => c,
+        Err(_) => panic!("close must isolate"),
+    };
+    assert!(verify(&close, &cert3));
+    assert_eq!(Poly::trim(close.clone()).strict_bound_check(&Nat::one()), Some(false));
+    let mut low = cert3.clone();
+    low.bound = Nat::one();
+    assert!(!verify(&close, &low));
+}
+
+#[test]
 fn test_multi_limb_polynomial_and_det_denominators() {
     // AlxcBTW review fault #1: multi-limb carry > 2^64 in polynomial coefficients.
     let big = Nat::word(u64::MAX).add(&Nat::word(5)); // 2^64 + 4
