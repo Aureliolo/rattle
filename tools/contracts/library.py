@@ -428,7 +428,9 @@ class Library:
             found = next((p for p in places if os.path.isfile(p)), None)
             if found is None:
                 return
-            child = self.load(found, inner, name, module)
+            # A #[path] module owns the directory containing the chosen file,
+            # just as mod.rt does, not a directory named after its binding.
+            child = self.load(found, os.path.dirname(found) if given else inner, name, module)
         child.vis = item.vis
         module.children[item.name] = child
 

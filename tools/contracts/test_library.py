@@ -351,6 +351,16 @@ impl Read for Specified {
             ranked = library.ranked(self.rows, [programs])
         self.assertEqual((ranked[0][0], ranked[0][1].name), (2, "clear"))
 
+    def test_a_path_module_reexports_its_neighbors_not_the_namesake_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {
+                "core/src/lib.rt": '#[path = "compat/entry.rt"] mod platform; pub use platform::export;',
+                "core/src/compat/entry.rt": "mod raw; pub use raw::read as export;",
+                "core/src/compat/raw.rt": "pub fn read() -> u32 { 7 }",
+                "core/src/platform/raw.rt": "pub fn read() -> u32 ensures { result ≡ 0 } { 0 }",
+            })
+            row, = library.survey(folder)
+            self.assertEqual((row.file, row.lacks), ("core/src/compat/raw.rt", ["result"]))
     def test_a_link_that_is_kept_as_text_is_followed(self):
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": "pub mod a;", "core/src/a.rt": "../../other/a.rt", "other/a.rt": "pub fn one() -> u8 { 1 }"})
