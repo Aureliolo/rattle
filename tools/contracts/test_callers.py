@@ -1,6 +1,8 @@
 # Copyright 2026 The Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """python3 -B -m unittest discover -s tools/contracts -p test_callers.py"""
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -79,6 +81,109 @@ class Compare(unittest.TestCase):
         self.assertIn('try_from_gives', change['subject'])
         self.assertEqual(change['file'], 'rattle/library/core/' + file)
         self.assertEqual(change['line'], 1)
+
+
+class PackageReview(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for side in ('old', 'new'):
+            for name, deps, below in [('prices', [], []), ('ledger', ['prices'], ['prices']),
+                                      ('shop', ['ledger'], ['ledger', 'prices'])]:
+                manifest = {'name': name, 'version': '1.0.0', 'crates': {name: {'deps': deps}},
+                            'packages': {d: {'path': '../' + d, 'version': '1.0.0'} for d in below}}
+                callers.write_tree(self.root / side / name, {'Rattle.json': json.dumps(manifest).encode(),
+                                                            'src/lib.rt': b'pub fn count() {}'})
+        self.routes = {'shop': ['shop', 'ledger', 'prices'], 'ledger': ['ledger', 'prices']}
+
+    def test_only_the_library_can_differ_even_when_a_caller_is_indirect(self):
+        old, new = self.root / 'old', self.root / 'new'
+        callers.write_tree(new / 'prices', {'specs/Lib.antt': b'changed'})
+        frozen = callers.freeze(new, Path('shop'), 'prices', self.root / 'copy')
+        self.assertEqual(frozen.routes, self.routes)
+        self.assertEqual(frozen.order, ['prices', 'ledger', 'shop'])
+        self.assertIn('prices/specs/Lib.antt', frozen.library)
+        self.assertIn('ledger/src/lib.rt', frozen.fixed)
+        self.assertIn('prices/Rattle.json', frozen.fixed)
+        callers.write_tree(new / 'ledger', {'proofs/Lib.antt': b'changed'})
+        result = {}
+        code = callers.review_project(SimpleNamespace(before=old, after=new, library='prices'),
+                                      Path('shop'), self.root / 'logs', result)
+        self.assertEqual((code, result), (2, {'status': 'caller changed', 'files': ['ledger/proofs/Lib.antt']}))
+
+    @unittest.skipUnless(sys.platform == 'linux' and (Path(os.environ.get('RATTLE_COMPILER', '')) / 'prove').is_dir(),
+                         'needs a Linux compiler package with the proof kit')
+    def test_losing_an_equality_reaches_a_caller_through_a_reexport(self):
+        tactic = b'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n'
+        for side, relation in [('old', '≡'), ('new', '≤')]:
+            prices = f'pub fn cost(p: u8) -> u8 ensures {{ result {relation} p }} {{ p }}'
+            shop = 'pub fn invoice(p: u8) -> u8 ensures { result ≡ p } { ledger::cost(p) }'
+            for name, code in [('prices', prices), ('ledger', 'pub use prices::cost;'), ('shop', shop)]:
+                callers.write_tree(self.root / side / name, {'src/lib.rt': code.encode(), 'proofs/Lib.antt': tactic})
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices',
+                               package=Path(os.environ['RATTLE_COMPILER']), caller=[Path('shop')], out=self.root, timeout=120)
+        report = {}
+        self.assertEqual(callers.review_packages(args, report), 1, report)
+        project, = report['projects']
+        self.assertEqual(project['observations'], [
+            {'goal': 'shop::invoice::returns', 'before': 'proved', 'after': 'open'}])
+        summary = callers.markdown(report)
+        self.assertIn('shop → ledger → prices', summary)
+        self.assertIn('shop/src/lib.rt:', summary)
+        self.assertIn('result ≡ p → result ≤ p', summary)
+
+    def test_a_package_must_be_in_the_tree_and_in_the_graph(self):
+        old = self.root / 'old'
+        manifest = old / 'shop/Rattle.json'
+        data = json.loads(manifest.read_text())
+        data['crates']['shop']['deps'] = []
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'does not use'):
+            callers.freeze(old, Path('shop'), 'prices', self.root / 'unused')
+        data['packages']['ledger']['path'] = '../../new/ledger'
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'inside'):
+            callers.freeze(old, Path('shop'), 'prices', self.root / 'escape')
+
+    def proof(self, *goals, **extra):
+        code = 101 if goals else 0
+        end = dict(reason='prove-finished', version=1, target='x86_64-linux', exit_status=code,
+                   verdict='refused' if goals else 'proved', errors=0, goals=len(goals))
+        rows = [dict(reason='goal', version=1, id=i, crate=name, declaration='sum', name='returns',
+                     status='refused', message='result ≡ total') for i, name in enumerate(goals)]
+        return callers.proof_result([json.dumps(row) + '\n' for row in rows + [end | extra]], code, self.routes,
+                                    ['prices', 'ledger', 'shop'])
+
+    def test_same_goal_names_do_not_mix_crates_or_invent_coverage(self):
+        good = self.proof(checked=[{'crate': 'ledger', 'declaration': 'sum'}])
+        bad = self.proof('shop', 'ledger')
+        comparison, code = callers.compare(good, bad)
+        self.assertEqual(code, 1)
+        self.assertEqual(comparison['observations'], [
+            {'goal': 'ledger::sum::returns', 'before': 'proved', 'after': 'open'},
+            {'goal': 'shop::sum::returns', 'before': 'not reported', 'after': 'open'}])
+        self.assertEqual(callers.compare(self.proof('prices'), bad)[1], 2)
+
+    def test_stopping_at_the_middle_crate_does_not_clear_the_top_goal(self):
+        stopped = self.proof('ledger')
+        self.assertEqual(stopped['not_reached'], ['shop'])
+        diff, code = callers.compare(self.proof('shop'), stopped)
+        self.assertEqual(code, 1)
+        self.assertIn({'goal': 'shop::sum::returns', 'before': 'open', 'after': 'not reported'}, diff['observations'])
+
+    def test_no_positive_verdict_from_a_partial_run_or_an_assumption(self):
+        for extra in (dict(assumed=['ffi']), dict(axioms=['choice']), dict(taken=['prices']),
+                      dict(errors_found=4), dict(left_out=1)):
+            with self.subTest(extra=extra):
+                self.assertEqual(callers.compare(self.proof(), self.proof(**extra))[1], 2)
+        for extra in (dict(exit_status=101), dict(target='elsewhere'), dict(goals=1), dict(version=42)):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                self.proof(**extra)
+        with self.assertRaisesRegex(ValueError, 'ambiguous'):
+            self.proof('shop', 'shop')
+        with self.assertRaises(ValueError):
+            callers.proof_result([], 0, self.routes, [])
 
 
 COMPILER = '''#!%s
