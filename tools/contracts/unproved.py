@@ -349,7 +349,8 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
             end = i + 2
             while end < n and toks[end][0] != ";":
                 has_ended = toks[end][0] == "{" and t in ("struct", "enum", "union")
-                end = over(toks, end) if toks[end][0] in OPEN else end + 1
+                # A const argument like Trait<{ ... }> is not the field list.
+                end = over(toks, end)
                 if has_ended:
                     break
             # Discriminants, array lengths and const arguments may contain
@@ -359,8 +360,11 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
                 if t != "type":
                     if start < end and toks[start][0] == "<":
                         start = angle_end(toks, start)
-                    while start < end and toks[start][0] not in ("(", "{"):
-                        start = over(toks, start)
+                    # Only a tuple struct can have its fields immediately in
+                    # parentheses. Fn(...) in a where clause is still the header.
+                    if start < end and toks[start][0] != "(":
+                        while start < end and toks[start][0] != "{":
+                            start = over(toks, start)
                 if t != "type" and start < end:
                     close = over(toks, start)
                     out.extend(_parse_body_items(toks[i + 2 : start]))

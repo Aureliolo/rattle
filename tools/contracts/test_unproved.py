@@ -239,6 +239,14 @@ enum State { Named { #[cfg(test)] field: [u8; { fn local() {} 1 }] } }
 struct Pair(#[cfg(test)] [u8; { fn test_pair() {} 1 }], [u8; { fn pair_size() {} 3 }]);
 #[cfg(test)] struct Example([u8; { fn test_only() {} 2 }]);
 type Other = [u8; make!({ fn in_tokens() {} })];
+struct Callback<F> where F: Fn() {
+    #[cfg(test)] a: [u8; { fn disabled() {} 2 }],
+    b: F,
+}
+struct Bounded<T> where T: Fn(u8) + Size<{ fn bound() {} 2 }> {
+    #[cfg(test)] omitted: [u8; { fn not_counted() {} 1 }],
+    kept: [u8; { fn width() {} 1 }],
+}
 """
         with tempfile.TemporaryDirectory() as root:
             make_files(root, {"gpu/BUILD.bazel": GPU_BUILD, "gpu/src/lib.rt": source,
@@ -247,7 +255,7 @@ type Other = [u8; make!({ fn in_tokens() {} })];
             self.assertEqual(unproved.scan_library(root), {
                 (crate, region, file, name): 1
                 for crate, region, file in [("gpu", "proved = False", "lib.rt"), ("core", "raw", "raw.rt")]
-                for name in ("size", "align", "tag", "pair_size")
+                for name in ("size", "align", "tag", "pair_size", "bound", "width")
             })
     def test_same_count_name_swap_fails(self) -> None:
         tmp, root, lockfile = self.build_fixture()
