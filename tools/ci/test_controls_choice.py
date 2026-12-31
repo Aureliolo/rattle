@@ -36,6 +36,16 @@ class Choice(unittest.TestCase):
         self.assertEqual(out.getvalue().splitlines()[-2:],
                          ["MISSED  test_x.test_3 (a file): no test failed", "ci-controls: 99 of 100 caught"])
 
+    def test_a_miss_by_another_failing_test_shows_what_it_said(self):
+        rows = [("a file", "old", "new", "test_x", "test_a")]
+        out = io.StringIO()
+        with mock.patch.multiple(controls, CONTROLS=rows, run=lambda row: ({"test_b"}, set(), {}), SAID={rows[0]: "it said this"}), \
+                contextlib.redirect_stdout(out):
+            code = controls.main([])
+        self.assertEqual(code, 1)
+        self.assertEqual(out.getvalue().splitlines()[-4:-2],
+                         ["---- test_x.test_a, the end of its output:", "it said this"])
+
     def test_a_skip_is_told_apart_on_windows_and_a_mac_and_is_a_miss_elsewhere(self):
         want, skipped = {"test_a"}, {"test_a": "'needs bash'"}
         self.assertEqual(controls.verdict(want, {"test_a"}, set(), {}, "linux")[0], "caught")

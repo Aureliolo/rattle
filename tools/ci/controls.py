@@ -2748,6 +2748,10 @@ RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
 SKIPPED = re.compile(r"^(\w+) \(.*\)(?:\n[^\n]*)? \.\.\. skipped (.*)$", re.M)
 
 
+SAID = {}  # row -> what unittest printed about its failing tests, for a miss to show
+SHOWN = 30  # lines of it
+
+
 def run(control):
     rel, old, new, module, test = control
     # The tests get a folder for temporary files of their own: a planted bug can remove what another control has in a shared one.
@@ -2777,6 +2781,8 @@ def run(control):
     if out.returncode != 0 and not found:
         last = (out.stderr.strip().splitlines() or ["?"])[-1]
         errors = {f"(the module did not run to its end, exit status {out.returncode}: {last})"}
+    if out.returncode != 0:
+        SAID[control] = "\n".join(out.stderr.rstrip().splitlines()[-SHOWN:])
     return fails, errors, dict(SKIPPED.findall(out.stderr))
 
 
@@ -2806,7 +2812,7 @@ def main(argv):
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
-    missed, not_run = [], 0
+    missed, said, not_run = [], [], 0
     # Each control runs in a copy of its own; the report keeps the order of the list.
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         for control, (fails, errors, skipped) in zip(controls, pool.map(run, controls)):
@@ -2824,8 +2830,10 @@ def main(argv):
                 continue
             missed.append(f"MISSED  {module}.{names(test)} ({rel}): {why}")
             print(missed[-1])
+            if (fails or errors) and control in SAID:  # which test failed says too little: show what it said
+                said.append(f"---- {module}.{names(test)}, the end of its output:\n{SAID[control]}")
     # Once more at the end: check.py shows only the last lines of a step, and hundreds may follow a miss.
-    for line in missed:
+    for line in said + missed:
         print(line)
     print(f"ci-controls: {len(controls) - len(missed) - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if missed else 0
