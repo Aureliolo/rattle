@@ -17537,13 +17537,27 @@ class _StTypes:
         local.numbers, local.turn, local.made = numbers, turn, {}
         return local
 
-    def payloads(self, tag, kind, depth, limit):
-        values = self.values(kind, depth + 1)
-        # Keep the arm's usual budget and bounds. Try numbers in this contract
-        # before the defaults, without changing the cached order for bare inputs.
-        if self.numbers and (kind in _ST_UINTS or kind in _ST_SINTS):
-            values = sorted(values, key=lambda n: n not in self.numbers)
-        return [(tag, v) for v in values[:limit]]
+    def inputs(self, f, kinds):
+        """Apply simple Option requirements before the product. Do not constrain a mutable loan's final value."""
+        domains = []
+        for (name, _, how), kind in zip(f.params, kinds):
+            option = re.fullmatch(r"Option\s*<(.+)>", kind)
+            inner = option and option[1].strip()
+            if inner not in _ST_UINTS and inner not in _ST_SINTS:
+                domains.append(self.values(kind))
+                continue
+            # Keep ordinary values first. A number from the result or another
+            # parameter must not crowd out Some(0) before the product is tried.
+            param = name + {"own": "", "ref": ".now", "mut": ".old"}[how]
+            choices = [("None",)] + [("Some", v) for v in self.values(inner, 1)]
+            for text in f.texts("requires"):
+                body = re.sub(r"--[^\n]*", "", text[text.index("{") + 1:text.rindex("}")]).strip()
+                match = re.fullmatch(r"(\S+?)\s*([≡≢])\s*(?:None|Some\s+(%s))" % _ST_NUMBER, body)
+                if match and match[1] == param:
+                    literal = ("Some", _st_number(match[3])) if match[3] else ("None",)
+                    choices = [v for v in choices if (v == literal) == (match[2] == "≡")]
+            domains.append(choices[:6] if choices[:1] == [("None",)] else choices[:5])
+        return domains
 
     def turns(self, f, kinds):
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
@@ -17665,7 +17679,7 @@ class _StTypes:
             return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return [("None",)] + self.payloads("Some", option.group(1).strip(), depth, 5)
+            return [("None",)] + [("Some", v) for v in self.values(option.group(1).strip(), depth + 1)[:5]]
         bracket = _st_bracket(kind)
         if bracket and bracket[1] is not None:
             n = self.length(bracket[1])
@@ -17684,8 +17698,16 @@ class _StTypes:
             return [x for i, x in enumerate(out) if x not in out[:i]]
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result and len(_st_type_args(result.group(1))) == 2:
+            def payloads(tag, payload):
+                values = self.values(payload, depth + 1)
+                # The first three integers are always defaults. Give the numbers in the
+                # contract a turn, but only if they fit this arm's type.
+                if self.numbers and (payload in _ST_UINTS or payload in _ST_SINTS):
+                    values = sorted(values, key=lambda n: n not in self.numbers)
+                return [(tag, v) for v in values[:3]]
+
             ok, err = _st_type_args(result.group(1))
-            return self.payloads("Ok", ok, depth, 3) + self.payloads("Err", err, depth, 3)
+            return payloads("Ok", ok) + payloads("Err", err)
         if kind in self.enums:
             return [("variant", kind, v) for v in self.enums[kind][:6]]
         if kind in self.ctors and (kind in self.closed or kind not in self.structs):
@@ -17756,7 +17778,7 @@ class _StTypes:
             return "(%s)" % "".join(self.code(t, v) + "," for t, v in zip(_st_type_args(kind[1:-1]), value))
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return "None" if value == ("None",) else "Some(%s)" % self.code(option.group(1), value[1])
+            return "None" if value == ("None",) else "Some(%s)" % self.code(option.group(1).strip(), value[1])
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result:
             return "%s(%s)" % (value[0], self.code(_st_type_args(result.group(1))[value[0] == "Err"], value[1]))
@@ -18363,7 +18385,9 @@ def _st_one_crate(job, name, functions, types, examples=False):
     def round_of(f, counter, local):
         helpers = made[f]
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
-        domains = [local.values(k) for k in kinds]
+        domains = local.inputs(f, kinds)
+        if not all(domains):
+            return []
         result_kind = helpers.concrete(f.returns)
         mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
@@ -18392,7 +18416,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
                 returns += [v + d for v in own for d in (1, -1) if min(every) <= v + d <= max(every)]
             # Match each slice to its own input before the bounded product: a different
             # length is not an outcome and must not use up a place in the search.
-            finals = [[v for v in domains[i] if len(v) == len(values[i])] if slice_ else domains[i]
+            finals = [[v for v in domains[i] if len(v) == len(values[i])] if slice_ else local.values(kinds[i])
                       for i, slice_ in mutable]
             outcomes, seen = [], set()
             for both in _StTypes.product([returns] + finals, most=60) if finals else [(r,) for r in returns]:
@@ -18434,7 +18458,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
             helpers = made[f]
             kinds, asked[f] = [helpers.concrete(k) for _, k, _ in f.params], []
             for local in types.turns(f, kinds):
-                domains = [local.values(k) for k in kinds]
+                domains = local.inputs(f, kinds)
                 asked[f] += [v for v in _StTypes.product(domains, most=200)
                              if v not in asked[f] and not _st_hopeless(f, "requires", _st_env(f, v))][:8]
             for n, values in enumerate(asked[f]):
