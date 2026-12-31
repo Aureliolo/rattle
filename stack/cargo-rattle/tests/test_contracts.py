@@ -151,6 +151,19 @@ class ContractsTests(Case):
         self.assertEqual([(c["text"], c["at"]) for c in lines[1]["clauses"]],
                          [("next_gives self.old result self.new", None)])
 
+    def test_a_present_but_unreadable_trait_list_is_not_silently_absent(self):
+        folder = self.project()
+        self.fake.lists["hello"] = listed("one_of_each::impl-Iterator-for-Countdown::next")
+        index = self.compiler / "std/contracts.jsonl"
+        for text in ('{"reason":', 'null', '{"version":1}'):
+            with self.subTest(text=text):
+                index.write_text(text, encoding="utf-8")
+                code, lines, err = self.json(folder)
+                warning, _, method, end = lines
+                self.assertEqual((warning["severity"], end["errors"]), ("warning", 0))
+                self.assertIn("contracts.jsonl", warning["message"])
+                self.assertEqual((code, method["clauses_complete"]), (0, False), err)
+
     def test_the_settings_of_a_crate_say_what_is_left_unproved(self):
         folder = self.project(extra={"crates": {"hello": {"path": ".", "deps": ["std"], "unproved": ["io-error"]}}})
         _, lines, _ = self.json(folder)
@@ -178,6 +191,12 @@ class ContractsTests(Case):
         folder = self.project()
         whole = listed("one_of_each::midpoint")
         for rows in ([], whole[:-1], whole[1:], whole + whole, [whole[0], None],
+                     [whole[0], {"version": 1, "reason": 1}, *whole[1:]],
+                     [dict(whole[0], reason="type"), *whole[1:-1], dict(whole[-1], types=1)],
+                     [*whole[:-1], dict(whole[-1], reason="end")],
+                     [whole[0], dict(whole[1], clauses=[{}]), whole[-1]],
+                     [whole[0], {"version": 1, "reason": "error"}, *whole[1:]],
+                     [*whole, whole[-1]], [whole[0], *whole],
                      [whole[0], whole[-1]], [*whole[:-1], dict(whole[-1], clauses=0)],
                      [*whole[:-1], dict(whole[-1], functions=True)], [*whole[:-1], dict(whole[-1], types=1)],
                      [whole[0], dict(whole[1], clauses=None), whole[-1]],

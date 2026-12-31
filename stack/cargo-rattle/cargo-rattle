@@ -12354,10 +12354,14 @@ def _trait_methods(lines):
 
 def _library_traits(compiler):
     """The methods of the standard library's traits, by path, if the compiler package has their contracts."""
+    path = compiler.std / _LIBRARY_CONTRACTS
     try:
-        text = (compiler.std / _LIBRARY_CONTRACTS).read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
         methods = _trait_methods(_contract_lines(text))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        print("warning: cannot read %s; inherited clauses may be missing: %s" % (path, exc), file=sys.stderr)
         return {}
     for line in methods.values():
         for clause in line["clauses"]:
