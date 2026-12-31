@@ -225,6 +225,53 @@ class UnprovedTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_local_functions_in_type_level_const_blocks(self) -> None:
+        source = """
+type Buffer = [u8; { const fn size() -> usize { 4 } size() }];
+struct Block {
+    #[cfg(test)] scratch: [u8; { fn scratch() {} 4 }],
+    data: [u8; { fn align() {} 8 }], callback: fn(u8) -> u8,
+}
+enum Kind {
+    #[cfg(test)] Hidden = { fn hidden() {} 3 },
+    One = { const fn tag() -> u8 { 1 } tag() },
+}
+enum State { Named { #[cfg(test)] field: [u8; { fn local() {} 1 }] } }
+struct Pair(#[cfg(test)] [u8; { fn test_pair() {} 1 }], [u8; { fn pair_size() {} 3 }]);
+#[cfg(test)] struct Example([u8; { fn test_only() {} 2 }]);
+type Other = [u8; make!({ fn in_tokens() {} })];
+struct Callback<F> where F: Fn() {
+    #[cfg(test)] a: [u8; { fn disabled() {} 2 }],
+    b: F,
+}
+struct Bounded<T> where T: Fn(u8) + Size<{ fn bound() {} 2 }> {
+    #[cfg(test)] omitted: [u8; { fn not_counted() {} 1 }],
+    kept: [u8; { fn width() {} 1 }],
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD, "gpu/src/lib.rt": source,
+                              "core/BUILD.bazel": 'rattle_library(name="core", unproved=["raw"])',
+                              "core/src/lib.rt": "mod raw;", "core/src/raw.rt": source})
+            self.assertEqual(unproved.scan_library(root), {
+                (crate, region, file, name): 1
+                for crate, region, file in [("gpu", "proved = False", "lib.rt"), ("core", "raw", "raw.rt")]
+                for name in ("size", "align", "tag", "pair_size", "bound", "width")
+            })
+    def test_variant_expressions_do_not_swallow_or_expose_the_next_item(self):
+        source = """
+enum A { #[cfg(test)] X = 8, Y = { fn a() {} 2 } }
+enum B { #[cfg(test)] X = 1 << 3, Y = { fn b() {} 2 } }
+enum C { X = 1 << 3, #[cfg(test)] Y = { fn test_only() {} 2 } }
+enum D { V(#[cfg(test)] [u8; { fn test_only() {} 1 }]) }
+enum E { #[cfg(test)] X = size::<u8, [u8; { fn test_only() {} 1 }]>(), Y = { fn e() {} 2 } }
+fn h() { #[cfg(test)] let b = union as usize < 3; fn real() {} }
+fn f(x: [u8; { const fn a_size() -> usize { 4 } a_size() }]) -> [u8; { fn b_size() {} 1 }] { fn body() {} }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD, "gpu/src/lib.rt": source})
+            self.assertCountEqual([key[3] for key in unproved.scan_library(root)],
+                                  ["a", "b", "e", "h", "real", "f", "a_size", "b_size", "body"])
     def test_same_count_name_swap_fails(self) -> None:
         tmp, root, lockfile = self.build_fixture()
         try:
