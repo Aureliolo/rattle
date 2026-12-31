@@ -89,6 +89,21 @@ class PackVersionTests(unittest.TestCase):
             self.assertEqual((code, (Path(directory) / "Rattle.json").exists()), (1, False))
             self.assertIn("(manifest-form): the manifest inside has no name/version", err)
 
+    def test_a_key_written_twice_in_the_manifest_is_refused_and_nothing_is_written(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "pkg"
+            (folder / "src").mkdir(parents=True)
+            (folder / "src" / "lib.rt").write_text("pub fn f() -> u32 { 1 }\n", encoding="utf-8")
+            (folder / "Rattle.json").write_text(
+                '{"name": "demo", "version": "0.1.0", "version": "0.1.0", "crates": {"demo": {"path": "."}}}',
+                encoding="utf-8")
+            with _cwd(folder):
+                code, _, err = run_cargo_rattle("pack")
+            self.assertEqual(code, 1, err)
+            self.assertIn('the key "version" is there twice in Rattle.json', err)
+            self.assertEqual(sorted(root.rglob("*.zip")), [])
+
     def test_a_name_with_a_newline_at_its_end_is_refused(self):
         # `$` in a pattern matches before a final newline; the name would be a file name.
         code, _, err, written = self.pack(name="demo\n")
