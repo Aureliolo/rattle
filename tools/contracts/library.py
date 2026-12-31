@@ -644,25 +644,46 @@ def is_vacuous(value):
     )
 
 
+def ungroup_type(ty):
+    """Remove grouping parentheses, not tuples, even one-tuples."""
+    while ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
+        inner = ty[1:-1]
+        if not inner or inner[-1][0] == "," or len(split(inner)) != 1:
+            break
+        ty = inner
+    return ty
+
+
 def outputs_of(fn):
     """What the function gives back: `result`, and each `&mut` parameter by its name."""
     returns = [t for t, _ in fn.returns]
     out = [] if returns in ([], ["(", ")"], ["!"]) else ["result"]
     for parameter in fn.parameters:
+        parameter = parameter[after_attributes(parameter):]
         words = [t for t, _ in parameter]
         if ":" in words:
             cut = words.index(":")
-            name, of = [w for w in words[:cut] if w not in ("mut", "ref")], words[cut + 1 :]
+            name, ty = [w for w in words[:cut] if w not in ("mut", "ref")], parameter[cut + 1 :]
         elif "self" in words:
-            name, of = ["self"], words[: words.index("self")]
+            name, ty = ["self"], parameter[: words.index("self")]
         else:
             continue
-        while of[:1] == ["("]:
-            of = of[1:]
-        if of[1:2] == ["'"]:
-            of = of[:1] + of[3:]
-        is_pinned = name == ["self"] and "Pin" in of and any(of[i : i + 2] == ["&", "mut"] or of[i] == "&" and of[i + 3 : i + 4] == ["mut"] for i in range(len(of)))
-        if len(name) == 1 and (of[:2] == ["&", "mut"] or is_pinned):
+        ty = ungroup_type(ty)
+        # Pin<&mut T> can name any parameter, not just the receiver. Do not
+        # descend through a containing type or a tuple of pointers.
+        for i, (token, _) in enumerate(ty):
+            if token == "<":
+                end = i - 2 if i >= 2 and ty[i - 2][0] == ty[i - 1][0] == ":" else i
+                if end and ty[end - 1][0] == "Pin" and ty[-1][0] == ">" and angle_end(ty, i) == len(ty):
+                    ty = ungroup_type(ty[i + 1 : -1])
+                break
+            if token != ":" and not is_name(token):
+                break
+        of = [t for t, _ in ty]
+        if len(name) != 1 or of[:1] != ["&"]:
+            continue
+        start = 3 if of[1:2] == ["'"] else 1
+        if of[start : start + 1] == ["mut"] or of[start : start + 2] == ["pin", "mut"]:
             out += name
     return out
 
