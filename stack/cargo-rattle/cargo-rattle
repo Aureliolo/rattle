@@ -12278,9 +12278,40 @@ def _contract_lines(text):
     """The objects of a list. A line ends at a newline only: a text in it may hold any other separator."""
     lines = [json.loads(line) for line in text.split("\n") if line]
     for line in lines:
+        if not isinstance(line, dict) or not isinstance(line.get("reason"), str):
+            raise ValueError("expected a contract record with a reason")
         if line.get("version") != CONTRACTS_VERSION:
             die("the compiler writes version %s of its list of contracts, and this knows only version %d: use the "
                 "cargo-rattle of the same package" % (line.get("version"), CONTRACTS_VERSION))
+    return lines
+
+
+def _crate_contracts(text, name):
+    """Only the compiler's single-crate stream, not the library catalog or the driver's own JSON."""
+    lines = _contract_lines(text)
+    if (not lines or lines[0]["reason"] != "crate" or lines[0].get("crate") != name
+            or lines[-1]["reason"] != "contracts-finished" or lines[-1].get("crate") != name):
+        raise ValueError("no complete list of contracts")
+    types = functions = clauses = 0
+    for i, row in enumerate(lines):
+        reason = row["reason"]
+        if reason == "type":
+            types += 1
+        elif reason == "function":
+            functions += 1
+            if not isinstance(row.get("clauses"), list):
+                raise ValueError("missing function clauses")
+            for clause in row["clauses"]:
+                if not isinstance(clause, dict) or type(clause.get("inherited")) is not bool:
+                    raise ValueError("invalid clause in a function")
+                if not clause["inherited"]:
+                    clauses += 1
+        elif reason == "error" or (0 < i < len(lines) - 1 and reason in ("crate", "contracts-finished")):
+            raise ValueError("unexpected %s in a crate's list of contracts" % reason)
+    for key, count in (("types", types), ("functions", functions), ("clauses", clauses)):
+        total = lines[-1].get(key)
+        if type(total) is not int or total != count:
+            raise ValueError("expected %s %s in the list of contracts, got %d" % (total, key, count))
     return lines
 
 
@@ -12308,7 +12339,10 @@ def _contract_list(job, name, tests):
         if status != 0:
             job.fail(crate)
             return None
-        return _contract_lines(out.read_text(encoding="utf-8"))
+        try:
+            return _crate_contracts(out.read_text(encoding="utf-8"), name)
+        except (OSError, ValueError) as exc:
+            die("cannot read the list of contracts of `%s`: %s" % (name, exc))
     finally:  # also after an error or a Ctrl+C: no later run writes to this name again
         out.unlink(missing_ok=True)
 
@@ -12320,11 +12354,15 @@ def _trait_methods(lines):
 
 def _library_traits(compiler):
     """The methods of the standard library's traits, by path, if the compiler package has their contracts."""
+    path = compiler.std / _LIBRARY_CONTRACTS
     try:
-        text = (compiler.std / _LIBRARY_CONTRACTS).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        text = path.read_text(encoding="utf-8")
+        methods = _trait_methods(_contract_lines(text))
+    except FileNotFoundError:
         return {}
-    methods = _trait_methods(_contract_lines(text))
+    except (OSError, ValueError) as exc:
+        print("warning: cannot read %s; inherited clauses may be missing: %s" % (path, exc), file=sys.stderr)
+        return {}
     for line in methods.values():
         for clause in line["clauses"]:
             clause["at"] = None  # it is in a file of the library's source, which the package does not have
@@ -14725,9 +14763,9 @@ class Prove:
                     out.unlink()
                 status = _prove_exec([str(self.compiler.exe)] + [str(a) for a in argv], self.project.folder,
                                      self.env(), "list of the foreign functions of `%s`" % name)[0]
-                lines = _contract_lines(out.read_text(encoding="utf-8")) if status == 0 else []
-                if not lines or lines[-1]["reason"] != "contracts-finished":
-                    raise ValueError("no whole list")
+                if status != 0:
+                    raise ValueError("compiler refused the list")
+                lines = _crate_contracts(out.read_text(encoding="utf-8"), name)
                 read = self.files_read(lines, root) if self.takes_other_names() else []
                 more = [line["path"] for line in lines if line["reason"] == "function"
                         and line["implementation"] == "foreign"]
