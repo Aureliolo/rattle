@@ -167,10 +167,13 @@ def main(argv=None):
         features = None if options.features is None else [x for x in options.features.split(",") if x and x != "none"]
         text = generate.generate(options.seed, features)
     else:
-        text = options.file.read_text(encoding="utf-8")
         # run.keep writes one matching line in each file. The same string
         # anywhere else can be program data, including in a raw string.
-        text = text.removeprefix(run.DIALECT if text.startswith(run.DIALECT) else "\n")
+        with options.file.open(encoding="utf-8", newline="") as saved:
+            first = saved.readline()
+            text = saved.read()
+        if first.rstrip("\r\n") not in ("", run.DIALECT.rstrip("\n")):
+            text = first + text
 
     # The first call checks the original under the same budget and with the same commands as every candidate.
     found = None

@@ -717,7 +717,7 @@ class RealProcesses(unittest.TestCase):
     def test_reduction_starts_with_the_same_program_from_either_saved_file(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             build = stand_in_compiler(folder)
-            body = '\nfn main() {\n    println!("{}", r#"header:\n#![dialect(Rust)]\n"#);\n}\n\n'
+            body = '\nfn main() {\r\n    println!("{}", r#"header:\n#![dialect(Rust)]\n"#);\r}\r\n\n'
             run.keep(Path(folder), 9, body, [])
             original = Path(folder, "seed-9")
             for name in ("p.rt", "p.rs"):
