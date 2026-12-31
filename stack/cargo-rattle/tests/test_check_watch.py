@@ -250,7 +250,8 @@ class CheckTests(Case):
         def other(out, status):
             header, good, end = out.read_text(encoding="utf-8").splitlines()
             out.write_text("\n".join([header, good.replace("::main", "::other"),
-                                      good.replace("::main", "::inner::main"), end]), encoding="utf-8")
+                                      good.replace("::main", "::inner::main"),
+                                      json.dumps(dict(json.loads(end), functions=2))]), encoding="utf-8")
             return status, "", ""
         self.answer(other)
         code, err = self.check()

@@ -82,11 +82,12 @@ class Fake:
         crate = command[command.index("--crate-name") + 1]
         main = {"version": 1, "reason": "function", "path": crate.replace("-", "_") + "::main",
                 "parameters": getattr(self, "main_parameters", []), "header": getattr(self, "main_header", "fn main()"),
-                "async": getattr(self, "main_async", False)}
+                "async": getattr(self, "main_async", False), "clauses": []}
         lines = [{"version": 1, "reason": "crate", "crate": crate}]
         if not getattr(self, "no_main", False):
             lines.append(main)
-        lines.append({"version": 1, "reason": "contracts-finished", "crate": crate})
+        lines.append({"version": 1, "reason": "contracts-finished", "crate": crate,
+                      "functions": len(lines) - 1, "clauses": 0, "types": 0})
         out = Path(cwd) / command[command.index("--output") + 1]
         out.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
         return 0, "", ""
