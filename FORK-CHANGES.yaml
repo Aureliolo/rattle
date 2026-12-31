@@ -2312,3 +2312,5 @@ files:
   - {"path": "antt/crates/antt-matches/src/tree.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
   - {"path": "antt/crates/antt-matches/src/tree/leaf.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
   - {"path": "antt/crates/antt-values/src/term.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
+  - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/names.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
+  - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
