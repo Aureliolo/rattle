@@ -58,6 +58,19 @@ class PathVersion(Base):
             self.assertEqual((code, out), (1, ""), err)
             self.assertIn("nothing was vendored; 1 of 2 package(s) could not be:\n  util: %s\n" % words, err)
             self.assertFalse((self.app / "vendor").exists())
+        # Also one that is `optional`, and a manifest that is not one.
+        manifest["packages"]["util"]["optional"] = True
+        write(file, json.dumps(manifest))
+        self.assertIn("  util: %s\n" % other, self.run_in(self.app, "vendor")[2])
+        del manifest["packages"]["util"]["optional"]
+        write(file, json.dumps(manifest))
+        kept = (self.work / "util" / "Rattle.json").read_text(encoding="utf-8")
+        for text, words in (("[]", "not a JSON object"), ("{", "util: Rattle.json in ")):
+            write(self.work / "util" / "Rattle.json", text)
+            code, out, err = self.run_in(self.app, "vendor")
+            self.assertEqual((code, out), (1, ""), err)
+            self.assertIn(words, err)
+        write(self.work / "util" / "Rattle.json", kept)
         # From a workspace's root the path is another one.
         write(self.work / "Rattle.json", '{"workspace": {"members": ["app"]}}')
         self.assertIn(other, self.run_in(self.work, "vendor")[2])
