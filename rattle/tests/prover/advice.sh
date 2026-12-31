@@ -83,6 +83,23 @@ proved "$halve"
 told 'fn f(a: u8) -> u8 { a + 1 } #[total] fn g(a: &u8) { while *a > 9 {} }' "its tactic doesn't prove" "proofs/ doesn't answer"
 but_not 'default_tactic'
 
+# Each matching Result variant needs its own equality guarantee.
+ok='((x y : T) → left.now ≡ Ok x → right.now ≡ Ok y →
+    T-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y }))'
+err='((x y : E) → left.now ≡ Err x → right.now ≡ Err y →
+    E-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y }))'
+same='#![total]
+  fn same<T: PartialEq, E: PartialEq>(left: &Result<T, E>, right: &Result<T, E>) -> bool'
+told "$same total_if {
+    $ok
+  } { *left == *right }" 'goal eq-ends'
+told "$same total_if {
+    $err
+  } { *left == *right }" 'goal eq-ends'
+proved "$same total_if {
+    $ok × $err
+  } { *left == *right }"
+
 # ---- Just the measure of a loop
 
 give() {
