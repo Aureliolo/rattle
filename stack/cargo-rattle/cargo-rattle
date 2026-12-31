@@ -17546,11 +17546,16 @@ def _st_numbers(f, consts, turn=0):
     return numbers
 
 
+def _st_bounds(kind):
+    if kind in _ST_SINTS:
+        half = 2 ** (_ST_SINTS[kind] - 1)
+        return -half, half - 1
+    return 0, 2 ** _ST_UINTS[kind] - 1
+
+
 def _st_integers(kind, numbers):
-    signed = kind in _ST_SINTS
-    bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
-    low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
-    wanted = [0, 1] + ([-1] if signed else []) + [2] + numbers
+    low, high = _st_bounds(kind)
+    wanted = [0, 1] + ([-1] if low < 0 else []) + [2] + numbers
     for n in numbers:
         wanted += [n - 1, n + 1]
     wanted += [high, low]
@@ -17559,6 +17564,10 @@ def _st_integers(kind, numbers):
 
 def _st_input_literal(kind, text):
     """One ground value of this type, or None for a term we can't interpret."""
+    # Each constructor application can itself be the argument of another:
+    # Ok (Some (negsuc 4)). Still require a whole literal at every level.
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
     if kind == "bool" and text in ("true", "false"):
         return text == "true"
     if kind == "()" and text == "tt":
@@ -17566,13 +17575,14 @@ def _st_input_literal(kind, text):
     if kind in _ST_UINTS or kind in _ST_SINTS:
         if re.fullmatch(_ST_NUMBER, text):
             n = _st_number(text)
-        elif kind in _ST_SINTS and (m := re.fullmatch(r"\((pos|negsuc)\s+(%s)\)" % _ST_NUMBER, text)):
+        elif kind in _ST_SINTS and (m := re.fullmatch(r"(pos|negsuc)\s+(%s)" % _ST_NUMBER, text)):
             n = _st_number(m[2])
             if m[1] == "negsuc":
                 n = -n - 1
         else:
             return None
-        return n if n in _st_integers(kind, [n]) else _ST_OUTSIDE
+        low, high = _st_bounds(kind)
+        return n if low <= n <= high else _ST_OUTSIDE
     option = re.fullmatch(r"Option\s*<(.+)>", kind)
     result = re.fullmatch(r"Result\s*<(.+)>", kind)
     if option and text == "None":

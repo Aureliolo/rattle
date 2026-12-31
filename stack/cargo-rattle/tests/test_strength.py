@@ -175,6 +175,18 @@ class Values(unittest.TestCase):
         self.assertIn(("Some", True), types.values("Option<bool>"))
         self.assertIn(("None",), types.values("Option<bool>"))
 
+    def test_ground_constructor_arguments_can_be_grouped(self):
+        src = "pub fn f(a: Result<Option<i8>, u8>) -> u8 requires { %s } { 0 }"
+        kind = "Result<Option<i8>, u8>"
+
+        def inputs(term):
+            return self.types.inputs(read_one(src % term, "f"), [kind])[0]
+
+        self.assertEqual(inputs("a ≡ Ok (Some (negsuc 4))"), [("Ok", ("Some", -5))])
+        self.assertEqual(inputs("Ok (Some (pos 127)) ≡ a"), [("Ok", ("Some", 127))])
+        self.assertEqual(inputs("a ≡ Ok (Some (pos 128))"), [])
+        self.assertEqual(inputs("a ≡ Ok (Some (pos 1)) × (a ≡ Err 2)"), self.types.values(kind))
+
     def test_literal_guards_intersect_and_do_not_guess_at_a_branch(self):
         src = "pub fn f(a: Result<u8, bool>) -> u8 requires { %s } { 0 }"
         def inputs(term):
