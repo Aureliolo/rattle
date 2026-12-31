@@ -14,8 +14,16 @@ In the repository, `cargo-rattle` is the program itself.
 import sys
 
 if sys.version_info < (3, 11):
-    import shutil  # inside the check: nothing but `sys` may be loaded before the version is known
-    found = next((n for n in range(20, 10, -1) if shutil.which("python3.%d" % n)), None)
+    import shutil, subprocess  # inside the check: nothing but `sys` may be loaded before the version is known
+    found = None
+    for n in range(20, 10, -1):
+        p = shutil.which("python3.%d" % n)
+        try:  # being on the PATH is not enough: a pyenv starter that is not active answers 127
+            if p and subprocess.run([p, "-c", ""], capture_output=True, timeout=5).returncode == 0:
+                found = n
+                break
+        except (OSError, subprocess.SubprocessError):
+            pass
     sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with %s "
              "(any Python from 3.11 on works)" % (
                  sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python",
