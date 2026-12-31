@@ -1011,7 +1011,7 @@ cargo rattle: wrote Rattle.json
   all members have one lock: `remove -p one tiny` is refused while the member `two`, or a package that
   it lists, requires `tiny`, unless `two` lists `tiny` itself.
 - **What a package requires** comes from its own manifest when that is on this machine (a
-  `path`, a `file:///` archive, or one in `--archives`), and else from `Rattle.lock.json`.
+  `path`, a `file:///` archive, or one in `--archives` or `target/packages`), and else from `Rattle.lock.json`.
   When neither knows, the command removes what you named and warns that it could not check.
 - **`-p MEMBER`** picks the workspace member to change. At the root of a workspace it is
   needed, since the root lists no packages.
@@ -1058,7 +1058,7 @@ $ cargo rattle metadata --pretty
 - **A package's own manifest is not in its entry, only in the archive.** So the command
   does not download: `status` says what it could read. `path`: the folder's `Rattle.json`
   was read. `archive`: an archive was found here (a `file:///` URL, or `NAME-VERSION.zip`
-  in the folder of `--archives DIR`), its sha256 is the entry's, and its manifest was
+  in the folder of `--archives DIR` or in the `target/packages` where a build put it), its sha256 is the entry's, and its manifest was
   read; `local_path` is that file. `not-fetched`: no archive here, so `crates` and
   `dependencies` are `null` (unknown, not empty). `sha256-mismatch`: an archive was there
   with another hash, and it is not read. `unreadable`: the archive, folder or entry is
@@ -1153,7 +1153,7 @@ cargo rattle: Rattle.lock.json is up to date
   has it) and `requires` (name to least version, from the package's own manifest). Top
   level `requires` is the program's own, when its manifest has one.
 - **What `lock` checks.** Each archive is taken as `vendor` takes it (a `file:///` url, else
-  `--archives DIR`, else a download; `--offline` allows none) and its sha256 has to be the
+  `--archives DIR`, else `target/packages`, else a download; `--offline` allows none) and its sha256 has to be the
   entry's. Then every `requires`, the program's and each package's, has to be met the way
   the build meets it: the package is in `packages`, with the same first number (or first two
   if that is 0) and at least the version asked. If any package fails, nothing is written and
@@ -1164,7 +1164,7 @@ cargo rattle: Rattle.lock.json is up to date
   not JSON or not of `format_version` 1. For a package whose archive is not on this
   machine it takes `requires` from the lock, which is safe because the sha256 fixes the
   archive, and the sha256 is compared. An archive that is here (a `file:///` url,
-  `--archives`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
+  `--archives`, `target/packages`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
   `prove`, `test`, `tree`, `metadata`, `bench`, `install`, `lock` and `vendor` all take
   `--locked` and `--offline`.
 - **`--offline`**: no network connection. On `lock`, an archive that is not here is answered
@@ -1209,7 +1209,8 @@ stdout in place of the one in Rattle.json, and the build needs no network
   name and version, also if the entry is `optional`: a build that uses it would refuse it. All packages are checked and unpacked in a scratch folder first, and the
   command lists every package that failed. If one did, the vendor folder is not touched.
 - **Where an archive comes from.** A `file:///` url; else `NAME-VERSION.zip` in `--archives
-  DIR`; else a download from the `https://` url, as `add` does. `--offline` allows no
+  DIR`; else the one that a build of the program (or of a member of the workspace) left in `target/packages`, if it has
+  the entry's `sha256`; else a download from the `https://` url, as `add` does. `--offline` allows no
   download, and a missing archive is then an error that names the package.
 - **`.cargo-checksum.json`.** Each vendored folder gets the file that `cargo vendor` writes:
   `{"files": {"src/lib.rt": "<sha256>", ...}, "package": "<sha256 of the archive>"}`, with

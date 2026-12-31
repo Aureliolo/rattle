@@ -1501,7 +1501,8 @@ def cmd_proof_status(args):
 # package's own manifest, inside its archive, says which packages it `requires`.
 # Nothing is downloaded. A dependency's own manifest is read only when it is
 # already on this machine: a `path` folder, a `file:///` archive, or an archive
-# named NAME-VERSION.zip in the folder given by --archives. An archive is used
+# named NAME-VERSION.zip in the folder given by --archives or in the `target/packages`
+# where a build of the program put it. An archive is used
 # only when its sha256 is the one that the entry names. Otherwise the package
 # is listed from the program's entry alone, and its status says why.
 
@@ -1567,13 +1568,13 @@ def _package_info(manifest, where):
             "rattle": manifest.get("rattle"), "requires": requires}
 
 
-def _archive_manifest(path, sha256):
-    """(manifest, status, note) of a local archive whose hash has to be SHA256. The names are read as
+def _archive_manifest(path, sha256, data=None):
+    """(manifest, status, note) of a local archive, or of its DATA, whose hash has to be SHA256. The names are read as
     `read_archive` reads them, so that the manifest here is the one that every other reader sees."""
     try:
-        if path.stat().st_size > MOST_BYTES:
+        if data is None and path.stat().st_size > MOST_BYTES:
             return None, "unreadable", "the archive is over %d bytes" % MOST_BYTES
-        data = read_regular(path, MOST_BYTES, follow=True)
+        data = data or read_regular(path, MOST_BYTES, follow=True)
         if data is None:
             return None, "unreadable", "%s is not a plain file that can be read" % path.name
         if hashlib.sha256(data).hexdigest() != sha256:
@@ -1610,7 +1611,25 @@ def _another_version(manifest, name, entry):
         if "path" in entry and manifest.get("name") == name else "")
 
 
-def _load_dependency(name, entry, base, archives, problems):
+def _fetched_archive(builders, name, entry):
+    """(path, bytes) of the archive that ENTRY names, where a build of one of the folders BUILDERS put it, or (None, None).
+    A `target` can come with a cloned project, so it counts only with the right sha256, and no link is followed. The bytes
+    are given with it, since a build that runs now can put the file away and write it again."""
+    spelled = archive_name(name, entry["version"])
+    for folder in builders if spelled is not None else ():
+        packages = Path(folder) / "target" / "packages"
+        try:
+            if is_link(packages.parent) or is_link(packages):
+                continue
+        except PermissionError:  # a `target` that a build of another user, such as root in a container, left
+            continue
+        data = read_regular(packages / spelled, MOST_BYTES)  # and no link either
+        if data is not None and hashlib.sha256(data).hexdigest() == entry["sha256"]:
+            return packages / spelled, data
+    return None, None
+
+
+def _load_dependency(name, entry, base, archives, problems, builders=()):
     """One entry of the program's `packages`, with its own manifest if it is here."""
     if type(entry) is not dict or type(entry.get("version")) is not str:
         die("the entry for %r in `packages` needs a `version` text" % name)
@@ -1640,8 +1659,11 @@ def _load_dependency(name, entry, base, archives, problems):
             candidate = archives / spelled if spelled is not None else None
         else:
             candidate = None
-        if candidate is not None and candidate.is_file():
-            manifest, status, note = _archive_manifest(candidate, entry["sha256"])
+        data = None
+        if not url.startswith("file:///") and (candidate is None or not candidate.is_file()):
+            candidate, data = _fetched_archive(builders, name, entry)
+        if data is not None or candidate is not None and candidate.is_file():
+            manifest, status, note = _archive_manifest(candidate, entry["sha256"], data)
             info.update(status=status, local_path=candidate.resolve().as_posix()
                         if status == "archive" else None, manifest=manifest)
             if note:
@@ -2002,13 +2024,13 @@ def check_standalone_selection(folder, args):
                        q(name) if type(name) is str else "not named"))
 
 
-def _workspace_graph(ws, current, archives):
+def _workspace_graph(ws, current, archives, more=()):
     """What `read_graph` gives for a workspace: the packages of all members as one list,
     and each member's own direct dependencies. `root` is the member that you are in, or,
     at the root of the workspace, all of the members' dependencies together."""
     merged = workspace_packages(ws)
     problems = []
-    loaded = {n: _load_dependency(n, merged[n], ws.root, archives, problems)
+    loaded = {n: _load_dependency(n, merged[n], ws.root, archives, problems, [*(m.folder for m in ws.members), *more])
               for n in sorted(merged)}
     nodes = _nodes(loaded, problems)
     members = []
@@ -2074,13 +2096,13 @@ def _direct_edges(data, package, names, loaded, where):
     die(problem)
 
 
-def read_graph(folder, archives=None):
+def read_graph(folder, archives=None, more=()):
     """The package in FOLDER, and every package of its `packages`, as a dictionary
     that `metadata` prints. Reads only local files. In a workspace, the graph of all of
-    its members (see `_workspace_graph`)."""
+    its members (see `_workspace_graph`). MORE: folders whose `target/packages` can have an archive too."""
     found = locate(folder or ".")
     if found is not None:
-        return _workspace_graph(found[0], found[1], archives)
+        return _workspace_graph(found[0], found[1], archives, more)
     folder = Path(folder or ".")
     data, manifest_path = _read_root_manifest(folder)
     packages = data.get("packages", {})
@@ -2089,7 +2111,7 @@ def read_graph(folder, archives=None):
     own = data.get("name")
     _refuse_one_crate_twice(packages, manifest_path, own if type(own) is str else None)
     problems = []
-    loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems)
+    loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems, [folder.resolve(), *more])
               for n in sorted(packages)}
     nodes = _nodes(loaded, problems)
     package = None
@@ -2384,10 +2406,12 @@ def _fresh_lock(folder, archives, offline, fetch, known, comparing=False):
                     if not (offline and known is not None):
                         problems.append("%s: %s" % (node["name"], why))
                     continue
-                (Path(tmp) / archive_name(node["name"], node["version"])).write_bytes(body)
+                packages = Path(tmp) / "target" / "packages"  # as a build leaves it
+                packages.mkdir(parents=True, exist_ok=True)
+                (packages / archive_name(node["name"], node["version"])).write_bytes(body)
                 staged = True
             if staged:
-                graph = read_graph(folder, Path(tmp))
+                graph = read_graph(folder, archives, [Path(tmp)])
     problems += ["%s: %s" % (p["package"], p["message"]) for p in graph["problems"]]
     lock, unknown = _lock_from_graph(graph, known, comparing)
     for name in unknown:
@@ -2475,11 +2499,11 @@ def archive_name(name, version):
     return "%s-%s.zip" % (name, version)
 
 
-def _vendor_fetch(name, entry, archives, offline, tmp):
+def _vendor_fetch(name, entry, archives, offline, tmp, builders=()):
     """(bytes, None) of the archive that an entry names, or (None, why). The
     archive is taken from a `file:///` url, then from NAME-VERSION.zip in the
-    `archives` folder, then downloaded (unless `offline`). Its sha256 has to be
-    the entry's."""
+    `archives` folder, then from the `target/packages` of a folder in `builders`,
+    then downloaded (unless `offline`). Its sha256 has to be the entry's."""
     url = entry["url"]
     spelled = archive_name(name, entry["version"])
     if spelled is None:
@@ -2489,6 +2513,8 @@ def _vendor_fetch(name, entry, archives, offline, tmp):
         source = Path(file_url_path(url))
     elif archives is not None and (archives / spelled).is_file():
         source = archives / spelled
+    elif (built := _fetched_archive(builders, name, entry)[1]) is not None:
+        return built, None
     elif offline:
         return None, "its archive is not here and --offline allows no download of %s" % url
     elif url.startswith("https://"):
@@ -2632,7 +2658,7 @@ def cmd_vendor(args):
         for name, entry in todo:
             if any(p[0] == name for p in problems):
                 continue
-            body, why = _vendor_fetch(name, entry, archives, offline, tmp)
+            body, why = _vendor_fetch(name, entry, archives, offline, tmp, [base] if members is None else [m.folder for m in members])
             if body is not None:
                 stage = Path(tmp) / "stage" / name
                 stage.mkdir(parents=True)
