@@ -358,6 +358,13 @@ impl Read for Specified {
             dot, qualified = library.count_calls([folder])
         self.assertEqual(dot, {"collect": 1})
         self.assertEqual(qualified, {("Vec", "new"): 1, ("Vec", "with_capacity"): 1, ("List", "clear"): 1})
+
+    def test_incomplete_type_arguments_leave_later_calls_visible(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"a.rs": "x.pending::<" * 500 + "Vec::<[u8; { 1 << 3 }]>::new(); "
+                                      "a.convert::<fn(Option<u8>) -> u8>(); Box::<{ 8 >> 1 }>::make();"})
+            self.assertEqual(library.count_calls([folder]),
+                             ({"convert": 1}, {("Vec", "new"): 1, ("Box", "make"): 1}))
     def test_calls_are_counted_by_owner_and_by_name(self):
         with tempfile.TemporaryDirectory() as programs:
             make(programs, {"a.rs": 'fn main() { l.clear(); List::clear(&mut l); // l.clear()\n let s = "l.clear()"; }', "b.txt": "l.clear()"})
