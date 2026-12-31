@@ -92,7 +92,10 @@ class _AnttFinder:
             self.after = "text"
             return True
 
-        name = token.isidentifier()
+        # These tokens have their own transitions below. In Rattle they
+        # are keywords, not the identifier consumed by a preceding prefix.
+        name = token.isidentifier() and token not in (
+            "fn", "const", "mut", "dyn", "impl", "ghost", "for", "requires", "ensures")
         header = self.depth == self.header
         if after == "fn" and (name or token == "$"):
             self.header = self.depth

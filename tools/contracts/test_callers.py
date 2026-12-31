@@ -135,6 +135,9 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
                        'mod spec { // use this for the prices\n }',
                        'fn a() { let S { a } /* note */ = { // 5" wide\n make() }; }',
                        'fn a() -> spec { // use this type\n make() }',
+                       'fn a() -> &mut spec { // {-\n make() }',
+                       'fn a() -> impl spec { // {-\n make() }',
+                       'fn a() -> &dyn spec { // {-\n make() }',
                        'fn a() ensures { record { x = 1 } } { // 5" wide\n }',
                        'fn a() ensures { ok } { /* {- */ }',
                        'fn a() { match spec { // plain note\n _ => () } }'):
@@ -143,6 +146,13 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
                 new = old.replace('≡ 2', '≤ 2')
                 (item, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
                 self.assertEqual((item['owner'], text[:i] + item['restored'] + text[j:]), ('f', old))
+
+    def test_const_fn_keeps_its_header_and_the_next_function(self):
+        old = 'const fn f() spec {\n -- /*\n ok\n} ensures { exact } {}\nfn g() ensures { yes } {}'
+        new = old.replace('exact', 'less').replace('yes', 'maybe')
+        trials = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
+        self.assertEqual([(item['owner'], item['restored']) for item, *_ in trials],
+                         [('f', 'ensures { exact }'), ('g', 'ensures { yes }')])
 
     def test_comment_syntax_follows_the_header_past_nested_brackets_and_terms(self):
         for head in ('spec', 'always', 'total_if', 'panics_only_if', 'canceled', 'for "target"'):
