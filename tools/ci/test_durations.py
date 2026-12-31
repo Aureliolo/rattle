@@ -5,6 +5,7 @@ and nothing is claimed about a run that was not green."""
 import datetime
 import json
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -68,6 +69,14 @@ class Log(unittest.TestCase):
         self.assertIsNone(D.parse_log("")[0])
         self.assertEqual(D.parse_log(None)[1], [])
 
+    def test_a_marked_line_that_is_not_of_the_shape_of_run_is_no_observation(self):
+        """A number as a string, a bool, or a target that is no Bazel label would end in a TypeError where the
+        numbers are used, so such a line is no observation of this tool either."""
+        self.assertIsNone(D.parse_log(timing_line(planned="x"))[0])
+        self.assertIsNone(D.parse_log(timing_line(real=True))[0])
+        self.assertIsNone(D.parse_log(timing_line(targets=["tests/x:one_test"]))[0])
+        self.assertIsNotNone(D.parse_log(timing_line(planned=900.5, real=1000.25))[0])
+
 
 class Collect(unittest.TestCase):
     def fake(self):
@@ -120,6 +129,61 @@ class Collect(unittest.TestCase):
         D.collect("o/r", 7, runner=gh, now=NOW)
         self.assertFalse(any("jobs/109/logs" in call for call in gh.calls))
 
+    def test_the_anchor_keeps_other_shard_jobs_out_and_the_libraries_shards_are_marked(self):
+        """`antt tests, shard 1 of 10` ends like a Rattle shard but is no shard of the Rattle runs; the proofs that
+        wait for the proved libraries are shards of the run and say so in their name."""
+        gh = self.fake()
+        gh.answers["runs/11/jobs"] = {"jobs": [shard(101, "Rattle tests, shard 1 of 2"),
+                                                shard(110, "antt tests, shard 1 of 10"),
+                                                shard(111, "Rattle proofs with the libraries, shard 1 of 3")]}
+        gh.answers["jobs/111/logs"] = timing_line(kind="proofs")
+        doc = D.collect("o/r", 7, runner=gh, now=NOW)
+        self.assertFalse(any("jobs/110/logs" in call for call in gh.calls))
+        self.assertEqual([s["kind"] for s in doc["shards"] if s["libraries"]], ["proofs"])
+        self.assertEqual([s["kind"] for s in doc["shards"] if not s["libraries"]], ["tests"])
+
+    def test_the_budget_stops_the_logs_inside_a_run_too(self):
+        """`--max-logs` is the most logs of the whole window, so a run with more green shards than the budget left
+        asks no more, and the note says where the window ended."""
+        gh = self.fake()
+        gh.answers["runs/11/jobs"] = {"jobs": [shard(101, "Rattle tests, shard 1 of 3"),
+                                                shard(102, "Rattle tests, shard 2 of 3"),
+                                                shard(103, "Rattle tests, shard 3 of 3")]}
+        gh.answers["jobs/102/logs"] = timing_line()
+        gh.answers["jobs/103/logs"] = timing_line()
+        doc = D.collect("o/r", 7, runner=gh, max_logs=2, now=NOW)
+        self.assertEqual(doc["logs_read"], 2)
+        self.assertFalse(any("jobs/103/logs" in call for call in gh.calls))
+        self.assertTrue(any(note.startswith("stopped at 2 logs") for note in doc["notes"]))
+
+    def test_the_logs_are_asked_with_the_flag_that_lets_escape_sequences_through(self):
+        """Newer `gh` refuses a log that holds terminal escape sequences and gives no log at all without
+        `--allow-escape-sequences`; the flag is what keeps the logs of a real runner readable."""
+        class NoEscape(FakeGh):
+            def __call__(self, cmd, **kwargs):
+                if "/logs" in " ".join(cmd) and "--allow-escape-sequences" not in cmd:
+                    return types.SimpleNamespace(returncode=1, stdout="", stderr="escape sequences are not allowed")
+                return super().__call__(cmd, **kwargs)
+
+        gh = NoEscape(self.fake().answers)
+        doc = D.collect("o/r", 7, runner=gh, now=NOW)
+        self.assertEqual([s["run"] for s in doc["shards"]], [11])   # the flag let the log through and it was read
+
+
+class Window(unittest.TestCase):
+    def test_the_window_that_refused_every_log_fails_and_says_why(self):
+        """A window whose every log was refused says nothing about the week: the command fails instead of writing
+        an empty document that the night could read as collected."""
+        gh = FakeGh({
+            "workflows/ci.yml/runs": {"workflow_runs": [{"id": 11, "status": "completed", "created_at": RECENT}]},
+            "workflows/nightly.yml/runs": {"workflow_runs": []},
+            "runs/11/jobs": {"jobs": [shard(101, "Rattle tests, shard 1 of 1")]},
+        })   # no answer for jobs/101/logs: the one log it asked for was refused
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "durations.json"
+            self.assertEqual(D.main(["collect", "--repo", "o/r", "--days", "7", "--out", str(out)], runner=gh), 1)
+            self.assertFalse(out.exists())
+
 
 class Proposal(unittest.TestCase):
     CURRENT = {"about": "the hand-written file", "defaults": {"tests": 4, "proofs": 100}, "packages": {},
@@ -135,6 +199,25 @@ class Proposal(unittest.TestCase):
                   self.shard(["//compiler:bootstrap_verdict_test"], 9000, 30000, limit=350)]  # a verdict: not a shard
         got = D.propose({"shards": shards, "tests": [], "days": 7}, self.CURRENT)
         self.assertEqual(got["defaults"]["proofs"], 80.0)           # median of 120 and 40, not the 30000 of the verdict
+
+    def test_a_slow_test_is_not_counted_twice_in_the_default_and_its_own_time(self):
+        """One 900 s test and nine small ones in a shard of 1000 s: the slow test leaves the seconds and the target
+        count of its shard, so the proposal does not pay it once in the default and once as its own time."""
+        slow = "//a:slow_test"
+        shards = [{"kind": "proofs", "planned": 1000, "real": 1000, "limit": 120, "run": 1, "shard": 1, "of": 1,
+                   "targets": [slow] + [f"//a:t{i}_test" for i in range(9)]}]
+        tests = [{"label": slow, "seconds": 900, "run": 1}, {"label": slow, "seconds": 920, "run": 2}]
+        got = D.propose({"shards": shards, "tests": tests, "days": 7}, self.CURRENT)
+        self.assertEqual(got["defaults"]["proofs"], 11.1)          # (1000 - 900) / 9: the seconds it took in that run
+        self.assertEqual(got["targets"]["a:slow_test"], 910)       # the median of 900 and 920, rounded to ten
+
+    def test_a_shard_that_took_the_libraries_from_the_cache_gives_no_value(self):
+        """core and std were proved by the job `rattle-libraries` there, so the shard's time is not what a shard of
+        its kind pays; it stays in the report, which asks of one run and not of the median."""
+        shards = [self.shard(["//a:t_test"], 100, 200),
+                  dict(self.shard(["//b:t_test"], 100, 900), libraries=True)]
+        got = D.propose({"shards": shards, "tests": [], "days": 7}, self.CURRENT)
+        self.assertEqual(got["defaults"]["proofs"], 200.0)
 
     def test_a_default_without_any_measurement_of_its_kind_stays_as_written(self):
         got = D.propose({"shards": [self.shard(["//a:x_test"], 10, 20)], "tests": [], "days": 7}, self.CURRENT)

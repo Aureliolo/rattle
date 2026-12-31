@@ -373,7 +373,7 @@ CONTROLS = [
     (CI + "antt_long.py", "            bad += 1\n", "",
      "test_antt_long", "test_one_failure_fails_the_part_and_the_rest_still_runs"),
     # The report of the night does not wait for the planted bugs.
-    (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean]", "proofs, lean]",
+    (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean, durations]", "proofs, lean, durations]",
      "test_stack_scope", "test_a_red_part_makes_the_night_red"),
     # A folder becomes quiet by itself, without being named in QUIET.
     (CI + "stack_scope.py", "parts[1] not in QUIET or ", "",
@@ -627,13 +627,38 @@ CONTROLS = [
                         "test_the_second_page_of_a_job_list_is_read_too")),
     (CI + "durations.py", ">= HEAVY_LIMIT", "> 10 ** 9",
      "test_durations", "test_the_default_is_the_median_of_whole_shards_and_a_verdict_shard_is_not_counted"),
-    (CI + "durations.py", "if seen >= MIN_OBS and secs >= MIN_OWN_SECONDS:", "if seen >= 0 and secs >= 0:",
+    (CI + "durations.py", "if seen >= MIN_OBS and secs >= MIN_OWN_SECONDS}", "if seen >= 0 and secs >= 0}",
      "test_durations", "test_a_test_needs_two_runs_and_twenty_seconds_to_get_a_time_of_its_own"),
     (CI + "durations.py", "weights for balancing the shards, not wall time", "times of the shards",
      "test_durations", "test_the_proposed_file_says_that_its_times_are_weights_and_not_wall_time"),
     (CI + "durations.py", "value, at = decoder.raw_decode(text, at)",
      "value, at = decoder.raw_decode(text, at)\n        at = len(text)",
      "test_durations", "test_the_second_page_of_a_job_list_is_read_too"),
+     # The shape of the marked line: a number as a string, a bool or a target that is no Bazel label is no
+     # observation, and taking it would end in a TypeError where the numbers are used.
+    (CI + "durations.py", "if isinstance(data, dict) and NEEDED_KEYS <= set(data) and is_a_shard(data):",
+     "if isinstance(data, dict) and NEEDED_KEYS <= set(data):",
+     "test_durations", "test_a_marked_line_that_is_not_of_the_shape_of_run_is_no_observation"),
+     # The job name is matched at its start: `antt tests, shard 2 of 10` is no shard of the Rattle runs.
+    (CI + "durations.py", 'name = SHARD_JOB.match(job.get("name") or "")',
+     'name = SHARD_JOB.search(job.get("name") or "")',
+     "test_durations", "test_the_anchor_keeps_other_shard_jobs_out_and_the_libraries_shards_are_marked"),
+     # The budget of logs holds inside a run, not only between runs.
+    (CI + "durations.py", "if asked >= budget:", "if asked >= 10 ** 9:",
+     "test_durations", "test_the_budget_stops_the_logs_inside_a_run_too"),
+     # A slow test is counted once, in its own time, and not again in the seconds of its shard.
+    (CI + "durations.py", 'values.append((s["real"] - gone) / len(rest))', 'values.append(s["real"] / len(rest))',
+     "test_durations", "test_a_slow_test_is_not_counted_twice_in_the_default_and_its_own_time"),
+     # The shards that took the libraries from the cache give no value: core and std were proved by another job.
+    (CI + "durations.py", 'if s.get("kind") != kind or s.get("libraries") or (s.get("limit") and s["limit"] >= HEAVY_LIMIT):',
+     'if s.get("kind") != kind or (s.get("limit") and s["limit"] >= HEAVY_LIMIT):',
+     "test_durations", "test_a_shard_that_took_the_libraries_from_the_cache_gives_no_value"),
+     # Newer `gh` gives no log at all without the flag that lets escape sequences through.
+    (CI + "durations.py", '"--allow-escape-sequences", ', "",
+     "test_durations", "test_the_logs_are_asked_with_the_flag_that_lets_escape_sequences_through"),
+     # A window whose every log was refused is a failure, not an empty collection.
+    (CI + "durations.py", 'if doc["logs_read"] and doc["refused_logs"] == doc["logs_read"]:', "if False:",
+     "test_durations", "test_the_window_that_refused_every_log_fails_and_says_why"),
     # bazel_select.py leaves the marked line and measures the real time: both are the contract with durations.py.
     (CI + "bazel_select.py", 'TIMING_PREFIX = "rattle-ci-timing "', 'TIMING_PREFIX = "rattle-ci-"',
      "test_bazel_select", "test_every_shard_run_leaves_a_timing_line_with_its_numbers"),

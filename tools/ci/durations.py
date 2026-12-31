@@ -36,8 +36,10 @@ from statistics import median
 
 HERE = Path(__file__).resolve().parent
 WORKFLOWS = ("ci.yml", "nightly.yml")
-# `ci.yml` names its shards "Rattle tests, shard 3 of 6", the night names them "tests, shard 3 of 6".
-SHARD_JOB = re.compile(r"(?:Rattle )?(tests|proofs), shard (\d+) of (\d+)$")
+# `ci.yml` names its shards "Rattle tests, shard 3 of 6", the night names them "tests, shard 3 of 6", and the proofs
+# that wait for the proved libraries "Rattle proofs with the libraries, shard 3 of 6". `job_logs` matches the name
+# with `SHARD_JOB.match`, so a name that merely ends alike, as "antt tests, shard 2 of 10", is no shard of these runs.
+SHARD_JOB = re.compile(r"(?:Rattle )?(tests|proofs)( with the libraries)?, shard (\d+) of (\d+)$")
 TIMING = re.compile(r"rattle-ci-timing (\{.*\})", re.M)  # the word marks it: a job log prefixes every line with its time
 PASSED = re.compile(r"(//[^\s]+)\s+PASSED in ([0-9.]+)s")
 NEEDED_KEYS = {"kind", "planned", "real", "targets", "shard", "of", "ws"}
@@ -72,16 +74,37 @@ def documents(text):
     return out
 
 
+def is_number(value):
+    """A number that is not a bool: `"planned": "x"` or `true` is no count of seconds."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def is_a_shard(data):
+    """The shape `bazel_select.py run` writes: numbers for the times and the limit, numbers for the shard and its
+    count, a workspace, and targets that are Bazel labels. A marked line of another shape is no observation of this
+    tool, and taking it would end in a TypeError where the numbers are used."""
+    if not (is_number(data["planned"]) and is_number(data["real"])):
+        return False
+    if not (is_number(data["shard"]) and is_number(data["of"])):
+        return False
+    if not isinstance(data["ws"], str):
+        return False
+    if data.get("limit") is not None and not is_number(data["limit"]):
+        return False
+    return all(isinstance(t, str) and t.startswith("//") for t in data["targets"])
+
+
 def parse_log(text):
     """(the timing line as a dict or None, [(label, seconds)] from the PASSED lines). The last marked line wins (a
-    restarted job appends); an unmarked brace is Bazel's own output, and a JSON cut short in a stopped job is nothing."""
+    restarted job appends); an unmarked brace is Bazel's own output, a JSON cut short in a stopped job is nothing,
+    and a marked line that is not of the shape of `run` is no observation either."""
     found = None
     for line in reversed(TIMING.findall(text or "")):
         try:
             data = json.loads(line)
         except ValueError:
             continue
-        if isinstance(data, dict) and NEEDED_KEYS <= set(data):
+        if isinstance(data, dict) and NEEDED_KEYS <= set(data) and is_a_shard(data):
             found = data
             break
     return found, [(label, float(secs)) for label, secs in PASSED.findall(text or "")]
@@ -104,20 +127,23 @@ def runs_of(repo, days, runner=subprocess.run, now=None):
     return out
 
 
-def job_logs(repo, run_id, runner=subprocess.run):
+def job_logs(repo, run_id, budget, runner=subprocess.run):
     """Of the green shard jobs of one run: (shard observations, [(label, seconds, run id)], jobs that left no line,
-    logs that did not come, logs that were asked for). Every page of the job list is read, not only the first."""
+    logs that did not come, logs that were asked for, logs of the budget that remain). Every page of the job list is
+    read, not only the first, and at most `budget` logs are asked of the run, so `--max-logs` holds inside a run."""
     code, text, err = gh("api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", runner=runner)
     if code != 0:
         raise RuntimeError(f"the jobs of run {run_id} could not be read: {err[-200:]}")
     jobs = [job for answer in documents(text) for job in answer.get("jobs", [])]
     shards, tests, missing, refused, asked = [], [], 0, 0, 0
     for job in jobs:
-        name = SHARD_JOB.search(job.get("name") or "")
+        name = SHARD_JOB.match(job.get("name") or "")
         if not name or job.get("conclusion") != "success":
             continue
+        if asked >= budget:
+            break
         asked += 1
-        code, log, _ = gh("api", f"repos/{repo}/actions/jobs/{job['id']}/logs", runner=runner)
+        code, log, _ = gh("api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job['id']}/logs", runner=runner)
         if code != 0:
             refused += 1
             continue
@@ -125,20 +151,22 @@ def job_logs(repo, run_id, runner=subprocess.run):
         if data is None:
             missing += 1
         else:
-            shards.append(dict(data, kind=name.group(1), shard=int(name.group(2)), of=int(name.group(3)), run=run_id))
+            shards.append(dict(data, kind=name.group(1), libraries=name.group(2) is not None,
+                               shard=int(name.group(3)), of=int(name.group(4)), run=run_id))
         tests += [(label, secs, run_id) for label, secs in passed]
-    return shards, tests, missing, refused, asked
+    return shards, tests, missing, refused, asked, budget - asked
 
 
 def collect(repo, days, max_logs=400, runner=subprocess.run, now=None):
     """The document of the window: shard timings and test lines, with honest counts of what could not be read."""
     runs = runs_of(repo, days, runner=runner, now=now)
     shards, tests, missing, refused, logs, notes = [], [], 0, 0, 0, []
+    left = max_logs
     for at, (run_id, workflow, created) in enumerate(runs):
-        if logs >= max_logs:
+        if left <= 0:
             notes.append(f"stopped at {max_logs} logs: {at} of {len(runs)} runs were read")
             break
-        got, passed, miss, fail, asked = job_logs(repo, run_id, runner=runner)
+        got, passed, miss, fail, asked, left = job_logs(repo, run_id, left, runner=runner)
         for shard in got:
             shard["workflow"] = workflow
             shard["created_at"] = created
@@ -152,10 +180,30 @@ def collect(repo, days, max_logs=400, runner=subprocess.run, now=None):
             "missing_line": missing, "refused_logs": refused, "notes": notes}
 
 
-def seconds_per_target(shards, kind):
-    """Median of the real seconds per target over the shards of `kind` that hold no verdict of their own, or None."""
-    values = [s["real"] / max(len(s["targets"]), 1) for s in shards
-              if s.get("kind") == kind and not (s.get("limit") and s["limit"] >= HEAVY_LIMIT)]
+def seconds_per_target(shards, kind, own=None, by_run=None):
+    """Median of the real seconds per target over the shards of `kind` that hold no verdict of their own, or None.
+    The tests that have a time of their own leave both the seconds and the target count of their shard, so a slow
+    test is not counted twice (once in the shard's seconds, once as its own time); a shard that holds nothing else
+    gives no value. The shards that took the libraries from the cache give no value either: core and std were proved
+    by the job `rattle-libraries`, so their time is not what a shard of its kind pays."""
+    own = own or {}
+    by_run = by_run or {}
+    values = []
+    for s in shards:
+        if s.get("kind") != kind or s.get("libraries") or (s.get("limit") and s["limit"] >= HEAVY_LIMIT):
+            continue
+        targets = s.get("targets", [])
+        rest = [t for t in targets if t.lstrip("/") not in own]
+        if not rest:
+            continue
+        if len(rest) == len(targets):
+            values.append(s["real"] / max(len(targets), 1))
+            continue
+        # the seconds the slow tests of this shard took in this run, or their own time when no line of it says
+        held = by_run.get(s.get("run"), {})
+        gone = sum(held.get(t.lstrip("/"), own[t.lstrip("/")]) for t in targets if t.lstrip("/") in own)
+        if s["real"] > gone:
+            values.append((s["real"] - gone) / len(rest))
     return round(median(values), 1) if values else None
 
 
@@ -165,6 +213,24 @@ def own_times(tests):
     for item in tests:
         seen.setdefault(item["label"].lstrip("/"), []).append(item["seconds"])
     return {label: (round(median(times), 1), len(times)) for label, times in seen.items()}
+
+
+def seconds_by_run(tests):
+    """{run id: {label without `//`: the seconds it took there}}, the most of one label in one run."""
+    out = {}
+    for item in tests:
+        label = item["label"].lstrip("/")
+        day = out.setdefault(item["run"], {})
+        if item["seconds"] > day.get(label, 0):
+            day[label] = item["seconds"]
+    return out
+
+
+def own_labels(tests):
+    """{label: median seconds} of the tests that get a time of their own: slow in at least two runs (MIN_OBS) and
+    long enough to be one (MIN_OWN_SECONDS)."""
+    return {label: secs for label, (secs, seen) in own_times(tests).items()
+            if seen >= MIN_OBS and secs >= MIN_OWN_SECONDS}
 
 
 def propose(obs, current, made=""):
@@ -177,14 +243,15 @@ def propose(obs, current, made=""):
              "are carried over from the file before. The numbers are weights for balancing the shards, not wall time: "
              "what counts is how they compare to each other, and the real time of a shard is what the runner takes.")
     defaults = dict(current.get("defaults", {}))
+    own = own_labels(obs["tests"])
+    by_run = seconds_by_run(obs["tests"])
     for kind in ("tests", "proofs"):
-        measured = seconds_per_target(obs["shards"], kind)
+        measured = seconds_per_target(obs["shards"], kind, own, by_run)
         if measured is not None:
             defaults[kind] = measured
     targets = dict(current.get("targets", {}))
-    for label, (secs, seen) in own_times(obs["tests"]).items():
-        if seen >= MIN_OBS and secs >= MIN_OWN_SECONDS:
-            targets[label] = max(ROUND_TO, round(secs / ROUND_TO) * ROUND_TO)
+    for label, secs in own.items():
+        targets[label] = max(ROUND_TO, round(secs / ROUND_TO) * ROUND_TO)
     return {"about": about, "defaults": defaults, "packages": current.get("packages", {}),
             "targets": dict(sorted(targets.items()))}
 
@@ -241,7 +308,7 @@ def report_text(obs, current):
     return "\n".join(lines) + "\n"
 
 
-def main(argv):
+def main(argv, runner=subprocess.run):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect", help="read the logs of the finished runs of the window")
@@ -260,7 +327,11 @@ def main(argv):
     a = ap.parse_args(argv)
 
     if a.cmd == "collect":
-        doc = collect(a.repo, a.days, max_logs=a.max_logs)
+        doc = collect(a.repo, a.days, max_logs=a.max_logs, runner=runner)
+        if doc["logs_read"] and doc["refused_logs"] == doc["logs_read"]:
+            print(f"collect: every one of the {doc['logs_read']} logs it asked for was refused, so the window says "
+                  "nothing about the week; a night that collected no log is not collected", file=sys.stderr)
+            return 1
         Path(a.out).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"{doc['runs_read']} runs read: {len(doc['shards'])} shard timings, {len(doc['tests'])} test lines, "
               f"{doc['missing_line']} jobs without a line, {doc['refused_logs']} logs that did not come")

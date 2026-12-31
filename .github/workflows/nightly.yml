@@ -561,7 +561,7 @@ jobs:
   # One issue for the night: opened when it is red, commented while it stays red, closed when it is green again.
   report:
     name: tell people when the night is red
-    needs: [changed, variants, compiler, unproved, kit, prove-kit, select, tests, antt-long, proofs, stack-plan, stack-controls, lean]
+    needs: [changed, variants, compiler, unproved, kit, prove-kit, select, tests, antt-long, proofs, stack-plan, stack-controls, lean, durations]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changed.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
