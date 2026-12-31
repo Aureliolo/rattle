@@ -70,4 +70,7 @@ def main (args : List String) : IO Unit := do
   for i in fields do
     unless (mapped l (b.set! i (b[i]! ^^^ 1)) 2 1).isNone do
       throw (IO.userError s!"changed field accepted at {i}")
+  IO.println "arm64-macos model only. Canonical 2 + 1 template matches the image. No source semantics or compiler verdict."
+  IO.println "Modeled from entry at offset 0xc038 to the exit call. Assumes preferred base, binding and scripted mmap and signal replies."
+  IO.println "If the exit service completes normally under its contract, status is 3. Interruption or divergence is possible."
   IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} image controls, 10 source checks"

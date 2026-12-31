@@ -81,9 +81,9 @@ class Build(unittest.TestCase):
         self.assertEqual(log[-1][0], ["lake", "build"])
         self.assertTrue(str(log[-1][1]).replace("\\", "/").endswith("ptx-model"))
 
-    def test_arm64_runs_the_byte_load_probe_only_after_a_successful_build(self):
-        for build, probe, expected in ((0, 0, 0), (0, 7, 7), (3, 0, 3)):
-            with self.subTest(build=build, probe=probe), tempfile.TemporaryDirectory() as root:
+    def test_arm64_stops_at_the_first_failed_build_or_probe(self):
+        for build, probe, image, expected in ((0, 0, 0, 0), (0, 0, 5, 5), (0, 7, 0, 7), (3, 0, 0, 3)):
+            with self.subTest(build=build, probe=probe, image=image), tempfile.TemporaryDirectory() as root:
                 folder = Path(root) / "arm64-model"
                 folder.mkdir()
                 (folder / "lean-toolchain").write_text("leanprover/lean4:v4.33.1\n")
@@ -93,12 +93,16 @@ class Build(unittest.TestCase):
                     result = runner("4.33.1", log)(cmd, **kw)
                     if cmd[0] == "lake":
                         result.returncode = build if cmd[1] == "build" else probe
+                    if cmd[0] == sys.executable:
+                        result.returncode = image
                     return result
 
                 self.assertEqual(L.build("arm64-model", root, run), expected)
                 calls = [(["lake", "build"], folder)]
                 if not build:
                     calls.append((["lake", "env", "lean", "--run", "darwin/probes/inline_read.lean"], folder))
+                    if not probe:
+                        calls.append(([sys.executable, "-B", "darwin/probes/tiny_image.py", "--example"], folder))
                 self.assertEqual(log[1:], calls)
 
     def test_another_installed_version_stops_before_lake_runs(self):
