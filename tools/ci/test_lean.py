@@ -81,7 +81,7 @@ class Build(unittest.TestCase):
         self.assertEqual(log[-1][0], ["lake", "build"])
         self.assertTrue(str(log[-1][1]).replace("\\", "/").endswith("ptx-model"))
 
-    def test_arm64_stops_at_the_first_failed_build_or_probe(self):
+    def test_arm64_runs_the_byte_load_probe_only_after_a_successful_build(self):
         for build, probe, image, expected in ((0, 0, 0, 0), (0, 0, 5, 5), (0, 7, 0, 7), (3, 0, 0, 3)):
             with self.subTest(build=build, probe=probe, image=image), tempfile.TemporaryDirectory() as root:
                 folder = Path(root) / "arm64-model"
