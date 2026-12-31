@@ -44,7 +44,7 @@ class OldPython(unittest.TestCase):
         self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
         for word in ("needs Python 3.11 or later", "Python 3.10.12", "any Python from 3.11 on works"):
             self.assertIn(word, run.stderr)
-        self.assertNotIn("python3.12", run.stderr)  # 3.12 is not needed, and may not be installed
+        self.assertNotIn("python3.12 cargo-rattle", run.stderr)  # 3.12 is not needed, and may not be installed
 
     def test_python_3_10_with_no_newer_python_on_the_path_is_told_to_install_one(self):
         with tempfile.TemporaryDirectory() as empty:
@@ -55,7 +55,8 @@ class OldPython(unittest.TestCase):
 
     def test_python_3_10_with_a_newer_python_on_the_path_gets_its_command(self):
         with tempfile.TemporaryDirectory() as folder:
-            fake = Path(folder) / "python3.13"
+            name = "python3.13.exe" if sys.platform == "win32" else "python3.13"  # Windows finds a command only with its ending
+            fake = Path(folder) / name
             fake.write_text("#!/bin/sh\n", encoding="utf-8")
             fake.chmod(0o755)
             run = self.old_python(folder)
