@@ -1124,6 +1124,44 @@ class StatusTests(ProveBase):
                            ["good", "main", "outer", "outer-block-1-nested"])
         self.assertEqual(sorted(states), ["app::good", "app::main", "app::outer"])
 
+    def test_a_file_is_named_from_the_folder_of_the_manifest(self):
+        files = {"crates/one/src/lib.rt": "mod m;\npub fn one() {}\n", "crates/one/src/m.rt": FOREIGN,
+                 "crates/one/src/io.windows.rt": "pub fn f() {}\n", "crates/two/src/lib.rt": "mod gone;\npub fn two() {}\n",
+                 "src/main.rt": "fn main() {}\n"}
+        write_package(self.dir, {"app": {"path": ".", "deps": ["one", "two", "std"]}, "one": {"path": "crates/one"},
+                                 "two": {"path": "crates/two"}}, files)
+        report = self.report()
+        self.assertEqual({f["name"]: f["file"] for c in report["crates"] for f in c["functions"]}, {
+            "app::main": "src/main.rt", "one::one": "crates/one/src/lib.rt", "one::m::getpid": "crates/one/src/m.rt",
+            "two::two": "crates/two/src/lib.rt"})
+        crates = {c["name"]: c for c in report["crates"]}
+        self.assertEqual(crates["one"]["unproved_files"], ["crates/one/src/io.windows.rt"])
+        self.assertIn("crates/two/src/lib.rt:1: ", crates["two"]["problems"][0])
+        self.assertEqual([a["file"] for a in report["assumptions"]], ["crates/one/src/m.rt"])
+        text = self.status()
+        for place in ("one::one  crates/one/src/lib.rt:2", "crates/one/src/io.windows.rt (file for",
+                      "(crates/one/src/m.rt:2, extern", "not read: crates/two/src/lib.rt:1"):
+            self.assertIn(place, text)
+
+    def test_watch_finds_the_functions_of_a_crate_with_a_folder_of_its_own(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["one", "std"]}, "one": {"path": "crates/one"}},
+                      {"crates/one/src/lib.rt": "pub fn one() {}\n", "src/main.rt": "fn main() {}\n"})
+        project = cargo_rattle.load_project(argparse.Namespace(manifest_path=str(self.dir / "Rattle.json"), package=None))
+        hashes = cargo_rattle._function_hashes(project, self.report())
+        self.assertEqual(sorted(hashes), ["app::main", "one::one"])
+
+    def test_a_file_of_a_package_elsewhere_has_its_whole_path(self):
+        write_package(self.dir.parent / "dep", {"dep": {"path": "."}}, {"src/lib.rt": "pub fn f() {}\n"})
+        write_package(self.dir, {"app": {"path": ".", "deps": ["dep", "std"]}}, {"src/main.rt": "fn main() {}\n"})
+        for folder, change in ((self.dir.parent / "dep", {"name": "dep"}),
+                               (self.dir, {"packages": {"dep": {"version": "0.1.0", "path": "../dep"}}})):
+            data = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+            (folder / "Rattle.json").write_text(json.dumps({**data, **change}), encoding="utf-8")
+        report = json.loads(self.status("--json", "--all"))
+        files = {f["name"]: f["file"] for c in report["crates"] for f in c["functions"]}
+        self.assertEqual(files["app::main"], "src/main.rt")
+        self.assertTrue(Path(files["dep::f"]).samefile(self.dir.parent / "dep" / "src" / "lib.rt"), files)
+
     def test_a_trait_method_with_and_without_an_override_an_unused_impl_and_an_uncalled_generic(self):
         # real run: all of these were named, and a wrong override or a false generic contract was refused
         text = (self.GOOD + "mod inner {\n    #[total]\n    pub fn one() -> u8 ensures { result \u2261 1 } { 1 }\n}\n"

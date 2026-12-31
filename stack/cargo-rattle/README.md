@@ -199,12 +199,15 @@ itself, never followed. While a `prove` runs with that `target`, `clean` says so
 
 A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
 refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:
-`build`, `check` and `run` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
+`build`, `check`, `run` and `test` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
 and its `recheck`), the `packages` folder of a download, `bench` (`target/rattle-bench`) and `fuzz`
 (`target/rattle-fuzz`). A link is also looked for inside the profile folder: there it is removed
 itself, and what it leads to is left alone. These are the person's own choice and are not checked: a
-folder named with `--target-dir` (or `vendor --out`, `new`, `init`, `pack`'s output and the `install` root), since the person
-named it. `test` and `install` have no target folder.
+folder named with `--target-dir`, the one that `new` or `init` gets, the one that `pack` writes into, and the
+`install` root. A link is refused in the PATH of `vendor` when that is below the project's folder or the current one,
+at `src` for `init`, and at the archive's own name for `pack`. A package's `test` uses the target folder too, but its
+doc tests are built in a temporary folder, and a package that is downloaded for them goes into `target/packages`,
+whatever `--target-dir` says. A Bazel `test` and `install` use Bazel's output tree.
 
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
@@ -271,8 +274,9 @@ feature set is another program). A feature selects optional dependencies and `cf
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
 would change the language and needs an RFC.
 
-Not yet: other C libraries and C sources for a program that calls foreign code, `fix`, `test_deps`, workspaces for `build`, and a cache across crates (each build compiles the crates below the program
-again; for a small program that is 0.3 seconds).
+Not yet: other C libraries and C sources for a program that calls foreign code, `fix`, `test_deps`,
+workspaces for `build`, and reuse of separately built dependencies when rebuilding a program.
+An unchanged program is reused. When it changes, `rattle build` takes the sources of the program and its dependencies together.
 
 A package with both `src/lib` and `src/main` is two crates, as in Cargo: the library `NAME`, and the program `NAME_main`
 above it, which reads the same `src/` ([GUIDE.md](GUIDE.md) says what each command does with it).
@@ -957,7 +961,7 @@ to others when the index is an address, and what the URL serves for the bot. Nei
 
 `cargo rattle status` lists each function of the package and says what stands behind it. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also checks the compiler and the proof kit: the first time by their hashes, which takes a second or two, and later by the size and times of their files, from a seal that it keeps in your own folder (so it does not read them again; `cargo rattle prove --check-kit` and `doctor` read every file). Windows has no such seal, so there it reads them each time. `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
 
-The report starts with the proof target, which is always `x86_64-linux` (`--json`: `proof_target`). It also lists the files that replace a module for another target, which no verdict covers (`--json`: `unproved_files` of each crate). They are found by their ending (`.windows.rt`, `.arm64-macos.rt`, `.aarch64-linux.rt`), so a module that only such a file declares is not in the list.
+The report starts with the proof target, which is always `x86_64-linux` (`--json`: `proof_target`). It also lists the files that replace a module for another target, which no verdict covers (`--json`: `unproved_files` of each crate). They are found by their ending (`.windows.rt`, `.arm64-macos.rt`, `.aarch64-linux.rt`), so a module that only such a file declares is not in the list. Every file is named from the folder of `Rattle.json`, and one of a package elsewhere (`--all`) by its whole path.
 
 | Word | Meaning |
 |---|---|
@@ -1331,8 +1335,9 @@ with a clone:
   refused. `add`, `search` and `update` have no default when this file names none
   ([Choosing an index](#choosing-an-index)).
 - **`--submit` works for the public index only.** With another registry, by flag or by default,
-  it is refused before anything is read or sent, so a private package is not shown to everyone.
-  Without `--submit` you get the line to add to your index.
+  or with another address after `--index`, it is refused before anything is read or sent, so a private package is not shown to everyone.
+  Without `--submit` you get the line to add to your index. A folder is taken for a checkout of the
+  public index, so don't pass `--submit` for a folder that is your own index.
 
 A command reads one index: a dependency cannot say which registry it is from, because
 `Rattle.json` has no key for it. There are no tokens. A build reads no settings: it takes the
@@ -1687,7 +1692,7 @@ The programs and samples are written into `target/` of the package, and `pack` l
 folder out of an archive, as `cargo package` does.
 
 Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks of a package
-that needs a crate of another package (refused), `#[bench]` functions inside a library, and
+whose library needs a crate of another package (refused), `#[bench]` functions inside a library, and
 benchmarks of a package that is not a folder with a `Rattle.json`.
 
 ## Installing a program

@@ -782,7 +782,7 @@ def write_program_entry(name, entry):
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     old = packages.get(name)
     packages[name] = entry
-    write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
+    write_plain(prog, manifest_text(prog_manifest, prog))
     return old, prog_manifest["packages"]
 
 
@@ -944,7 +944,7 @@ def add_folder(given, index=None):
     if old == new and not needed:
         print("cargo rattle: %s %s is %s already" % (name, visible(version), visible(path)))
         return
-    write_plain(prog, json.dumps(program, indent=2) + "\n")
+    write_plain(prog, manifest_text(program, prog))
     print("cargo rattle: added %s %s (%s)" % (name, visible(version), visible(path)))
     for other, entry in needed:
         print("cargo rattle: added %s %s (%s), which %s needs"
@@ -1251,7 +1251,7 @@ def cmd_add(args):
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     packages[name] = {
         "version": version, "url": url, "sha256": digest}
-    write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
+    write_plain(prog, manifest_text(prog_manifest, prog))
     print("cargo rattle: added %s %s" % (name, visible(version)))
     print("  sha256: %s" % digest)
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
@@ -1367,7 +1367,7 @@ def cmd_remove(args):
     if args.dry_run:
         print("cargo rattle: warning: not writing %s, because of --dry-run" % MANIFEST)
         return
-    write_plain(path, json.dumps(data, indent=2) + "\n")
+    write_plain(path, manifest_text(data, path))
     print("cargo rattle: wrote %s" % (path.relative_to(ws.root).as_posix() if ws else path.name))
     if gone:
         print("  take it out of `use_repo` in MODULE.bazel and out of `deps` too, if it is there")
@@ -1631,6 +1631,19 @@ def _json_object(path):
     if type(data) is not dict:
         die("%s is not a JSON object" % path)
     return data
+
+
+# Characters that no reader sees and that change how a line reads: a manifest that `cargo rattle` writes has them as
+# escapes, and half of a surrogate pair too, which no file can hold.
+_ESCAPED_IN_JSON = re.compile("[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
+def manifest_text(data, path):
+    """The text for the manifest PATH with DATA in it. Letters outside ASCII stay as they are, unless the file has
+    none: then what it has are escapes, and those stay. A byte order mark in front is no letter."""
+    old = read_regular(path, MOST_MANIFEST)
+    text = json.dumps(data, indent=2, ensure_ascii=old is not None and old.removeprefix(b"\xef\xbb\xbf").isascii()) + "\n"
+    return _ESCAPED_IN_JSON.sub(lambda c: "\\u%04x" % ord(c.group()), text)
 
 
 def _member_pattern(text, key, where):
@@ -4626,11 +4639,14 @@ def finish(plan, header, args):
     for line in plan.lines:
         print(line)
     print()
-    if args.registry is not None:
-        print("Nothing was sent: this is for the registry %s (%s). Add it there yourself."
-              % (q(args.registry), args.index))
+    if _another_index(args) is not None:
+        print("Nothing was sent: this is for %s%s. Add it there yourself."
+              % (_another_index(args), " (%s)" % args.index if args.registry is not None else ""))
         return
     if not args.submit:
+        if not _is_public_index(args.index):
+            print("If %s is an index of your own, add %s there yourself. If it is a checkout of %s:" % (
+                args.index, "them" if many else "it", INDEX_REPO))
         print("To send it by hand: fork %s, add %s to %s, and open a pull request."
               % (INDEX_REPO, "the lines" if many else "the line", plan.path))
         print("To let cargo rattle do that with your own `gh` login, run the same command "
@@ -4673,13 +4689,30 @@ def _package_settings(folder):
     return _package_table(Path(folder) / "rattle.toml")[1]
 
 
+def _is_public_index(where):
+    """Whether WHERE is the address of the public index, also as another spelling of it that GitHub serves: other capital
+    letters, the port of https, the full name of the branch, no slash at the end."""
+    def plain(address):
+        return re.sub(r"\A(https://[^/]*):443/", r"\1/", address.lower().rstrip("/") + "/").replace("/refs/heads/main/", "/main/")
+    return plain(where) == plain(INDEX)
+
+
+def _another_index(args):
+    """The index of this command in words, if it is known not to be the public one: a registry by its name, or another
+    address. None for the public one, and for a folder, which can be a checkout of it."""
+    if args.registry is not None:
+        return "the registry %s" % q(args.registry)
+    where = str(args.index)
+    return where if where.startswith("https://") and not _is_public_index(where) else None
+
+
 def refuse_submit_elsewhere(args):
-    """`--submit` knows one index, the public one. For another registry it would show a
+    """`--submit` knows one index, the public one. For another index it would show a
     private package to everyone, so it stops before anything else happens."""
-    if args.submit and args.registry is not None:
-        die("--submit opens a pull request on %s, and the index here is the registry %s. "
+    if args.submit and _another_index(args) is not None:
+        die("--submit opens a pull request on %s, and the index here is %s. "
             "Nothing was sent; run it without --submit for the line to add yourself"
-            % (INDEX_REPO, q(args.registry)))
+            % (INDEX_REPO, _another_index(args)))
 
 
 def cmd_publish(args):
@@ -4721,7 +4754,8 @@ def cmd_publish(args):
                               q(url, 80), got, archive["sha256"]))
         plan.checked.append("the url serves this archive (same sha256)")
     else:
-        plan.notes.append("the url was not asked. Upload the archive there, then run this "
+        plan.notes.append("the url was not asked. Upload the archive there" if _another_index(args) else
+                          "the url was not asked. Upload the archive there, then run this "
                           "command with --submit, which first checks that the url serves "
                           "these bytes")
     finish(plan, "publish %s %s (sha256 %s, %d bytes)" % (
@@ -5263,6 +5297,7 @@ def _test_crate(project, name, file):
             deps += [d for d in crate.deps if d not in deps and (
                 d not in project.crates or project.crates[d].kind == "lib")]
     project.crates[crate_name] = Crate(crate_name, package.folder, file, "lib", deps, package, {})
+    project.crates[crate_name].is_test_file = True
     return project.crates[crate_name]
 
 
@@ -7659,7 +7694,7 @@ def cmd_update(args):
               % (MANIFEST, LOCK_FILE))
         return
     for file, data in writes:
-        write_plain(file, json.dumps(data, indent=2) + "\n")
+        write_plain(file, manifest_text(data, file))
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
@@ -8276,6 +8311,8 @@ def cargo_dependency_names(folder):
 
 
 _NOT_IN_SCOPE = re.compile(r"nothing named `([A-Za-z_][A-Za-z0-9_]*)` is in scope")
+# The same with its place, and the other lines of that error.
+_NOT_IN_SCOPE_AT = re.compile(_NOT_IN_SCOPE.pattern + r"\n *--> (.+):(\d+):(\d+)((?:\n.+)*)")
 
 
 def cargo_dependency_help(folder, text):
@@ -8292,6 +8329,65 @@ def cargo_dependency_help(folder, text):
             "maraca` (an index that others run; `cargo-rattle search NAME` says more), copy the source that you "
             "need into this package, or add a package from a folder with `cargo rattle add --path DIR`"
             % (", ".join("`%s`" % n for n in listed), "is listed" if len(listed) == 1 else "are listed"))
+
+
+def _names_a_crate(code, at, name):
+    """Whether NAME at the position AT of CODE, which `_blank` made, is where only a crate or a module can be: first in
+    a path or in a `use`. Else it is a variable, a function or a type, and `deps` don't mend that. No in any doubt."""
+    before, after = code[:at], code[at + len(name):]
+    if not code.startswith(name, at) or before.rstrip().endswith("::"):
+        return False
+    used = re.search(r"\b(?:use|extern\s+crate)\b([^;]*)\Z", before)
+    if used:  # in `use shapes::{heap}` it is a member of `shapes`
+        return re.fullmatch(r"\s*(?:\{(?:[^{}]*,)?\s*)?", used.group(1)) is not None
+    return re.match(r"\s*::\s*\w", after) is not None
+
+
+def _crate_of_file(crates, file):
+    """The one of CRATES that FILE belongs to, or None if none or more than one can be it. A library and a program that
+    share a folder have one entry in the manifest: that is the last of the two."""
+    owners = {(c.package.folder, c.program_of or c.name): c for c in crates
+              if file.resolve().is_relative_to(c.root.parent.resolve())}
+    return next(iter(owners.values())) if len(owners) == 1 else None
+
+
+def unlisted_crate_help(job, crates, text):
+    """The `help:` lines when a build of CRATES says that a name is not in scope, and that name is a library that the
+    crate could use: `add` puts a package into `packages`, and a crate sees another only if its own `deps` list it."""
+    project, sources, missing = job.project, {}, {}
+    for name, path, line, column, rest in _NOT_IN_SCOPE_AT.findall(text):
+        other = project.crates.get(name)
+        if "\nnote: in the macro call" in rest or (  # whose crate names it then?
+                name not in job.compiler.libraries() if other is None else other.kind != "lib"):
+            continue
+        file = project.folder / path
+        if path not in sources:
+            data = read_regular(file, MOST_BYTES, follow=True)
+            sources[path] = _blank((data or b"").decode("utf-8-sig", "replace"))
+        # A step of `prove` reads one crate, from a copy.
+        crate = crates[0] if len(crates) == 1 else _crate_of_file(crates, file)
+        at = sum(len(above) + 1 for above in sources[path].split("\n")[:int(line) - 1]) + int(column) - 1
+        if crate is None or crate.package.source != "path" or name in crate.deps \
+                or not _names_a_crate(sources[path], at, name):
+            continue
+        if other is not None and (
+                # The other needs this one, or is of a package that this one's manifest doesn't have.
+                (crate.program_of or crate.name) in crate_order(project, [name])
+                or crate.package not in (project.package, other.package) and other.package.name not in crate.package.dep_specs):
+            continue
+        names = missing.setdefault(crate.name, [])
+        if name not in names:
+            names.append(name)
+    lines = []
+    for owner, names in missing.items():
+        crate = project.crates[owner]
+        # A file of tests/ is in no manifest: it sees what the crates of the package list.
+        who, whose = ("your package", "the `deps` of its crate") if crate.is_test_file else (
+            "`%s`" % (crate.program_of or crate.name), "its `deps`")
+        lines.append("help: %s %s that %s does not list: add %s to %s in %s"
+                     % (", ".join("`%s`" % n for n in names), "is a crate" if len(names) == 1 else "are crates",
+                        who, ", ".join('"%s"' % n for n in names), whose, job.path(crate.package.folder / MANIFEST)))
+    return "\n".join(lines)
 
 
 def exit_hint(code):
@@ -8674,6 +8770,7 @@ class Crate:
         self.name, self.folder, self.root, self.kind = name, folder, root, kind
         self.deps, self.package = deps, package
         self.settings = settings or {}  # the other keys of its entry; `build` ignores them, `prove` does not
+        self.is_test_file = False  # a file of tests/, which no manifest names
         self.program_of = None  # the library that shares this program's folder (a package with src/lib and src/main)
 
 
@@ -10072,7 +10169,8 @@ class Build:
         if IS_WINDOWS and " isn't UTF-8" in said:  # the compiler names the file; this is how it got so
             print("help: the `>` of Windows PowerShell 5.1 writes UTF-16: save that file as UTF-8",
                   file=sys.stderr)
-        line = cargo_dependency_help(self.project.folder, said)
+        crates = [self.project.crates[name] for name in crate_order(self.project, [crate.name])]
+        line = unlisted_crate_help(self, crates, said) or cargo_dependency_help(self.project.folder, said)
         if line:
             print(line, file=sys.stderr)
 
@@ -11145,9 +11243,8 @@ def _tools_problem(record, option):
 
 
 def _scan_crates(project):
-    """The scan of each crate's source, by name."""
-    return {name: _scan_crate(c, c.folder if _under(c.root, c.folder) else c.root.parent)
-            for name, c in project.crates.items()}
+    """The scan of each crate's source, by name. A file is named from the project's folder, as the compiler names it."""
+    return {name: _scan_crate(c, project.folder) for name, c in project.crates.items()}
 
 
 def _assumptions_of(project, scans):
@@ -11327,7 +11424,7 @@ def status_report(project, target, everything=False, compiler=None):
         # List source files by convention, without counting them as functions or
         # changing which inputs must still agree with the record.
         sources = _proof_input_files(name, c.folder, program=True)
-        unproved_files = sorted(_shown(p, c.folder) for p in sources.values()
+        unproved_files = sorted(_shown(p, project.folder) for p in sources.values()
                                 if p.name.endswith(_OTHER_TARGET_FILES))
         functions = []
         # The functions that the proof names. `proved` comes only from them: what the scan finds and the
@@ -13412,7 +13509,7 @@ class Prove:
                 raise Refused("the %s crashed (%s): that is a fault of the compiler, or it ran out of stack "
                               "or memory, and it is no refusal of your code. Report it with the crate that "
                               "does it" % (what, exit_text(status)), _EXIT_CRASHED)
-            self.hint(text)
+            self.hint(text, argv)
             if not self.older_compiler:
                 self.unfold_suggestions(argv, cwd, what, text)
             self.step_failed = True
@@ -13484,12 +13581,16 @@ class Prove:
         goal = dict(goal, status="refused", message=goal["text"])
         return self.broken.of(self.current_crate, function, {"line": fn_line, "column": fn_column}, goal, file, line)
 
-    def hint(self, text):
+    def hint(self, text, argv):
         """One line for each of two errors that every first proof meets, and that a package from an older
         `new` still has: no default tactic, and a function that prints. Only for people: not in JSON."""
         if self.json is not None:
             return
         joined = "\n".join(text)
+        crate = self.project.crates.get(argv[argv.index("--crate-name") + 1]) if "--crate-name" in argv else None
+        unlisted = crate and unlisted_crate_help(self, [crate], joined)
+        if unlisted:
+            print(unlisted, file=sys.stderr)
         unknown = _UNKNOWN_OPTION.search(joined)
         if unknown:
             self.older_compiler = unknown.group(1)
@@ -18783,16 +18884,14 @@ def _function_hashes(project, report):
     lines run to the next function's first line of the same file."""
     out = {}
     for crate in report["crates"]:
-        c = project.crates.get(crate["name"])
-        if c is None:
+        if crate["name"] not in project.crates:
             continue
-        base = c.folder if _under(c.root, c.folder) else c.root.parent
         by_file = {}
         for fn in crate["functions"]:
             by_file.setdefault(fn["file"], []).append(fn)
         for file, fns in by_file.items():
             try:
-                lines = (Path(base) / file).read_text(encoding="utf-8", errors="replace").splitlines()
+                lines = (Path(project.folder) / file).read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             fns.sort(key=lambda f: f["line"])
