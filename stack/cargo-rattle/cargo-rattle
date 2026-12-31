@@ -17652,10 +17652,15 @@ class _StTypes:
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
         turn of its own for each, so that no value takes the place of another."""
         seen = []
-        for turn in range(min(_ST_TURNS, max(map(len, self.consts.values()), default=1))):
+        rounds = min(_ST_TURNS, max(map(len, self.consts.values()), default=1))
+        for turn in range(rounds):
             local = self.for_function(f, turn)
             try:
                 values = [local.values(kind) for kind in kinds]
+                # Two rounds can have the same first three Ok payloads and
+                # differ only once the contract excludes those three.
+                if rounds > 1:
+                    values += local.inputs(f, kinds)
             except _StNoValues:
                 if not turn:
                     raise

@@ -275,6 +275,22 @@ pub fn f(x: u32) -> u8
         cargo_rattle._st_follow_aliases(found, aliases, firsts)
         return [local.values(kind) for local in cargo_rattle._StTypes({}, [], found).turns(f, [kind])]
 
+    def test_a_constant_can_change_only_the_guarded_payloads_of_a_round(self):
+        f = read_one("""pub fn f(x: Result<u8, bool>) -> bool
+    requires { x ≢ Ok 0 }
+    requires { x ≢ Ok 1 }
+    requires { x ≢ Ok 2 }
+    requires { x ≡ Ok types.LIMIT }
+{ false }""", "f")
+        types = cargo_rattle._StTypes({}, [], {"LIMIT": [73, 190]})
+        kind = "Result<u8, bool>"
+        for kinds in ([kind], [kind, "bool"]):
+            with self.subTest(kinds=kinds):
+                rounds = list(types.turns(f, kinds))
+                self.assertEqual(len(rounds), 2)
+                self.assertEqual(rounds[0].values(kind), rounds[1].values(kind))
+                self.assertEqual([r.inputs(f, kinds)[0][0] for r in rounds], [("Ok", 190), ("Ok", 73)])
+
     def test_each_value_of_a_constants_name_has_a_round_of_its_own(self):
         small, large = "pub mod small { pub const LIMIT: u8 = 73; }", "pub mod large { pub const LIMIT: u8 = 17; }"
         with_17, with_73 = [0, 1, -1, 2, 17, 16, 18, 127, -128], [0, 1, -1, 2, 73, 72, 74, 127, -128]
