@@ -38,6 +38,8 @@ def runs(pid):
 @unittest.skipIf(os.name == "nt" or shutil.which("ps") is None, "needs a POSIX shell, process groups and ps")
 class Interrupt(unittest.TestCase):
     def setUp(self):
+        # Of a job in the background (`&`) too, which starts with SIGINT ignored: a test that waits for it would never end.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()
