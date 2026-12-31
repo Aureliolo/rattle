@@ -53,6 +53,37 @@ class Ignored(Base):
         shutil.rmtree(self.folder / "notes")
         self.assertNotIn("Git ignores", self.pack()[0])
 
+    @unittest.skipUnless(GIT and os.name == "posix", "needs Git, and links")
+    def test_the_note_names_an_ignored_file_at_each_path_that_a_link_gives_it(self):
+        self.git("init", "-q")
+        write(self.folder / ".gitignore", ".env\n/src/made\n")
+        write(self.folder / "shared/.env", "TOKEN=1\n")
+        write(self.folder / "plain/a.rt", "")
+        for link, to in (("src/shared", "../shared"), ("src/one", "../shared/.env"), ("src/made", "../plain"), ("src/seen", "../plain")):
+            (self.folder / link).symlink_to(to)
+        self.assertIn('note: Git ignores 4 files of this archive: "shared/.env", "src/made/a.rt", "src/one", "src/shared/.env".',
+                      self.pack()[0])
+
+    @unittest.skipUnless(GIT and os.name == "posix", "needs Git, and links")
+    def test_the_note_does_not_name_what_an_ignored_link_leads_to(self):
+        self.git("init", "-q")
+        write(self.folder / ".gitignore", "/alias.rt\n")
+        write(self.folder / "plain/a.rt", "")
+        (self.folder / "alias.rt").symlink_to("plain/a.rt")
+        (self.folder / "src/plain").symlink_to("../plain")
+        self.assertIn('Git ignores 1 file of this archive: "alias.rt".', self.pack()[0])
+
+    @unittest.skipUnless(GIT and os.name == "posix", "needs Git, and links")
+    def test_the_note_names_it_when_the_link_is_written_in_capitals(self):
+        self.git("init", "-q")
+        write(self.folder / ".gitignore", ".env\n")
+        write(self.folder / "shared/.env", "TOKEN=1\n")
+        if not (self.folder / "SHARED").exists():
+            self.skipTest("this disk sees a difference")
+        (self.folder / "src/shared").symlink_to("../SHARED")
+        os.link(self.folder / "shared/.env", self.folder / "kept.rt")  # one file for the disk, but Git does not ignore this path
+        self.assertIn('Git ignores 2 files of this archive: "shared/.env", "src/shared/.env".', self.pack()[0])
+
     @unittest.skipUnless(GIT and os.name == "posix", "needs Git, and a shell")
     def test_no_program_that_the_folder_s_settings_name_is_started(self):
         self.git("init", "-q")
