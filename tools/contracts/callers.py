@@ -369,7 +369,13 @@ def proof_result(lines, exit_code, routes, order):
             result['error'] = f'{key}: {finish[key]}'
             return result
     if error:
-        result.update(status='refused', crate=error.get('crate'), error=error.get('message'))
+        # An answer in proofs/ can fail to elaborate without opening any goal.
+        # Keep the first diagnostic, but never turn it into a caller verdict.
+        name = error.get('crate')
+        result.update(status='refused', crate=name, error=error.get('message'),
+                      location={k: error.get(k) for k in ('file', 'line', 'column')})
+        if verdict == 'refused' and exit_code == cargo.FAILED and not goals and errors == 1 and name in order:
+            result['not_reached'] = order[order.index(name) + 1:]
     elif verdict == 'proved' and exit_code == 0 and not goals:
         checked = finish.get('checked', [])
         if not isinstance(checked, list) or any(
@@ -391,6 +397,20 @@ def proof_result(lines, exit_code, routes, order):
     return result
 
 
+def locate(result, work, caller):
+    """Report files in the input tree, never paths into a vanished private copy."""
+    def relative(place):
+        file = place.get('file')
+        if isinstance(file, str) and file:
+            path = (work / caller / file).resolve()
+            return path.relative_to(work).as_posix() if path.is_relative_to(work) else None
+
+    for place in result.get('places', {}).values():
+        place['file'] = relative(place)
+    if 'location' in result:
+        result['location']['file'] = relative(result['location'])
+
+
 def prove_package(args, caller, work, log, inputs):
     command = [sys.executable, '-B', cargo.__file__, 'prove', '--compiler', str(args.package.resolve()),
                '--offline', '--no-cache', '--no-values', '--no-unfold', '--message-format', 'json', '-j', '1']
@@ -406,12 +426,7 @@ def prove_package(args, caller, work, log, inputs):
                 return {'status': 'timeout'}
     with log.with_suffix('.jsonl').open(encoding='utf-8') as stream:
         result = proof_result(stream, code, inputs.routes, inputs.order)
-    # A dependency next to the root package can have an absolute path in prove's JSON.
-    # Report paths in the input tree, not in the temporary copy that is about to go away.
-    for place in result.get('places', {}).values():
-        if place['file']:
-            path = (work / caller / place['file']).resolve()
-            place['file'] = path.relative_to(work).as_posix() if path.is_relative_to(work) else None
+    locate(result, work, caller)
     return result
 
 
@@ -489,6 +504,14 @@ def markdown(report):
             if side in project:
                 run = project[side]
                 show(f"  {side}: {run['status']}  {run.get('error', run.get('log', ''))}".rstrip())
+                if run['status'] == 'refused' and run.get('crate'):
+                    show('    stopped at: ' + run['crate'])
+                    place = run.get('location', {})
+                    if place.get('file'):
+                        show('    ' + ':'.join(str(place[k]) for k in ('file', 'line', 'column') if place.get(k)))
+                    route = project.get('routes', {}).get(run['crate'])
+                    if route:
+                        show('    dependency: ' + ' → '.join(route))
                 if run.get('not_reached'):
                     show('    not reached: ' + ', '.join(run['not_reached']))
                 if run['status'] == 'blocked':

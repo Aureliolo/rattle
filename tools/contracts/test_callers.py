@@ -178,6 +178,33 @@ class PackageReview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inside'):
             callers.freeze(old, Path('shop'), 'prices', self.root / 'escape')
 
+    def test_broken_hand_answer_without_an_open_goal(self):
+        work = self.root.resolve() / 'old'
+        row = dict(reason='error', version=1, severity='error', crate='ledger',
+                   message='expected equality', file=str(work / 'ledger/proofs/Lib.antt'), line=15, column=42)
+        finish = dict(reason='prove-finished', version=1, target='x86_64-linux', exit_status=101,
+                      verdict='refused', errors=1, goals=0)
+        order = ['prices', 'ledger', 'shop']
+        after = callers.proof_result(map(json.dumps, [row, finish]), 101, self.routes, order)
+        callers.locate(after, work, Path('shop'))
+        summary, exit_code = callers.compare({'status': 'proved'}, after)
+        self.assertEqual((summary, exit_code), ({'status': 'incomplete'}, 2))
+        self.assertEqual(after['goals'], {})
+        self.assertEqual(after['not_reached'], ['shop'])
+        text = callers.markdown(dict(summary, scope='fresh', caller='shop', routes=self.routes, after=after))
+        self.assertIn('stopped at: ledger', text)
+        self.assertIn('ledger/proofs/Lib.antt:15:42', text)
+        self.assertIn('ledger → prices', text)
+        self.assertIn('not reached: shop', text)
+        self.assertNotIn(str(work), text)
+        self.assertNotIn('proved → open', text)
+
+        row.update(crate=None, file='../../kit/Lib.antt')
+        unknown = callers.proof_result(map(json.dumps, [row, finish]), 101, self.routes, order)
+        callers.locate(unknown, work, Path('shop'))
+        self.assertIsNone(unknown['location']['file'])
+        self.assertNotIn('not_reached', unknown)
+
     def proof(self, *goals, **extra):
         code = 101 if goals else 0
         end = dict(reason='prove-finished', version=1, target='x86_64-linux', exit_status=code,
