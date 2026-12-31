@@ -1,25 +1,33 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Which goals of a core-only library test opened after a change to core? (#924)
+r"""Which goals of unchanged callers opened after a library change? (#924)
 
     python3 -B tools/contracts/callers.py OLD/rattle/library/core NEW/rattle/library/core \
         --package /path/to/rattle-x86_64-linux --caller tests/sequences/slice_rows --out review
 
-Use two trusted local trees and one checked Linux release kit. --caller names the same
-simple rattle_library in both (the crate name is its directory name, core its only
-external dependency). No Bazel evaluation. Rebuild core's interface, bodies and contracts,
-not core's proofs. Check the caller's contracts, theorem and typing from scratch. Save each
-step's output and report.json. Exit 0: caller proved on both sides; 1: open goals;
-2: not comparable, incomplete, or another refusal. Never a verdict for a binary.
+    python3 -B tools/contracts/callers.py OLD NEW --library prices --caller shop \
+        --caller audit --package /path/to/rattle-x86_64-linux --out review --format markdown
+
+Use two trusted local trees and one checked Linux release kit. Without --library, name
+one simple core-only rattle_library. Rebuild core's interface, bodies and contracts,
+not core's proofs. No Bazel evaluation. With --library, name the crate being changed
+and the folders of Rattle.json packages using it, directly or through local path
+dependencies. Each package gets a fresh offline prove on both sides. Only that
+library's inputs may differ. See report.json and the raw logs in --out.
+Exit 0: proved on both sides; 1: open goals on either side; 2: incomplete comparison.
 """
 import argparse
+from collections import namedtuple
 import hashlib
 import importlib.machinery
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -54,13 +62,13 @@ def digest(files):
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
-def findings(left, right):
+def findings(left, right, prefix='rattle/library/core/'):
     # Review leads, not a proof dependency graph. A ghost in a TryFrom impl can change
     # while the forwarding TryInto method and the text of its ensures stay unchanged.
     paths = sorted(p for p in left.keys() | right.keys() if left.get(p) != right.get(p))
     rows = []
     def side(files, old):
-        entries = [('rattle/library/core/' + p, files[p].decode()) for p in paths if p in files]
+        entries = [(prefix + p, files[p].decode()) for p in paths if p in files]
         return contracts.snapshot(entries, rows, old)
     contracts.diff_snapshots(side(left, True), side(right, False), rows)
     return [row.as_json(i) for i, row in enumerate(rows, 1)]
@@ -100,7 +108,12 @@ def compare(before, after):
         def state(side):
             if key in side['goals']:
                 return 'open'
-            return 'proved' if side['status'] == 'proved' else 'not reported'
+            if side['status'] != 'proved':
+                return 'not reported'
+            # A green package run alone doesn't say that a particular declaration was checked.
+            if 'checked' in side and key.rsplit('::', 1)[0] not in side['checked']:
+                return 'not reported'
+            return 'proved'
         rows.append({'goal': key, 'before': state(before), 'after': state(after)})
     return {'status': 'compared', 'observations': rows}, int(bool(old or new))
 
@@ -222,26 +235,304 @@ def review(args, report):
     return code
 
 
+Inputs = namedtuple('Inputs', 'fixed library routes order')
+
+
+def freeze(root, caller, library, work):
+    """Copy the local inputs first. Only the copies are passed to cargo-rattle."""
+    root = root.resolve(strict=True)
+    files = {}
+
+    def inside(path):
+        plain = Path(os.path.abspath(path))
+        if not plain.is_relative_to(root) or path.resolve(strict=True) != plain:
+            raise ValueError(f'expected a local path without links inside {root}: {path}')
+        return plain
+
+    def take_sources(base):
+        # A glob of just the files loses empty folders called e.g. Missing.antt.
+        # Reject what prove would refuse or report as left out before making the copy.
+        try:
+            mode = base.lstat().st_mode
+        except FileNotFoundError:
+            return
+        if not stat.S_ISDIR(mode):
+            raise ValueError(f'expected a plain folder: {base}')
+        pending = [base]
+        while pending:
+            for path in pending.pop().iterdir():
+                mode = path.lstat().st_mode
+                if stat.S_ISDIR(mode):
+                    if base.name != 'src' and cargo.stray_hint(path.name, is_folder=True):
+                        raise ValueError(f'prove would leave out the folder {path}')
+                    pending.append(path)
+                elif stat.S_ISREG(mode):
+                    files[path.relative_to(root).as_posix()] = path.read_bytes()
+                else:
+                    raise ValueError(f'not a regular input: {path}')
+
+    def take(folder):
+        file = inside(folder / cargo.MANIFEST)
+        data = files[file.relative_to(root).as_posix()] = file.read_bytes()
+        manifest = cargo._manifest_json(data.decode())
+        if not isinstance(manifest, dict) or not isinstance(manifest.get('crates'), dict):
+            raise ValueError(f'expected a package with crates in {file}')
+        for name, entry in manifest['crates'].items():
+            if not isinstance(entry, dict):
+                raise ValueError(f'invalid crate {name} in {file}')
+            crate = inside(cargo._crate_path(folder, entry.get('path', '.'), name))
+            for part in cargo._input_folders(False):
+                take_sources(crate / part)
+        return manifest
+
+    folder = inside(root / caller)
+    packages = take(folder).get('packages', {})
+    if not isinstance(packages, dict):
+        raise ValueError(f'invalid packages in {caller}')
+    # The root manifest lists even transitive packages. Never fetch or unpack a dependency.
+    for dep, entry in packages.items():
+        path = entry.get('path') if isinstance(entry, dict) else None
+        if not isinstance(path, str) or Path(path).is_absolute():
+            raise ValueError(f'{dep}: expected a relative path dependency')
+        take(inside(folder / path))
+    write_tree(work, files)
+    args = SimpleNamespace(manifest_path=work / caller / cargo.MANIFEST, offline=True)
+    project = cargo.load_project(args)
+    wanted = cargo.pick_targets(project, args, 'prove')
+    order = cargo.crate_order(project, wanted)
+    if library not in order or project.crates[library].kind != 'lib':
+        raise ValueError(f'{caller} does not use library {library}')
+
+    # One shortest route per affected crate. A route is evidence of a dependency, not of
+    # which clause a proof used. Only cargo-rattle decides what is in the build.
+    routes = {library: [library]}
+    for name in order:
+        if name != library:
+            below = [routes[d] for d in project.crates[name].deps if d in routes]
+            if below:
+                routes[name] = [name, *min(below, key=len)]
+    del routes[library]
+    if not any(name in routes for name in wanted):
+        raise ValueError(f'no caller of {library} in {caller}')
+
+    # A library and its package's binary may share src/. Shared files cannot be
+    # changed on the library side without changing the caller too.
+    def inputs(crate):
+        return {p.relative_to(work).as_posix() for p in
+                cargo._proof_input_files(crate.name, crate.folder, bool(crate.program_of)).values()}
+
+    allowed = inputs(project.crates[library])
+    for name in order:
+        if name != library:
+            allowed.difference_update(inputs(project.crates[name]))
+    variable = {p: files.pop(p) for p in allowed}
+    return Inputs(files, variable, routes, order)
+
+
+def proof_result(lines, exit_code, routes, order):
+    """Require a complete prove stream, including a consistent final verdict and process status."""
+    goals, places = {}, {}
+    finish, error = None, None
+    errors = 0
+    for line in lines:
+        try:
+            row = cargo.loads_strict(line.rstrip('\r\n'))
+        except cargo.Refusal as exc:
+            raise ValueError(str(exc)) from exc
+        if not isinstance(row, dict) or row.get('version') != cargo.PROVE_JSON_VERSION or finish is not None:
+            raise ValueError('unknown proof format or output after prove-finished')
+        reason = row.get('reason')
+        if reason == 'prove-finished':
+            finish = row
+        elif reason == 'goal':
+            parts = [row.get(k) for k in ('crate', 'declaration', 'name', 'message')]
+            if not all(isinstance(p, str) and p for p in parts) or row.get('status') not in ('open', 'refused', 'timed_out'):
+                raise ValueError('incomplete goal')
+            key = '::'.join(parts[:3])
+            if key in goals:
+                raise ValueError(f'ambiguous goal: {key}')
+            goals[key] = row['message']
+            places[key] = {k: row.get(k) for k in ('file', 'line', 'column', 'status')}
+        elif reason == 'error' and row.get('severity') != 'warning':
+            errors += 1
+            if error is None:
+                error = row
+        elif reason == 'left-out':
+            return {'status': 'incomplete', 'error': 'prove left files out'}
+    if not finish or finish.get('exit_status') != exit_code or finish.get('target') != cargo.PROOF_TARGET \
+            or finish.get('goals') != len(goals) or finish.get('errors') != errors:
+        raise ValueError('missing or inconsistent prove-finished')
+    verdict = finish.get('verdict')
+    result = {'status': 'incomplete', 'goals': goals, 'places': places}
+    for key in ('errors_found', 'errors_listed', 'left_out', 'taken', 'assumed', 'assumed_may_lack', 'axioms'):
+        if finish.get(key):
+            result['error'] = f'{key}: {finish[key]}'
+            return result
+    if error:
+        result.update(status='refused', crate=error.get('crate'), error=error.get('message'))
+    elif verdict == 'proved' and exit_code == 0 and not goals:
+        checked = finish.get('checked', [])
+        if not isinstance(checked, list) or any(
+                not isinstance(c, dict) or not all(isinstance(c.get(k), str) for k in ('crate', 'declaration'))
+                for c in checked):
+            raise ValueError('invalid checked list')
+        result.update(status='proved', checked=[f"{c['crate']}::{c['declaration']}" for c in checked])
+    elif verdict == 'timed_out' or any(p['status'] == 'timed_out' for p in places.values()):
+        result['status'] = 'timeout'
+    elif verdict == 'refused' and exit_code == cargo.FAILED and goals:
+        failed = {key.split('::', 1)[0] for key in goals}
+        result['status'] = 'open' if failed.issubset(routes) else 'blocked'
+        # prove stops at the first crate whose theorem fails. The packages above
+        # it have no verdict; don't let the absence of their goals look like a fix.
+        if len(failed) == 1 and (name := next(iter(failed))) in order:
+            result['not_reached'] = order[order.index(name) + 1:]
+    else:
+        result['error'] = finish.get('message') or f'no verdict ({verdict})'
+    return result
+
+
+def prove_package(args, caller, work, log, inputs):
+    command = [sys.executable, '-B', cargo.__file__, 'prove', '--compiler', str(args.package.resolve()),
+               '--offline', '--no-cache', '--no-values', '--no-unfold', '--message-format', 'json', '-j', '1']
+    with log.with_suffix('.jsonl').open('wb') as out, log.with_suffix('.log').open('wb') as err:
+        with subprocess.Popen(command, cwd=work / caller, stdout=out, stderr=err, start_new_session=True,
+                              env={**os.environ, 'CARGO_RATTLE_HOME': str(work.parent / 'home')}) as process:
+            try:
+                code = process.wait(timeout=args.timeout)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
+                os.killpg(process.pid, signal.SIGKILL)
+                if isinstance(exc, KeyboardInterrupt):
+                    raise
+                return {'status': 'timeout'}
+    with log.with_suffix('.jsonl').open(encoding='utf-8') as stream:
+        result = proof_result(stream, code, inputs.routes, inputs.order)
+    # A dependency next to the root package can have an absolute path in prove's JSON.
+    # Report paths in the input tree, not in the temporary copy that is about to go away.
+    for place in result.get('places', {}).values():
+        if place['file']:
+            path = (work / caller / place['file']).resolve()
+            place['file'] = path.relative_to(work).as_posix() if path.is_relative_to(work) else None
+    return result
+
+
+def review_project(args, caller, logs, result):
+    if caller.is_absolute() or '..' in caller.parts:
+        raise ValueError('expected a relative path to a caller package')
+    with tempfile.TemporaryDirectory(prefix='callers-') as tmp:
+        base = Path(tmp).resolve()
+        work = [base / side / 'tree' for side in ('before', 'after')]
+        old, new = [freeze(root, caller, args.library, folder)
+                    for root, folder in zip((args.before, args.after), work)]
+        if old.fixed != new.fixed or old.routes != new.routes or old.order != new.order:
+            result.update(status='caller changed', files=sorted(
+                p for p in old.fixed.keys() | new.fixed.keys() if old.fixed.get(p) != new.fixed.get(p)))
+            return 2
+        result.update(caller_digest=digest(old.fixed), routes=old.routes, order=old.order,
+                      changed_contracts=findings(old.library, new.library, ''),
+                      changed_files=sorted(p for p in old.library.keys() | new.library.keys()
+                                           if old.library.get(p) != new.library.get(p)))
+        logs.mkdir()
+        for side, tree, inputs in zip(('before', 'after'), work, (old, new)):
+            result[side] = prove_package(args, caller, tree, logs / side, inputs)
+            result[side].update(library_digest=digest(inputs.library), log=f'{logs.name}/{side}.log')
+        comparison, code = compare(result['before'], result['after'])
+        result.update(comparison)
+        return code
+
+
+def review_packages(args, report):
+    kit = cargo.Kit.load(SimpleNamespace(exe=args.package.resolve() / 'rattle'), sealed=False)
+    report.update(library=args.library, projects=[], kit=kit.json_sha, compiler=kit.data['compiler_sha256'],
+                  target=cargo.PROOF_TARGET, scope='fresh cargo rattle prove of each named package; no tests executed')
+    code = 0
+    for i, caller in enumerate(args.caller, 1):
+        result = {'caller': caller.as_posix(), 'status': 'incomplete'}
+        report['projects'].append(result)
+        try:
+            code = max(code, review_project(args, caller, args.out / str(i), result))
+        except (OSError, ValueError, SystemExit) as exc:
+            result['error'] = str(exc)
+            code = 2
+    if not kit.still_whole():
+        report['projects'].clear()
+        raise ValueError('the proof kit or compiler changed during the comparison')
+    report['status'] = 'incomplete' if code == 2 else 'compared'
+    return code
+
+
+def markdown(report):
+    """Indented code, not active Markdown from source text, paths or diagnostics."""
+    lines = ['### Caller proofs: ' + report['status'], '', report['scope'], '']
+
+    def show(text):
+        lines.extend('    ' + row for row in text.splitlines())
+
+    if report.get('error'):
+        show(report['error'])
+    for project in report.get('projects', [report]):
+        show(f"{project.get('caller', 'caller')}: {project['status']}")
+        for change in project.get('changed_contracts', []):
+            show(f"  {change['side']} {change['file']}:{change['line']}  {change['subject']}  {change['what']}")
+            if change.get('before') or change.get('after'):
+                show(f"    {change['before'] or '∅'} → {change['after'] or '∅'}")
+        for row in project.get('observations', []):
+            key = row['goal']
+            side = project['after'] if row['after'] == 'open' else project['before']
+            route = project.get('routes', {}).get(key.split('::', 1)[0])
+            show(f"  {key}  {row['before']} → {row['after']}  {side['goals'][key]}")
+            place = side.get('places', {}).get(key)
+            if place and place['file']:
+                show(f"    {place['file']}:{place['line']}")
+            if route:
+                show('    dependency: ' + ' → '.join(route))
+        for side in ('before', 'after'):
+            if side in project:
+                run = project[side]
+                show(f"  {side}: {run['status']}  {run.get('error', run.get('log', ''))}".rstrip())
+                if run.get('not_reached'):
+                    show('    not reached: ' + ', '.join(run['not_reached']))
+                if run['status'] == 'blocked':
+                    for goal in run['goals']:
+                        show('    stopped at: ' + goal)
+        if project is not report and project.get('error'):
+            show(project['error'])
+        for path in project.get('files', []):
+            show('  changed: ' + path)
+        lines.append('')
+    return '\n'.join(lines)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ['before', 'after']:
         p.add_argument(name, type=Path)
-    for name in ['package', 'caller', 'out']:
+    for name in ['package', 'out']:
         p.add_argument('--' + name, type=Path, required=True)
-    p.add_argument('--timeout', type=int, default=300, help='seconds per compiler step')
+    p.add_argument('--caller', type=Path, required=True, action='append', help='relative path; repeat for packages')
+    p.add_argument('--library', help='compare local Rattle.json projects, changing only this library crate')
+    p.add_argument('--format', choices=['json', 'markdown'], default='json')
+    p.add_argument('--timeout', type=int, default=300, help='seconds per package run, or per compiler step for core')
     args = p.parse_args()
+    if len(set(args.caller)) != len(args.caller):
+        p.error('name each caller only once')
+    if not args.library and len(args.caller) != 1:
+        p.error('more than one --caller needs --library')
     if args.timeout <= 0 or args.out.exists():
         p.error('use a positive timeout and a new output directory')
     args.out.mkdir(parents=True)
     report = {'status': 'incomplete', 'scope': 'caller theorem and typing only; core contracts assumed'}
     try:
-        code = review(args, report)
+        if args.library:
+            code = review_packages(args, report)
+        else:
+            args.caller, = args.caller
+            code = review(args, report)
     except (OSError, ValueError, SystemExit) as exc:
         report['error'] = str(exc)
         code = 2
     data = json.dumps(report, indent=2, ensure_ascii=False)
     (args.out / 'report.json').write_text(data + '\n', encoding='utf-8')
-    print(data)
+    print(markdown(report) if args.format == 'markdown' else data)
     return code
 
 
