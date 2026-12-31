@@ -1180,6 +1180,118 @@ class StatusTests(ProveBase):
         notes = {f["name"]: f["notes"] for c in self.report()["crates"] for f in c["functions"]}
         self.assertIn("trait's impl", " ".join(notes["app::Used::over"]))
 
+    def test_impl_spellings_match_compiler_for_lifetimes_generics_paths_levels_and_duplicates(self):
+        # Matches `rattle/compiler/resolve/src/collect/impl_name.rt` and `fresh_path`:
+        # lifetimes, generic/const params, trait paths, `as Name`, `where`/`logic` clauses,
+        # `level` argument elision, polarity `!`, and repeated impl headers in one module.
+        cases = [
+            (["impl", "<", "'", "a", ">", "Parser", "<", "'", "a", ">"], "impl-Parser-a"),
+            (["impl", "<", "T", ">", "Boxed", "<", "T", ">", "where", "T", ":", "Copy"], "impl-Boxed-T"),
+            (["impl", "<", "T", ",", "const", "N", ":", "usize", ">", "Drop", "for", "[", "T", ";", "N", "]"],
+             "impl-Drop-for-T-N"),
+            (["impl", "crate", "::", "fmt", "::", "Debug", "for", "Declined"],
+             "impl-crate-fmt-Debug-for-Declined"),
+            (["impl", "Ord", "for", "Point", "as", "ByX", "where", "Point", ":", "Copy"],
+             "impl-Ord-for-Point-as-ByX"),
+            (["impl", "<", "level", "a", ",", "level", "b", ">", "Has", "for", "Two", "<", "a", ",", "b", ">",
+              "where", "b", ">=", "a", "+", "1"], "impl-Has-for-Two"),
+            (["impl", "<", "level", "l", ",", "T", ">", "Owns", "for", "Owner", "<", "T", ">", "logic", "l"],
+             "impl-Owns-for-Owner-T"),
+            (["impl", "<", "'", "a", ",", "level", "m", ",", "T", ">", "Drop", "<", "m", ">", "for",
+              "MutSlice", "<", "'", "a", ",", "T", ">"], "impl-Drop-for-MutSlice-a-T"),
+            (["impl", "!", "Send", "for", "Cell"], "impl-Send-for-Cell"),
+            (["impl", "&", "'", "_", "Foo"], "impl-Foo"),
+        ]
+        for head, expected in cases:
+            with self.subTest(head=head):
+                self.assertEqual(cargo_rattle._impl_spelling(head), expected)
+
+        text = (
+            self.GOOD
+            + "mod inner {\n"
+            + "    pub struct Parser<'a> { pub bytes: &'a [u8] }\n"
+            + "    impl<'a> Parser<'a> {\n"
+            + "        #[total]\n"
+            + "        pub fn len(&self) -> usize ensures { result \u2261 0 } { 0 }\n"
+            + "    }\n"
+            + "    pub struct Pair<T> { pub x: T }\n"
+            + "    impl<T> Pair<T> where T: Copy {\n"
+            + "        #[total]\n"
+            + "        pub fn first(&self) -> T ensures { result \u2261 self.x } { self.x }\n"
+            + "    }\n"
+            + "    #[cfg(test)]\n"
+            + "    impl<T> Pair<T> {\n"
+            + "        fn test_only(&self) -> usize { 0 }\n"
+            + "    }\n"
+            + "    impl<T> Pair<T> {\n"
+            + "        #[total]\n"
+            + "        pub fn second(&self) -> T ensures { result \u2261 self.x } { self.x }\n"
+            + "    }\n"
+            + "    pub trait Tr { #[total] fn m(&self) -> u8 ensures { result \u2261 1 } { 1 } }\n"
+            + "    impl inner::Tr for Pair<u8> as Custom where u8: Copy {\n"
+            + "        fn m(&self) -> u8 { 1 }\n"
+            + "    }\n"
+            + "}\n"
+            + "#[unconfined]\nfn main() {}\n"
+        )
+        states = self.trap(
+            {"src/main.rt": text},
+            [
+                "good",
+                "main",
+                "inner-impl-Parser-a-len",
+                "inner-impl-Pair-T-first",
+                "inner-impl-Pair-T-2-second",
+                "inner-Tr-m",
+                "inner-impl-inner-Tr-for-Pair-u8-as-Custom-m",
+            ],
+        )
+        self.assertEqual(
+            states,
+            {
+                "app::good": "proved",
+                "app::main": "no-contract",
+                "app::inner::Parser::len": "proved",
+                "app::inner::Pair::first": "proved",
+                "app::inner::Pair::second": "proved",
+                "app::inner::Tr::m": "proved",
+                "app::inner::Pair::m": "no-contract",
+            },
+        )
+        # Missing the `-a` suffix must NOT falsely claim `proved`.
+        stale = self.trap(
+            {"src/main.rt": text},
+            ["good", "main", "inner-impl-Parser-len"],
+        )
+        self.assertEqual(stale["app::inner::Parser::len"], "unproved")
+
+    def numbered(self, between, first, listed):
+        """The states of the two `len`s of `impl Foo<u8>` and `impl Foo<(u8,)>`, with FIRST before them."""
+        method = "{ #[total] pub fn len(&self) -> u8 ensures { result \u2261 0 } { 0 } }\n"
+        text = (self.GOOD + "pub struct Foo<T> { x: T }\n" + between + first
+                + "impl Foo<u8> " + method + "impl Foo<(u8,)> " + method + "#[unconfined]\nfn main() {}\n")
+        self.trap({"src/main.rt": text}, ["good", "main"] + listed)
+        return [f["state"] for c in self.report()["crates"] for f in c["functions"] if f["name"].endswith("::len")]
+
+    def test_an_impl_under_a_cfg_leaves_the_numbers_of_its_spelling_open(self):
+        states = self.numbered("", '#[cfg(feature = "wide")]\nimpl Foo<&u8> {}\n', ["impl-Foo-u8-2-len"])
+        self.assertEqual(len(states), 2)
+        self.assertNotIn("proved", states)
+        both = ["impl-Foo-u8-len", "impl-Foo-u8-2-len"]
+        states = self.numbered("", '#[cfg(feature = "wide")]\nimpl Foo<&u8> {}\n', both)
+        self.assertNotIn("proved", states)
+
+    def test_a_macro_call_leaves_the_numbers_of_a_repeated_spelling_open(self):
+        states = self.numbered("macro_rules! make { () => {} }\n", "make!();\n",
+                               ["impl-Foo-u8-len", "impl-Foo-u8-2-len"])
+        self.assertEqual(len(states), 2)
+        self.assertNotIn("proved", states)
+
+    def test_the_number_of_an_impl_does_not_say_which_of_its_spelling_it_is(self):
+        self.assertEqual(self.numbered("", "", ["impl-Foo-u8-len", "impl-Foo-u8-2-len"]), ["proved", "proved"])
+        for one in (["impl-Foo-u8-len"], ["impl-Foo-u8-2-len"]):
+            self.assertEqual(self.numbered("", "", one), ["unproved", "unproved"])
+
     def test_the_names_that_the_proof_gave_are_part_of_the_record_and_a_bad_list_is_damage(self):
         self.stand()
         record = self.stored_record()
