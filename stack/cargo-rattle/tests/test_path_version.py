@@ -119,6 +119,14 @@ class PathVersion(Base):
         code, out, err = self.run_in(self.app, *self.update)
         self.assertEqual((code, "nothing to update" in out), (0, True), out + err)
         self.assertEqual((self.app / "Rattle.lock.json").read_bytes(), lock)
+        for requires in (None, []):  # one that says nothing, as after a merge by hand, is no word
+            damaged = json.loads(lock)
+            damaged["packages"][0]["requires"] = requires
+            write(self.app / "Rattle.lock.json", json.dumps(damaged))
+            code, _, err = self.run_in(self.app, *self.update)
+            self.assertEqual(code, 1, err)
+            self.assertIn("util: Rattle.json in %s: " % manifest.parent.as_posix(), err)
+        write(self.app / "Rattle.lock.json", lock.decode())
         file = self.app / "Rattle.json"
         program = file.read_text(encoding="utf-8")
         write(file, program.replace("../util", "../fork"))  # of this folder the lock says nothing
