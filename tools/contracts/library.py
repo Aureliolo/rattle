@@ -889,9 +889,16 @@ def main(argv):
     ap.add_argument("--check", action="store_true", help="compare with silent.txt")
     ap.add_argument("--write", action="store_true", help="shorten silent.txt and write LIBRARY.md")
     args = ap.parse_args(argv)
+    if not os.path.isdir(args.root):  # as unproved.py: no folder is not a library without functions (--write would empty the list)
+        print(f"error: {args.root}: library folder does not exist")
+        return 1
     rows = survey(args.root)
     if args.json:
-        write(args.json, "".join(json.dumps(row.as_dict(), ensure_ascii=False) + "\n" for row in rows))
+        try:
+            write(args.json, "".join(json.dumps(row.as_dict(), ensure_ascii=False) + "\n" for row in rows))
+        except OSError as e:
+            print(f"error: {args.json} cannot be written: {e.strerror or e}")
+            return 1
     if args.write:
         listed = read_list()
         write(SILENT, HEADER + "".join(line + "\n" for line in (silent_lines(rows) if listed is None else shortened(rows, listed))))
