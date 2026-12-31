@@ -121,9 +121,29 @@ def starts_clause(toks, i):
     return toks[i][0] in CLAUSES and i + 1 < len(toks) and (toks[i + 1][0] in ("{", "*") or is_name(toks[i + 1][0]))
 
 
-def until(toks, i, stops=()):
-    """The index of the next clause, body, `;` or stop that no bracket holds, or the end."""
-    while i < len(toks) and toks[i][0] not in ("{", ";") and toks[i][0] not in stops and not starts_clause(toks, i):
+def starts_logic(toks, i):
+    """`logic` followed by a level name, not a type itself named `logic`."""
+    if toks[i][0] != "logic" or i + 1 == len(toks):
+        return False
+    name = toks[i + 1][0]
+    return is_name(name) and name not in ("where", "for") and not starts_clause(toks, i + 1)
+
+
+def starts_where(toks, i):
+    """A predicate list may start with `logic l` without `where`."""
+    return toks[i][0] == "where" or starts_logic(toks, i)
+
+
+def starts_body(toks, i):
+    """The braces in a level bound such as `l >= { m + 1 }` still belong to the header."""
+    return toks[i][0] == "{" and not (i >= 2 and toks[i - 2][0] == ">" and toks[i - 1][0] == "=")
+
+
+def until(toks, i, *, before_where=False):
+    """The index of the next clause, body or `;`, stopping also at predicates for a return type."""
+    while i < len(toks) and toks[i][0] != ";" and not starts_body(toks, i) and not starts_clause(toks, i):
+        if before_where and starts_where(toks, i):
+            break
         i = over(toks, i)
     return i
 
@@ -152,9 +172,9 @@ def read_fn(toks, i, line):
     end = match_close(toks, i, "(", ")")
     item.parameters, i = split(toks[i + 1 : end]), end + 1
     if i + 1 < len(toks) and toks[i][0] == "-" and toks[i + 1][0] == ">":
-        end = until(toks, i + 2, ("where",))
+        end = until(toks, i + 2, before_where=True)
         item.returns, i = toks[i + 2 : end], end
-    if i < len(toks) and toks[i][0] == "where":
+    if i < len(toks) and starts_where(toks, i):
         end = until(toks, i + 1)
         item.head, i = item.head + toks[i:end], end
     while i < len(toks) and starts_clause(toks, i):
@@ -228,7 +248,7 @@ def read_type(toks, i, line):
     """A type, a constant or a static, up to its `;` or the end of its fields."""
     item, end = Item(toks[i][0], toks[i + 1][0], line), i + 2
     while end < len(toks) and toks[end][0] != ";":
-        has_ended = toks[end][0] == "{" and item.kind in ("struct", "enum", "union")
+        has_ended = starts_body(toks, end) and item.kind in ("struct", "enum", "union")
         end = over(toks, end) if toks[end][0] in OPEN else end + 1
         if has_ended:
             break
@@ -239,8 +259,8 @@ def read_type(toks, i, line):
 def read_scope(toks, i, line):
     """A `mod`, `trait`, `impl` or `extern`, with its items if it has a block."""
     end = i + 1
-    while end < len(toks) and toks[end][0] not in ("{", ";"):
-        end = angle_end(toks, end) if toks[end][0] == "<" else end + 1
+    while end < len(toks) and toks[end][0] != ";" and not starts_body(toks, end):
+        end = over(toks, end)
     item = Item(toks[i][0], toks[i + 1][0], line)
     item.head, item.is_inline = toks[i + 1 : end], end < len(toks) and toks[end][0] == "{"
     if not item.is_inline:
@@ -338,8 +358,8 @@ def signature_types(item):
                     break
     elif item.kind in ("struct", "enum", "union") and head:
         i = angle_end(head, 0) if head[0][0] == "<" else 0
-        if i < len(head) and head[i][0] == "where":
-            while i < len(head) and head[i][0] != "{":
+        if i < len(head) and starts_where(head, i):
+            while i < len(head) and not starts_body(head, i):
                 i = over(head, i)
         yield head[:i]
         if i == len(head):
@@ -565,6 +585,9 @@ class Library:
         for toks in signature_types(part):
             i = 0
             while i < len(toks):
+                if starts_logic(toks, i):
+                    i += 2
+                    continue
                 word = toks[i][0]
                 i += 1
                 if not is_name(word):
@@ -667,7 +690,7 @@ def impl_parts(head):
     while i < end:
         if head[i][0] == "for" and middle is None and i > first and head[i + 1][0] != "<":
             middle = i
-        elif head[i][0] == "where":
+        elif starts_where(head, i):
             end = i
         i = over(head, i)
     if middle is None:

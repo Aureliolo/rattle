@@ -264,6 +264,93 @@ pub fn both(p: (&mut u8, &mut u8)) ensures { (specs.pair p).0 } {}
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::least"], [])
         self.assertEqual(self.lacks["core::macros::numbers!::$name"], ["result"])
 
+    def test_the_semicolon_in_an_array_does_not_end_its_impl(self):
+        source = """
+impl<T, const N: usize> [T; N] {
+    pub const fn as_slice(&self) -> &[T] ensures { result.now ≡ self.now } { self }
+    pub fn as_mut_slice(&mut self) -> &mut [T] ensures { result.old ≡ self.old } { self }
+    pub(crate) fn internal(&self) -> usize { N }
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual({r.path: r.lacks for r in library.survey(root)}, {
+                "core::<[T; N]>::as_slice": [], "core::<[T; N]>::as_mut_slice": ["self"],
+            })
+
+    def test_a_logic_predicate_and_ghost_do_not_swallow_later_exports(self):
+        # As in alloc::alloc::by_layout: a function without a return type
+        # precedes the other functions of a private module.
+        source = """
+mod by_layout {
+    pub unsafe fn dealloc<level l>(block: *mut u8)
+        logic l
+        ghost shape: { specs.Shape }
+        requires* { specs.block {l} block shape }
+    {}
+    pub unsafe fn grow(block: *mut u8) -> *mut u8 { block }
+    pub fn fail() -> ! { loop {} }
+    pub fn internal() -> u8 { 0 }
+}
+pub use by_layout::{dealloc, grow as realloc, fail};
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"alloc/src/lib.rt": source})
+            rows = library.survey(root)
+        self.assertEqual([(row.name, row.has_body) for row in rows], [("dealloc", True), ("fail", True), ("grow", True)])
+        self.assertEqual(library.silent_lines(rows), ["alloc::by_layout::grow: result"])
+
+    def test_logic_predicates_are_not_results_or_bodies(self):
+        source = """
+pub fn clear<level l>(x: &mut u8) logic l ensures { x.new ≡ 0 } { *x = 0; }
+pub fn reset<level l>(x: &mut u8) -> () logic l { *x = 0; }
+pub fn halt<level l>() -> ! logic l { loop {} }
+pub fn set<level l, level m>(x: &mut u8) where l >= { m + 1 }, logic l
+    ensures { x.new ≡ 1 } { *x = 1; }
+pub struct logic;
+pub fn value() -> logic ensures { result ≡ types.logic } { logic }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            outputs = {row.name: row.said for row in library.survey(root)}
+        self.assertEqual(outputs, {"clear": {"x": True}, "reset": {"x": False}, "halt": {},
+                                   "set": {"x": True}, "value": {"result": True}})
+
+    def test_level_predicates_do_not_expose_private_owners_or_fields(self):
+        source = """
+mod inner {
+    pub struct Ticket;
+    impl Ticket { pub fn id(&self) -> u8 { 8 } }
+    pub struct Label;
+    impl Label { pub fn name(&self) -> u8 { 1 } }
+}
+use inner::Label as logic;
+struct Private;
+impl<level l> Private logic l { pub fn hidden(&self) -> u8 { 0 } }
+pub struct Holder<level l> logic l { ticket: inner::Ticket }
+impl<level l> Holder<l> logic l { pub fn get(&self) -> u8 { self.ticket.id() } }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(root)), ["core::<Holder<l>>::get: result"])
+
+    def test_a_braced_level_bound_does_not_hide_public_fields_or_methods(self):
+        source = """
+mod inner {
+    pub struct Ticket;
+    impl Ticket { pub fn id(&self) -> u8 { 8 } }
+}
+pub struct Holder<level l, level m> where l >= { m + 1 }, logic l { pub ticket: inner::Ticket }
+impl<level l, level m> Holder<l, m> where l >= { m + 1 }, logic l {
+    pub fn get(&self) -> u8 { self.ticket.id() }
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(root)), [
+                "core::<Holder<l, m>>::get: result", "core::inner::Ticket::id: result",
+            ])
+
     def test_a_facade_can_reexport_a_name_through_a_long_import_chain(self):
         with tempfile.TemporaryDirectory() as folder:
             source = ["mod m0 { pub fn value() -> u8 { 7 } pub fn other() -> u8 { 0 } }"]
