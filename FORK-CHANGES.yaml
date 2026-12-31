@@ -860,7 +860,7 @@ files:
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call of a variadic import calls its own import (#879)"}
   - {"path": "rattle/compiler/elaborate/src/emit.rt", "change": "edited", "why": "Give a call its result type (#879)"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
-  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879). State when derived Option, Result and Poll equality terminates (#452)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879). State when derived Option, Result, Poll and ControlFlow equality terminates (#452)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
   - {"path": "rattle/compiler/proving/descriptions/src/named.rt", "change": "edited", "why": "Describe a function pointer that binds a lifetime, such as `fn(&u8)`, where a bound asks for its Fn witness"}
   - {"path": "rattle/compiler/proving/descriptions/src/witnesses.rt", "change": "edited", "why": "Describe the `Output` of such a function pointer where a future's type mentions it (#1379)"}
@@ -2273,8 +2273,8 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it"}
-  - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Describe equality of matching Some, Ok, Err and Ready payloads for derived Option, Result and Poll equality (#452)"}
-  - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Require termination only for the two payloads compared by derived Option, Result and Poll equality (#452)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Describe equality of matching Some, Ok, Err, Ready, Break and Continue payloads for derived Option, Result, Poll and ControlFlow equality (#452)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Require termination only for the two payloads compared by derived Option, Result, Poll and ControlFlow equality (#452)"}
   - {"path": "rattle/compiler/syntax/expand/src/splice/appending.rt", "change": "edited", "why": "A macro's path takes no generic arguments"}
   - {"path": "rattle/tests/dialect/inferred_operands/src/main.rs", "change": "edited", "why": "Test an empty `<>` after `Self` in a value, in a pattern and before a member of a type with no size, and `<Self>::width::<u32>()` there"}
   - {"path": "rattle/compiler/syntax/lemmas/Grammar/Items/Prefixes.antt", "change": "edited", "why": "The grammar lemma for an attribute name that is a path (#6)"}
