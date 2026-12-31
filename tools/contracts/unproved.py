@@ -194,17 +194,23 @@ def _is_test_marked(marks: Iterable[str]) -> bool:
     return any(m == "test" or m == "cfg ( test )" for m in marks)
 
 
-def _skip_fn_header(toks: Sequence[Token], i: int) -> int:
-    """Return index of `{` or `;` after a `fn` signature and its contract clauses."""
+def _skip_fn_header(toks: Sequence[Token], i: int, nested: list[ParsedItem]) -> int:
+    """Collect items in parameter and result types, stopping before the body."""
     n = len(toks)
     i += 2  # past `fn` and name
     if i < n and toks[i][0] == "<":
         i = angle_end(toks, i)
     if i >= n or toks[i][0] != "(":
         return i
-    i = match_close(toks, i, "(", ")") + 1
+    end = match_close(toks, i, "(", ")")
+    if any(toks[j][0] == "{" for j in range(i + 1, end)):
+        nested.extend(_field_items(toks[i + 1 : end], False))
+    i = end + 1
     if i + 1 < n and toks[i][0] == "-" and toks[i + 1][0] == ">":
-        i = until(toks, i + 2, ("where",))
+        start = i + 2
+        i = until(toks, start, ("where",))
+        if any(toks[j][0] == "{" for j in range(start, i)):
+            nested.extend(_parse_body_items(toks[start:i]))
     if i < n and toks[i][0] == "where":
         i = until(toks, i + 1)
     while i < n and starts_clause(toks, i):
@@ -220,10 +226,26 @@ def _parse_body_items(toks: Sequence[Token]) -> list[ParsedItem]:
     return parse_items(toks, in_body=True)
 
 
+def _variants(toks: Sequence[Token]) -> Iterable[Sequence[Token]]:
+    """At variant level `<` can shift or compare. Only `::<...>` opens arguments there."""
+    i = start = 0
+    while i < len(toks):
+        t = toks[i][0]
+        if t == ",":
+            yield toks[start:i]
+            start = i + 1
+        if t in OPEN or (t == "<" and i >= 2 and toks[i - 2][0] == toks[i - 1][0] == ":"):
+            i = over(toks, i)
+        else:
+            i += 1
+    if start < len(toks):
+        yield toks[start:]
+
+
 def _field_items(fields: Sequence[Token], variants: bool) -> list[ParsedItem]:
     """A cfg on one field or variant must not hide the next one or expose a test-only block."""
     found = []
-    for field in split(fields):
+    for field in _variants(fields) if variants else split(fields):
         first = after_attributes(field)
         i = 0
         marks = []
@@ -275,11 +297,11 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
         item: ParsedItem | None = None
         if t == "fn" and a0 and is_name(a0):
             # Avoid matching `fn(...)` function pointer types (where a0 == "(").
-            body_idx = _skip_fn_header(toks, i)
             nested: list[ParsedItem] = []
+            body_idx = _skip_fn_header(toks, i, nested)
             if body_idx < n and toks[body_idx][0] == "{":
                 close = match_close(toks, body_idx, "{", "}")
-                nested = _parse_body_items(toks[body_idx + 1 : close])
+                nested.extend(_parse_body_items(toks[body_idx + 1 : close]))
                 i = close + 1
             elif body_idx < n and toks[body_idx][0] == ";":
                 i = body_idx + 1
@@ -345,7 +367,8 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
                 out.extend(_parse_body_items(toks[i + 2 : end]))
             i = end + 1
             continue
-        elif t in ("struct", "enum", "union", "type") and a0 and is_name(a0):
+        elif (t in ("struct", "enum", "union", "type") and a0 and is_name(a0)
+              and (t != "union" or a1 in ("<", "where", "{"))):  # `union` can also be a value
             end = i + 2
             while end < n and toks[end][0] != ";":
                 has_ended = toks[end][0] == "{" and t in ("struct", "enum", "union")

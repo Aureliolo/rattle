@@ -257,6 +257,20 @@ struct Bounded<T> where T: Fn(u8) + Size<{ fn bound() {} 2 }> {
                 for crate, region, file in [("gpu", "proved = False", "lib.rt"), ("core", "raw", "raw.rt")]
                 for name in ("size", "align", "tag", "pair_size", "bound", "width")
             })
+    def test_variant_expressions_do_not_swallow_or_expose_the_next_item(self):
+        source = """
+enum A { #[cfg(test)] X = 8, Y = { fn a() {} 2 } }
+enum B { #[cfg(test)] X = 1 << 3, Y = { fn b() {} 2 } }
+enum C { X = 1 << 3, #[cfg(test)] Y = { fn test_only() {} 2 } }
+enum D { V(#[cfg(test)] [u8; { fn test_only() {} 1 }]) }
+enum E { #[cfg(test)] X = size::<u8, [u8; { fn test_only() {} 1 }]>(), Y = { fn e() {} 2 } }
+fn h() { #[cfg(test)] let b = union as usize < 3; fn real() {} }
+fn f(x: [u8; { const fn a_size() -> usize { 4 } a_size() }]) -> [u8; { fn b_size() {} 1 }] { fn body() {} }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD, "gpu/src/lib.rt": source})
+            self.assertCountEqual([key[3] for key in unproved.scan_library(root)],
+                                  ["a", "b", "e", "h", "real", "f", "a_size", "b_size", "body"])
     def test_same_count_name_swap_fails(self) -> None:
         tmp, root, lockfile = self.build_fixture()
         try:
