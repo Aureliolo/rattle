@@ -649,20 +649,31 @@ def outputs_of(fn):
     returns = [t for t, _ in fn.returns]
     out = [] if returns in ([], ["(", ")"], ["!"]) else ["result"]
     for parameter in fn.parameters:
+        parameter = parameter[after_attributes(parameter):]
         words = [t for t, _ in parameter]
         if ":" in words:
             cut = words.index(":")
-            name, of = [w for w in words[:cut] if w not in ("mut", "ref")], words[cut + 1 :]
+            name, ty = [w for w in words[:cut] if w not in ("mut", "ref")], parameter[cut + 1 :]
         elif "self" in words:
-            name, of = ["self"], words[: words.index("self")]
+            name, ty = ["self"], parameter[: words.index("self")]
         else:
             continue
-        while of[:1] == ["("]:
-            of = of[1:]
-        if of[1:2] == ["'"]:
-            of = of[:1] + of[3:]
-        is_pinned = name == ["self"] and "Pin" in of and any(of[i : i + 2] == ["&", "mut"] or of[i] == "&" and of[i + 3 : i + 4] == ["mut"] for i in range(len(of)))
-        if len(name) == 1 and (of[:2] == ["&", "mut"] or is_pinned):
+        # A parenthesized type is still a loan. A tuple, even a one-tuple, is not.
+        while ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
+            inner = ty[1:-1]
+            if not inner or inner[-1][0] == "," or len(split(inner)) != 1:
+                break
+            ty = inner
+        of = [t for t, _ in ty]
+        # Pin<&mut Self> as a receiver, but not Pin<&Wrapper<&mut T>>.
+        if name == ["self"] and "<" in of and of[0] != "&":
+            opening = of.index("<")
+            if opening and of[opening - 1] == "Pin" and of[-1] == ">":
+                of = strip_parens(of[opening + 1 : -1])
+        if len(name) != 1 or of[:1] != ["&"]:
+            continue
+        start = 3 if of[1:2] == ["'"] else 1
+        if of[start : start + 1] == ["mut"] or of[start : start + 2] == ["pin", "mut"]:
             out += name
     return out
 
