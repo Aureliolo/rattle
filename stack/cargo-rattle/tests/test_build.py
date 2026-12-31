@@ -1439,6 +1439,22 @@ class Run(Base):
         self.assertFalse(kwargs.get("shell"))
 
 
+class Jobs(Base):
+    def test_jobs_below_one_or_not_a_number_is_a_usage_error_for_each_command_that_takes_it(self):
+        folder = self.project()
+        for command in ("build", "check", "run", "test", "prove"):
+            for number in ("0", "-5", "abc"):
+                with self.subTest(command=command, number=number):
+                    code, _, err = self.run_in(folder, command, "--jobs", number, "--compiler", str(self.compiler))
+                    self.assertEqual(code, 2, err)
+                    self.assertIn("argument -j/--jobs: has to be a whole number of 1 or more", err)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_jobs_of_one_or_more_is_taken(self):
+        code, _, err = self.build(self.project(), "--jobs", "2")
+        self.assertEqual(code, 0, err)
+
+
 class Clean(Base):
     def test_clean_removes_target_and_counts(self):
         folder = self.two_crates()
