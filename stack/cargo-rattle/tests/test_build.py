@@ -16,6 +16,7 @@ Run: python3 -m unittest discover -s tests -v
 
 import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -481,7 +482,7 @@ class Build(Base):
         self.build(folder)
         names = sorted(p.name for p in (folder / "target/debug").iterdir())
         self.assertEqual(names, [".fingerprint", "hello"])
-        self.assertEqual(sorted(p.name for p in (folder / "target").iterdir()), ["debug"])
+        self.assertEqual(sorted(p.name for p in (folder / "target").iterdir()), ["build.lock", "debug"])  # the lock stays
 
     def test_two_crates_below_a_program_come_first_and_each_sees_what_it_needs(self):
         folder = self.two_crates()
@@ -1574,6 +1575,42 @@ class DuplicateKey(Base):
         self.assertEqual((lines[2]["errors"], lines[2]["warnings"], lines[2]["exit_status"]), (0, 2, 0))
 
 
+class LockWaiting(unittest.TestCase):
+    """`_lock_waiting`: the second command that wants a lock says so once and waits for it, where `_lock_now` refuses."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = self.tmp / "a.lock"
+        self.path.write_bytes(b"")
+
+    def test_a_free_lock_is_taken_and_nothing_is_said(self):
+        with open(self.path, "r+b") as file, mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            cargo_rattle._lock_waiting(file, "waiting")
+        self.assertEqual(err.getvalue(), "")
+
+    def test_a_held_lock_is_waited_for_and_said_once(self):
+        holder = open(self.path, "r+b")
+        real = cargo_rattle._lock_now
+        real(holder)
+        self.addCleanup(holder.close)
+        tries = []
+
+        def lock_now(file):
+            tries.append(file)
+            if len(tries) == 3:
+                holder.close()  # the other command ends after two refusals: one before the line and one in the wait
+            return real(file)
+
+        with open(self.path, "r+b") as file, mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+             mock.patch.object(cargo_rattle, "_lock_now", lock_now):
+            cargo_rattle._lock_waiting(file, "waiting for another one")
+            with open(self.path, "r+b") as third, self.assertRaises(BlockingIOError):
+                real(third)  # it holds the lock now
+        self.assertEqual(len(tries), 3)
+        self.assertEqual(err.getvalue(), "waiting for another one\n")
+
+
 class Clean(Base):
     def test_clean_removes_target_and_counts(self):
         folder = self.two_crates()
@@ -1581,7 +1618,8 @@ class Clean(Base):
         code, _, err = self.clean(folder)
         self.assertEqual(code, 0, err)
         self.assertRegex(err, r"Removed \d+ files, [\d.]+(B|KiB) total")
-        self.assertFalse((folder / "target").exists())
+        # build.lock stays, so that a command that waits for it meets the next one (#1417); it is not counted
+        self.assertEqual(sorted(p.name for p in (folder / "target").iterdir()), ["build.lock"])
         self.assertTrue((folder / "src/main.rt").is_file())
         self.assertTrue((folder / "crates/app_a/src/lib.rt").is_file())
 
