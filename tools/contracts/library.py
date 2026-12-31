@@ -384,6 +384,7 @@ class Library:
             if os.path.isfile(os.path.join(source, "lib.rt")):
                 self.crates[name] = self.load(os.path.join(source, "lib.rt"), source, (name,), None)
         self.reachable, self.seen = set(), set()
+        self.resolving = set()
         for crate in self.crates.values():
             self.reach_module(crate)
         self.reach_signatures()
@@ -436,10 +437,18 @@ class Library:
 
     def lookup(self, module, name, depth=0):
         """What a name means in a module: a Module, an Item or None."""
-        if depth > 12:
-            return None
         if name in module.children or name in module.names:
             return module.children.get(name) or module.names[name]
+        key = (module, name)
+        if key in self.resolving:
+            return None
+        self.resolving.add(key)
+        try:
+            return self.imported(module, name, depth)
+        finally:
+            self.resolving.remove(key)
+
+    def imported(self, module, name, depth):
         leaves = [leaf for use in module.uses for leaf in use.leaves]
         for bound, target in leaves:
             if bound == name:
@@ -459,7 +468,9 @@ class Library:
         path = path[:-1] if path[-1:] == ["self"] else path
         place = module
         for n, part in enumerate(path):
-            if depth > 12 or place is None or not isinstance(place, Module):
+            if depth > MOST_DEPTH * 2:
+                raise ValueError("too many imports while resolving %s" % "::".join(path))
+            if not isinstance(place, Module):
                 return None
             if part in ("crate", "$crate"):
                 place = self.crates.get(module.path[0])

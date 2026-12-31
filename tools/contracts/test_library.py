@@ -210,6 +210,24 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::least"], [])
         self.assertEqual(self.lacks["core::macros::numbers!::$name"], ["result"])
 
+    def test_a_facade_can_reexport_a_name_through_a_long_import_chain(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = ["mod m0 { pub fn value() -> u8 { 7 } pub fn other() -> u8 { 0 } }"]
+            for n in range(1, 14):
+                source.append("mod m%d { pub use crate::m%d::value; }" % (n, n - 1))
+            source.append("pub use m13::value as from_facade;")
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::m0::value: result"])
+
+    def test_a_glob_cycle_leaves_the_other_route_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::source::*; }
+                mod b { pub use crate::a::*; }
+                mod source { pub fn value() -> u8 { 1 } pub fn hidden() -> u8 { 2 } }
+                pub use a::value;
+            """})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
     def test_methods_of_a_supertrait_in_a_private_module(self):
         source = """
 mod hidden {
