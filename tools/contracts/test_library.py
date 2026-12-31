@@ -361,6 +361,18 @@ impl Read for Specified {
             })
             row, = library.survey(folder)
             self.assertEqual((row.file, row.lacks), ("core/src/compat/raw.rt", ["result"]))
+
+    def test_an_inline_path_sets_the_base_for_its_own_path_attributes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {
+                "core/src/lib.rt": "pub mod outer;",
+                "core/src/outer.rt": '#[path = "v2"] pub mod api { pub mod raw; #[path = "read.rt"] pub mod from; }',
+                "core/src/v2/raw.rt": "pub fn raw() -> u8 { 1 }",
+                "core/src/v2/read.rt": "pub fn read() -> u8 { 2 }",
+                "core/src/read.rt": "pub fn unrelated() -> u8 { 3 }",
+            })
+            self.assertEqual(sorted(r.file for r in library.survey(folder)),
+                             ["core/src/v2/raw.rt", "core/src/v2/read.rt"])
     def test_a_link_that_is_kept_as_text_is_followed(self):
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": "pub mod a;", "core/src/a.rt": "../../other/a.rt", "other/a.rt": "pub fn one() -> u8 { 1 }"})

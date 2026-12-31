@@ -395,7 +395,7 @@ class Library:
             raise ValueError("the library's modules hold more than %d characters together" % MOST_CHARS)
         return self.fill(Module(name, parent), read_items(rt_tokens(text)), path, folder)
 
-    def fill(self, module, items, path, folder):
+    def fill(self, module, items, path, folder, *, inline=False):
         self.modules.append(module)
         if len(self.modules) > MOST_MODULES or len(module.path) > MOST_DEPTH:
             raise ValueError("%s: more than %d modules, or modules %d deep" % ("::".join(module.path), MOST_MODULES, MOST_DEPTH))
@@ -406,7 +406,7 @@ class Library:
                 for deeper in inner.items:
                     deeper.module, deeper.file = module, item.file
             if item.kind == "mod":
-                self.fill_child(module, item, path, folder)
+                self.fill_child(module, item, path, folder, folder if inline else os.path.dirname(path))
             elif item.kind == "use":
                 module.uses.append(item)
             elif item.kind == "extern":
@@ -418,13 +418,16 @@ class Library:
                     module.names.setdefault(item.name, item)
         return module
 
-    def fill_child(self, module, item, path, folder):
-        name, inner = module.path + (item.name,), os.path.join(folder, item.name)
+    def fill_child(self, module, item, path, folder, path_base):
+        # Outside an inline module a #[path] starts beside the source file,
+        # even when ordinary children would go under the file's stem.
+        given = next((m.split('"')[1] for m in item.marks if m.startswith('path = "')), None)
+        name = module.path + (item.name,)
+        inner = os.path.join(path_base, given) if given else os.path.join(folder, item.name)
         if item.is_inline:
-            child = self.fill(Module(name, module), item.items, path, inner)
+            child = self.fill(Module(name, module), item.items, path, inner, inline=True)
         else:
-            given = [m.split('"')[1] for m in item.marks if m.startswith('path = "')]
-            places = [os.path.join(os.path.dirname(path), given[0])] if given else [inner + ".rt", os.path.join(inner, "mod.rt")]
+            places = [inner] if given else [inner + ".rt", os.path.join(inner, "mod.rt")]
             found = next((p for p in places if os.path.isfile(p)), None)
             if found is None:
                 return
