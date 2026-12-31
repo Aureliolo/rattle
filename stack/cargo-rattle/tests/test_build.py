@@ -1496,6 +1496,13 @@ class VersionWarning(Base):
         self.assertEqual(code, 0, err)
         self.assertIn(self.BAD, err)
 
+    def test_run_and_test_say_it_too(self):
+        for command in ("run", "test"):
+            with self.subTest(command=command):
+                code, _, err = self.run_in(self.package("banana", command + "ver"), command, "--compiler", str(self.compiler))
+                self.assertEqual(code, 0, err)
+                self.assertEqual(err.count(self.BAD), 1, err)
+
     def test_a_good_version_and_quiet_say_nothing(self):
         code, _, err = self.run_in(self.package("0.1.0"), "check", "--compiler", str(self.compiler))
         self.assertEqual(code, 0, err)
@@ -1531,6 +1538,18 @@ class DuplicateKey(Base):
             self.assertEqual(code, 0, err)
             for key in ("deps", "version"):
                 self.assertEqual(err.count('warning: the key "%s" is there twice in Rattle.json: only the last one is taken' % key), 1, err)
+
+    def test_run_and_test_say_it_too(self):
+        for command in ("run", "test"):
+            with self.subTest(command=command):
+                code, _, err = self.run_in(self.twice(command + "key"), command, "--compiler", str(self.compiler))
+                self.assertEqual(code, 0, err)
+                for key in ("deps", "version"):
+                    self.assertEqual(err.count('warning: the key "%s" is there twice in Rattle.json' % key), 1, err)
+
+    def test_a_key_written_three_times_is_named_once_in_the_order_of_its_first_repeat(self):
+        write(self.work / "Rattle.json", '{"b": 1, "a": 1, "b": 2, "a": 3, "b": 4, "c": 5}')
+        self.assertEqual(cargo_rattle.duplicate_keys(self.work / "Rattle.json"), ["b", "a"])
 
     def test_a_good_manifest_and_quiet_say_nothing_and_the_same_key_in_two_objects_is_no_repeat(self):
         folder = self.project()  # `path` and `deps` of each crate are keys of their own object
