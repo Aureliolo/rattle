@@ -288,7 +288,7 @@ class StatusTests(ProveBase):
         text = self.status()
         for name in ("from_a_doc", "from_a_comment", "from_a_string", "it_runs"):
             self.assertNotIn(name, text)
-        self.assertIn("1 #[test] function is not counted", text)
+        self.assertIn("\n1 function only for tests (`#[test]` or `#[cfg(test)]`) is not counted\n", text)
 
     def test_the_listing_never_says_a_function_was_only_tested(self):
         self.program()
@@ -1124,6 +1124,44 @@ class StatusTests(ProveBase):
                            ["good", "main", "outer", "outer-block-1-nested"])
         self.assertEqual(sorted(states), ["app::good", "app::main", "app::outer"])
 
+    def test_a_file_is_named_from_the_folder_of_the_manifest(self):
+        files = {"crates/one/src/lib.rt": "mod m;\npub fn one() {}\n", "crates/one/src/m.rt": FOREIGN,
+                 "crates/one/src/io.windows.rt": "pub fn f() {}\n", "crates/two/src/lib.rt": "mod gone;\npub fn two() {}\n",
+                 "src/main.rt": "fn main() {}\n"}
+        write_package(self.dir, {"app": {"path": ".", "deps": ["one", "two", "std"]}, "one": {"path": "crates/one"},
+                                 "two": {"path": "crates/two"}}, files)
+        report = self.report()
+        self.assertEqual({f["name"]: f["file"] for c in report["crates"] for f in c["functions"]}, {
+            "app::main": "src/main.rt", "one::one": "crates/one/src/lib.rt", "one::m::getpid": "crates/one/src/m.rt",
+            "two::two": "crates/two/src/lib.rt"})
+        crates = {c["name"]: c for c in report["crates"]}
+        self.assertEqual(crates["one"]["unproved_files"], ["crates/one/src/io.windows.rt"])
+        self.assertIn("crates/two/src/lib.rt:1: ", crates["two"]["problems"][0])
+        self.assertEqual([a["file"] for a in report["assumptions"]], ["crates/one/src/m.rt"])
+        text = self.status()
+        for place in ("one::one  crates/one/src/lib.rt:2", "crates/one/src/io.windows.rt (file for",
+                      "(crates/one/src/m.rt:2, extern", "not read: crates/two/src/lib.rt:1"):
+            self.assertIn(place, text)
+
+    def test_watch_finds_the_functions_of_a_crate_with_a_folder_of_its_own(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["one", "std"]}, "one": {"path": "crates/one"}},
+                      {"crates/one/src/lib.rt": "pub fn one() {}\n", "src/main.rt": "fn main() {}\n"})
+        project = cargo_rattle.load_project(argparse.Namespace(manifest_path=str(self.dir / "Rattle.json"), package=None))
+        hashes = cargo_rattle._function_hashes(project, self.report())
+        self.assertEqual(sorted(hashes), ["app::main", "one::one"])
+
+    def test_a_file_of_a_package_elsewhere_has_its_whole_path(self):
+        write_package(self.dir.parent / "dep", {"dep": {"path": "."}}, {"src/lib.rt": "pub fn f() {}\n"})
+        write_package(self.dir, {"app": {"path": ".", "deps": ["dep", "std"]}}, {"src/main.rt": "fn main() {}\n"})
+        for folder, change in ((self.dir.parent / "dep", {"name": "dep"}),
+                               (self.dir, {"packages": {"dep": {"version": "0.1.0", "path": "../dep"}}})):
+            data = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+            (folder / "Rattle.json").write_text(json.dumps({**data, **change}), encoding="utf-8")
+        report = json.loads(self.status("--json", "--all"))
+        files = {f["name"]: f["file"] for c in report["crates"] for f in c["functions"]}
+        self.assertEqual(files["app::main"], "src/main.rt")
+        self.assertTrue(Path(files["dep::f"]).samefile(self.dir.parent / "dep" / "src" / "lib.rt"), files)
+
     def test_a_trait_method_with_and_without_an_override_an_unused_impl_and_an_uncalled_generic(self):
         # real run: all of these were named, and a wrong override or a false generic contract was refused
         text = (self.GOOD + "mod inner {\n    #[total]\n    pub fn one() -> u8 ensures { result \u2261 1 } { 1 }\n}\n"
@@ -1276,6 +1314,46 @@ class StatusTests(ProveBase):
         notes = {f["name"]: f["notes"] for c in report["crates"] for f in c["functions"]}
         self.assertTrue(any("cfg(any(test," in n for n in notes["app::m::checks::no_contract"]), notes)
         self.assertTrue(any("cfg(any(test," in n for n in notes["app::inner_mod::inner_fn"]), notes)
+
+    def test_a_function_under_a_cfg_test_of_its_own_is_only_for_tests(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": (
+            "fn main() {}\n"
+            "#[cfg(test)]\nfn helper() {}\n"
+            "#[cfg(test)]\n#[total]\npub(crate) fn with_a_contract() {}\n"
+            "#[cfg(all(test, unix))]\nfn on_unix() {}\n"
+            '#[cfg(test)]\nextern "C" fn callback() {}\n'
+            "struct S;\nimpl S {\n    #[cfg(test)]\n    fn method() {}\n    fn kept() {}\n}\n"
+            "#[cfg(test)]\n#[test]\nfn a_test() {}\n"
+            "fn after() {}\n"
+            '#[cfg(any(test, feature = "x"))]\nfn either() {}\n'
+            "#[cfg(not(test))]\nfn never() {}\n"
+            "// #[cfg(test)]\nfn after_a_comment() {}\n"
+            "/* #[cfg(test)] */\nfn after_a_block() {}\n"
+            'const A: &str = "#[cfg(test)]";\nfn after_a_string() {}\n'
+            'const B: &str = r#"#[cfg(test)]"#;\nfn after_a_raw_string() {}\n')})
+        listed = ["main", "S::kept", "after", "either", "never", "after_a_comment", "after_a_block", "after_a_string",
+                  "after_a_raw_string"]
+        self.assertEqual(self.states(), {"app::" + name: "no-contract" for name in listed})
+        summary = self.report()["summary"]
+        self.assertEqual((summary["tests"], summary["no-contract"], summary["unproved"]), (6, len(listed), 0))
+        self.assertIn("\n6 functions only for tests (`#[test]` or `#[cfg(test)]`) are not counted\n", self.status())
+
+    def test_a_trailing_comma_does_not_change_the_cfg_of_a_function(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rs": (
+            "fn main() {}\n"
+            "#[cfg(test,)]\nfn helper() {}\n"
+            "#[cfg(all(test, unix),)]\nfn on_unix() {}\n"
+            "#[cfg(any(test, unix),)]\nfn either() {}\n"
+            "#[cfg(not(test),)]\nfn normal() {}\n")})
+        self.assertEqual(set(self.states()), {"app::main", "app::either", "app::normal"})
+        self.assertEqual(self.report()["summary"]["tests"], 2)
+
+    def test_a_proved_program_has_nothing_unproved_when_a_helper_of_its_tests_has_a_contract(self):
+        # the proof of the program is made without its tests, so its list doesn't name the helper
+        states = self.trap({"src/main.rt": self.main_with("#[cfg(test)]\n#[total]\nfn helper() {}")}, ["good", "main"])
+        self.assertNotIn("app::helper", states)
+        summary = self.report()["summary"]
+        self.assertEqual((summary["unproved"], summary["tests"]), (0, 1), states)
 
     def test_cfg_is_test_only_boolean_combinations(self):
         # `cfg(all(test, ...))` and equivalent forms remain test-only; `any(test, ...)` and

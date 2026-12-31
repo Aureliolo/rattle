@@ -6,9 +6,10 @@
 //! The scan knows as much HTML as it needs to find attributes and no more:
 //! tags, their quoted and unquoted attribute values, comments and
 //! declarations (`<!...>`), and the raw text of `script` and `style`, where
-//! a `<` starts no tag. Values are taken as written: a name with a character
-//! reference (`&amp;`) or a percent escape is not looked up, and so is
-//! reported as missing rather than guessed at.
+//! a `<` starts no tag. A name with a character reference (`&amp;`) is not
+//! looked up, and so is reported as missing rather than guessed at.
+
+use assets::Target;
 
 /// The folder under an app's folder that `bundle` hashes.
 pub const ASSETS: &str = "assets";
@@ -37,8 +38,9 @@ pub fn with_index(path: &str) -> Option<String> {
     path.ends_with('/').then(|| format!("{path}index.html"))
 }
 
-/// `html` with each `src`, `href`, `poster` and URL of a `srcset` that names a
-/// file of `assets/` sent to its hashed name, which `hashed` gives (a name
+/// `html` with each `src`, `href`, `poster`, URL of a `srcset`, and `url(...)`
+/// or `@import` of a `style` attribute or element that names a file of
+/// `assets/` sent to its hashed name, which `hashed` gives (a name
 /// relative to `assets/` in, the hashed one out), and `import_map` (the text of
 /// a `<script type="importmap">`) put before the first script, if there is one.
 /// An error names an asset the page wants and `hashed` does not know.
@@ -75,10 +77,10 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
                 copied = start;
             }
         }
-        let end = attributes(html, name_end, |value_start, value_end| {
+        let mut found = |value_start: usize, value_end: usize| {
             let value = &html[value_start..value_end];
             let Some((lead, name, tail)) = asset_reference(value) else { return Ok(()) };
-            let Some(new) = hashed(name) else {
+            let Some(new) = hashed(&name) else {
                 return Err(format!("the page names {ASSETS}/{name}, which is not in {ASSETS}/"));
             };
             out.push_str(&html[copied..value_start]);
@@ -86,11 +88,15 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
             out.push_str(ASSETS);
             out.push('/');
             out.push_str(&new);
-            out.push_str(tail);
+            out.push_str(&tail);
             copied = value_end;
             Ok(())
-        })?;
-        at = end;
+        };
+        at = attributes(html, name_end, &mut found)?;
+        if tag == "style" {
+            let end = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
+            styles(html, at, end, &[], &mut found)?;
+        }
         if tag == "script" || tag == "style" {
             // Raw text: nothing in it is a tag until its own end tag.
             at = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
@@ -101,15 +107,27 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
 }
 
 /// For a value that names a file of `assets/`: what comes before `assets/`
-/// (`""`, `"/"` or `"./"`), the file's name, and its `?query` or `#part`.
-fn asset_reference(value: &str) -> Option<(&str, &str, &str)> {
-    let (lead, rest) = ["/", "./", ""].iter().find_map(|lead| {
-        let rest = value.strip_prefix(lead)?.strip_prefix(ASSETS)?.strip_prefix('/')?;
-        Some((*lead, rest))
+/// (blanks, and `/` or `./`), the file's name, and what comes after it (its
+/// `?query` or `#part`, and blanks). A browser drops the blanks. The name is
+/// found as `assets` does in a style sheet, so `assets/a/../%62.png` is
+/// `b.png`. A value that starts with `assets/` and leads out of it keeps its
+/// name as written, and no file has that one.
+fn asset_reference(value: &str) -> Option<(&str, String, String)> {
+    let (url, blanks) = value.split_at(value.trim_ascii_end().len());
+    let start = url.trim_ascii_start();
+    let path = ["/", "./"].into_iter().find_map(|lead| start.strip_prefix(lead)).unwrap_or(start);
+    let lead = &url[..url.len() - path.len()];
+    let in_assets = |path: &str| Some(path.strip_prefix(ASSETS)?.strip_prefix('/')?.to_owned());
+    // The pages are at the top of the app's folder, beside `assets/`.
+    let resolved = match assets::target("index.html", path) {
+        Ok(Target::File { path, rest }) => in_assets(&path).map(|name| (name, rest)),
+        _ => None,
+    };
+    let (name, tail) = resolved.or_else(|| {
+        let (path, tail) = path.split_at(path.find(['?', '#']).unwrap_or(path.len()));
+        Some((in_assets(path)?, tail.to_owned()))
     })?;
-    let split = rest.find(['?', '#']).unwrap_or(rest.len());
-    let (name, tail) = rest.split_at(split);
-    (!name.is_empty()).then_some((lead, name, tail))
+    (!name.is_empty()).then(|| (lead, name, tail + blanks))
 }
 
 fn tag_name_end(bytes: &[u8], from: usize) -> usize {
@@ -175,18 +193,53 @@ fn attributes(html: &str, mut at: usize, mut found: impl FnMut(usize, usize) -> 
     }
 }
 
+/// The character references of a quote, as the common tools write them:
+/// `&#x27;` is what Python's `html.escape` gives.
+const QUOTES: &[(&str, u8)] =
+    &[("&quot;", b'"'), ("&#34;", b'"'), ("&#x22;", b'"'), ("&apos;", b'\''), ("&#39;", b'\''), ("&#x27;", b'\'')];
+
+/// Calls `found` with the bounds of each URL of a style that names a file of
+/// `assets/`. `quotes` are the character references that stand for a quote: a
+/// `style` attribute has them, as in `url(&quot;assets/a.png&quot;)`. A name
+/// with an escape of CSS (`a\ b.png`) is an error, as its hashed name can't be
+/// put in its place.
+fn styles(html: &str, start: usize, end: usize, quotes: &[(&str, u8)], found: &mut impl FnMut(usize, usize) -> Result<(), String>) -> Result<(), String> {
+    // The sheet, and where in the page each of its bytes comes from.
+    let (mut sheet, mut from) = (Vec::new(), Vec::new());
+    let mut at = start;
+    while at < end {
+        let quote = quotes.iter().find(|(name, _)| html.as_bytes()[at..end].starts_with(name.as_bytes()));
+        sheet.push(quote.map_or(html.as_bytes()[at], |(_, byte)| *byte));
+        from.push(at);
+        at += quote.map_or(1, |(name, _)| name.len());
+    }
+    for reference in assets::css::references(&sheet) {
+        let Ok(url) = std::str::from_utf8(&reference.value) else { continue };
+        if asset_reference(url).is_none() {
+            continue;
+        }
+        let written = &sheet[reference.start..reference.end];
+        let Some(first) = written.windows(url.len()).position(|part| part == url.as_bytes()) else {
+            return Err(format!("the page names {url} in a style with an escape: write it without one"));
+        };
+        let first = reference.start + first;
+        found(from[first], from.get(first + url.len()).copied().unwrap_or(end))?;
+    }
+    Ok(())
+}
+
 /// Calls `found` with the bounds of each URL in a value that names pictures: a
-/// `poster`, or a `srcset` (`imagesrcset` on a preload). A `srcset` is split as
+/// `style`, a `poster`, or a `srcset` (`imagesrcset` on a preload). A `srcset` is split as
 /// a browser does it: a URL ends at a blank, and the commas at its end aren't
 /// part of it. A comma inside it is, as in `data:image/png;base64,AAAA`. The
 /// next comma after the blank ends its `2x` or `640w` (one in parentheses too,
 /// which no valid `srcset` has).
 fn pictures(html: &str, name: &str, start: usize, end: usize, found: &mut impl FnMut(usize, usize) -> Result<(), String>) -> Result<(), String> {
+    if name == "style" {
+        return styles(html, start, end, QUOTES, found);
+    }
     if name == "poster" {
-        // A browser drops the blanks around the URL, and they stay as they are.
-        let url = html[start..end].trim_ascii_start();
-        let first = end - url.len();
-        return found(first, first + url.trim_ascii_end().len());
+        return found(start, end);
     }
     if name != "srcset" && name != "imagesrcset" {
         return Ok(());

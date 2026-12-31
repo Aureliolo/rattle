@@ -343,20 +343,22 @@ fn percent_decoded(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// What a reference in a sheet points at.
+/// What a reference in a sheet or a page points at.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Target {
+pub enum Target {
     /// Not a file of the folder: empty, a fragment (`#id`), a path from the
     /// root of the site (`/x`), a network path (`//host/x`), or a URL with a
     /// scheme (`data:`, `https:`). Left as it is.
     Elsewhere,
-    /// The file at `path` in the folder, with the `?query` or `#fragment`
+    /// What is at `path` in the folder, a folder if it ends in `/`, with the `?query` or `#fragment`
     /// that followed it.
     File { path: String, rest: String },
 }
 
-/// What `reference`, found in the sheet at `sheet`, points at.
-fn target(sheet: &str, reference: &str) -> Result<Target, AssetError> {
+/// What `reference`, found in the sheet at `sheet`, points at: `.` and `..`
+/// are followed and each `%XX` is decoded, as a browser and a server do. A
+/// page has the same rules, with its own path for `sheet`.
+pub fn target(sheet: &str, reference: &str) -> Result<Target, AssetError> {
     if reference.is_empty() || reference.starts_with(['#', '/']) || has_scheme(reference) {
         return Ok(Target::Elsewhere);
     }
@@ -380,6 +382,10 @@ fn target(sheet: &str, reference: &str) -> Result<Target, AssetError> {
             }
             name => names.push(name),
         }
+    }
+    // A last `.` or `..` names a folder, and a browser asks for it with a `/` at its end.
+    if matches!(path.rsplit('/').next(), Some("." | "..")) {
+        names.push("");
     }
     Ok(Target::File { path: names.join("/"), rest: rest.to_owned() })
 }
