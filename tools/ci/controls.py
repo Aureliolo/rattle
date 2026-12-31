@@ -1878,8 +1878,11 @@ CONTROLS = [
     # a model with a comma in it, as a trailer may have, is cut at the comma
     ('.github/scripts/model_declaration.py', '[whole] if not declaration_problem(f"{harness} ({whole})") else ', '',
      "test_model_declaration", "test_a_model_in_the_field_is_what_the_trailer_check_takes"),
+    # the small words of a name are not read, so `Gemini web app (...)` is read as `app (...)`
+    ('.github/scripts/model_declaration.py', 'KIND = {"app", "web", "cli"}', 'KIND = set()',
+     "test_model_declaration", "test_small_words_at_the_end_of_a_tools_name_are_read_with_it"),
     # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
-    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
+    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper() and w not in KIND) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
      "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",
                                          "test_a_model_in_the_field_is_what_the_trailer_check_takes",
                                          "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool",

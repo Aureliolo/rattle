@@ -164,6 +164,13 @@ class Sentence(unittest.TestCase):
                 self.assertEqual(M.read_field(f"Model(s): {decl}")[0], [decl], decl)
                 self.assertEqual(M.body_problems(line(f"Model(s): {decl} and what it did: code")), [], decl)
 
+    def test_small_words_at_the_end_of_a_tools_name_are_read_with_it(self):
+        for decl in ("Gemini web app (gemini-4-neon)", "Codex cli (gpt-6)"):
+            self.assertIsNone(M.declaration_problem(decl))
+            for before in ("", "I used the ", "Claude Code (claude-opus-5-6), "):
+                self.assertEqual(M.read_field(before + decl)[0][-1], decl, before)
+        self.assertEqual(M.harness_before("Codex wrote the web app"), "web app")  # the words before it are no name
+
     def test_only_what_stands_before_and_what_it_did_is_read(self):
         for words in ("and what it did", "And what it did", "AND WHAT IT DID", ", and what it did", ". And what\tit  did", ";and what it did"):
             field = f"Model(s): Codex (gpt-6) {words}: added min, max and their proofs, models, fast, claude, Cursor (composer), opencode (auto)"
