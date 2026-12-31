@@ -49,7 +49,8 @@ def fake_query(expr, cwd, bazel="bazel"):
     every = {l for ls in (*TESTS.values(), *CRATES.values()) for l in ls}
     if expr == B.reach.ALL_RATTLE or "set(//" not in expr:
         return every, []
-    named = {p for p in TESTS if f"//{p}:*" in expr}
+    under = re.findall(r"//([^\s.]\S*?)/\.\.\.", expr)      # `//tests/errors/...`
+    named = {p for p in TESTS if f"//{p}:*" in expr or any(p == u or p.startswith(u + "/") for u in under)}
     todo = list(named)
     while todo:
         for u in USERS.get(todo.pop(), []):
@@ -261,6 +262,19 @@ class Selection(unittest.TestCase):
     def test_a_change_to_the_compiler_also_builds_the_verdicts(self):
         self.assertIn(("rattle", B.VERDICTS), selection(["rattle/compiler/c.rt"])["proofs"])
         self.assertNotIn(("rattle", B.VERDICTS), selection(["rattle/tests/x/t.rt"])["proofs"])
+
+    def test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file(self):
+        more = {"tests/errors": ["//tests/errors:e_test"], "tests/language/traits": ["//tests/language/traits:t_test"],
+                "tests/library": ["//tests/library:l_test"]}
+        mine = {"//tests/errors:e_test", "//tests/language/traits:t_test"}
+        with mock.patch.dict(TESTS, more):
+            # nothing in the graph leads from the compiler's sources to them
+            for path in ("rattle/compiler/c.rt", "rattle/compiler/new.md"):
+                got = {l for _, l in selection([path])["tests"]}
+                self.assertLessEqual(mine, got, path)
+                self.assertNotIn("//tests/library:l_test", got, path)
+            got = {l for _, l in selection(["rattle/tests/x/t.rt"])["tests"]}
+        self.assertEqual(got, {"//tests/x:one_test", "//tests/x:two_test"})
 
     def test_a_change_to_a_build_input_selects_everything(self):
         sel = selection(["rattle/MODULE.bazel"])

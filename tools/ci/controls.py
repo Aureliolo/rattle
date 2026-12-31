@@ -46,6 +46,9 @@ CONTROLS = [
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
     (CI + "bazel_select.py", '("proofs", first)', '("proofs", later)',
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
+    # a change that builds its own compiler no longer takes the tests that run the compiler as a file
+    (CI + "bazel_select.py", "plan.builds_compiler = builds_compiler", "plan.builds_compiler = False",
+     "test_bazel_select", "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file"),
     (CI + "bazel_select.py", 'os.environ.get(SHARE_ENV) == "1"', "True",
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
     (".github/workflows/nightly.yml", "needs: [changed, variants, compiler,", "needs: [changed, compiler,", "test_lanes", "test_a_red_variant_group_makes_the_night_red"),
@@ -1022,7 +1025,8 @@ CONTROLS = [
                            "test_a_change_that_no_proof_reads_selects_nothing_and_says_so",
                            "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so",
                            "test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached",
-                           "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs")),
+                           "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs",
+                           "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file")),
     # --- lanes.py: one issue per lane
     (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
      "test_lanes", "test_an_issue_with_another_title_is_not_ours"),

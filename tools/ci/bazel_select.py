@@ -279,6 +279,7 @@ def _plan(root, base, changed, files, reason=None):
     except (OSError, UnicodeError):
         root_build = None
     unread_by_all, labelled, tree = [], unread.Labels(root), unread.Tree(root, base)
+    builds_compiler = any(map(compiler.is_input, changed))    # asked here: the loop below takes paths out of `changed`
     tree.config_changed = any(unread.BAZEL_FILE.search(p) for p in changed)    # see plan.build
     for path in list(changed):
         pkg = reach.package_of(path, reach.RATTLE, has_build) if path.startswith("rattle/") else None
@@ -287,6 +288,7 @@ def _plan(root, base, changed, files, reason=None):
             unread_by_all.append((path, why))
             changed.remove(path)
     plan = reach.make_plan(changed, files, has_build, full_reason=reason)
+    plan.builds_compiler = builds_compiler
     return plan, [f"{path}: {why}" for path, why in unread_by_all + plan.left_out]
 
 
