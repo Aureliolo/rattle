@@ -32,6 +32,11 @@ def main (args : List String) : IO Unit := do
   unless Darwin.TinyClaim.acceptsSource one split &&
       !(Darwin.TinyClaim.acceptsSource eleven split) do
     throw (IO.userError "wrong decimal field boundary")
+  -- Genuine zero must pass even though a wrapped zero below must fail.
+  let zeros := (b.set! 0xc01c 0).set! 0xc020 1
+  let zeroSum := "#[total]\nfn main() -> u8 ensures { result ≡ 0 } { 0 + 0 }\n".toUTF8
+  unless Darwin.TinyClaim.acceptsSource zeroSum zeros do
+    throw (IO.userError "zero operands and zero result")
   -- Change MOVZ x0 to 254, then 255. The second operand stays 1.
   let edge := (b.set! 0xc01c 0xc0).set! 0xc01d 0x1f
   let overflow := edge.set! 0xc01c 0xe0
@@ -73,4 +78,4 @@ def main (args : List String) : IO Unit := do
   IO.println "arm64-macos model only. Canonical 2 + 1 template matches the image. No source semantics or compiler verdict."
   IO.println "Modeled from entry at offset 0xc038 to the exit call. Assumes preferred base, binding and scripted mmap and signal replies."
   IO.println "If the exit service completes normally under its contract, status is 3. Interruption or divergence is possible."
-  IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} image controls, 10 source checks"
+  IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} image controls, 11 source checks"
