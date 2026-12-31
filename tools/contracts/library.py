@@ -916,7 +916,11 @@ def main(argv):
     ap.add_argument("--check", action="store_true", help="compare with silent.txt")
     ap.add_argument("--write", action="store_true", help="shorten silent.txt and write LIBRARY.md")
     args = ap.parse_args(argv)
-    rows = survey(args.root) if os.path.isdir(args.root) else []
+    try:
+        rows = survey(args.root) if os.path.isdir(args.root) else []
+    except (ValueError, OSError) as err:
+        print(f"error: {err}")
+        return 1
     if not rows:  # a typo, or a library that moved: no survey passes empty, and --write must not empty the list
         print(f"error: {args.root}: " + ("no public function found there" if os.path.isdir(args.root)
                                          else "library folder does not exist"))

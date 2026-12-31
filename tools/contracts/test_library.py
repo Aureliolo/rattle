@@ -220,13 +220,25 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(library.silent_lines(library.survey(folder)), ["core::m0::value: result"])
 
     def test_shared_glob_misses_leave_room_for_the_last_route(self):
+        levels = 17
         source = ["mod a0 {} mod b0 {}"]
-        for n in range(1, 18):
+        for n in range(1, levels + 1):
             imports = "pub use crate::a%d::*; pub use crate::b%d::*;" % (n - 1, n - 1)
             source.append("mod a%d { %s } mod b%d { %s }" % (n, imports, n, imports))
         source.append("mod source { pub fn value() -> u8 { 7 } }")
-        source.append("mod api { pub use crate::a17::*; pub use crate::source::*; } pub use api::value;")
-        with tempfile.TemporaryDirectory() as folder:
+        source.append("mod api { pub use crate::a%d::*; pub use crate::source::*; } pub use api::value;" % levels)
+        # Two modules with two edges per level. Count even cache hits; do not
+        # let a correct answer after an exponential walk pass this regression.
+        lookup, visits = library.Library.lookup, 0
+
+        def counted(lib, module, name, depth=0):
+            nonlocal visits
+            if name == "value":
+                visits += 1
+                self.assertLessEqual(visits, 8 * levels)
+            return lookup(lib, module, name, depth)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(library.Library, "lookup", counted):
             make(folder, {"core/src/lib.rt": "\n".join(source)})
             self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
 
@@ -239,6 +251,11 @@ class LibraryTests(unittest.TestCase):
             make(folder, {"core/src/lib.rt": "\n".join(source)})
             with self.assertRaisesRegex(ValueError, "too many imports"):
                 library.survey(folder)
+            with mock.patch.object(library, "write") as write, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(library.main(["--root", folder, "--write"]), 1)
+                self.assertIn("too many imports", out.getvalue())
+                write.assert_not_called()
+
     def test_a_glob_cycle_leaves_the_other_route_open(self):
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": """
@@ -248,6 +265,18 @@ class LibraryTests(unittest.TestCase):
                 pub use a::value;
             """})
             self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
+
+    def test_a_cycle_cut_is_not_a_cached_miss_for_the_other_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::source::*; }
+                mod b { pub use crate::a::*; }
+                mod source { pub fn value() -> u8 { 1 } }
+                pub use a::value;
+            """})
+            lib = library.Library(folder)
+            root = lib.crates["core"]
+            self.assertIs(lib.resolve(root, ["b", "value"]), root.children["source"].names["value"])
     def test_methods_of_a_supertrait_in_a_private_module(self):
         source = """
 mod hidden {
