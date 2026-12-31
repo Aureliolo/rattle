@@ -638,7 +638,7 @@ files:
   - {"path": "rattle/compiler/known/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/lower/order/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291); `mod fitting` (#229)"}
   - {"path": "rattle/compiler/proving/descriptions/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
-  - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291). Expose the derived payload equality check for proof advice (#452)"}
   - {"path": "rattle/compiler/traits/held/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/abi/tables/recipes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/expand/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
@@ -2303,3 +2303,5 @@ files:
   - {"path": "rattle/compiler/resolve/src/macros/helpers.rt", "change": "edited", "why": "The resolver says the attribute macro's sentence for a name that is a path (#6)"}
   - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Tests for the attribute macro's sentence on a name that is a path (#6)"}
   - {"path": "rattle/compiler/syntax/expand/src/erase/attribute.rt", "change": "edited", "why": "In a `.rt` file an `X::skip` that is not a formatter's is kept, so the resolver refuses the name instead of the eraser dropping it without a word (#6)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Expose the derived payload equality check for proof advice (#452)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Keep missing payload bounds visible in derived equality advice (#452)"}
