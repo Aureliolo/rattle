@@ -81,7 +81,7 @@ def findings(left, right, prefix='rattle/library/core/'):
 def regions(text):
     """Use the review scanner's exact tokens, never the shortened text of a finding."""
     ranges, offsets = {}, []
-    tokens = contracts.rt_tokens(text, offsets=offsets)
+    tokens = contracts.rt_tokens(text, offsets=offsets, clauses=True)
     contracts.parse_tokens(tokens, ranges=ranges)
     spans = {}
     for key, matches in ranges.items():
@@ -96,10 +96,8 @@ def regions(text):
 
 
 def clause_tokens(text):
-    """Ignore comments in the AnTT of a trial, never in the library that is checked."""
-    if '--' in text or '{-' in text:
-        text = '\n'.join(contracts.antt_lines(text))
-    return [token for token, _ in contracts.rt_tokens(text)]
+    """Compare the actual terms, including bare ghost values without their `ghost name =` prefix."""
+    return [token for token, _ in contracts.rt_tokens(text, clauses=True)]
 
 
 def reversions(before, after, skipped):
@@ -347,7 +345,7 @@ def review(args, report):
     return code
 
 
-Inputs = namedtuple('Inputs', 'fixed library routes order')
+Inputs = namedtuple('Inputs', 'fixed library routes order library_path revision')
 
 
 def load_graph(root, caller, work, *, planning=False):
@@ -452,12 +450,17 @@ def freeze(root, caller, library, work):
         return {p.relative_to(work).as_posix() for p in
                 cargo._proof_input_files(crate.name, crate.folder, bool(crate.program_of)).values()}
 
-    allowed = inputs(project.crates[library])
+    crate = project.crates[library]
+    allowed = inputs(crate)
+    # Identify the library before removing shared files: its own program
+    # shares src/ but an external caller of the same revision need not.
+    manifest = (crate.package.folder / cargo.MANIFEST).relative_to(work).as_posix()
+    revision = digest({p: files[p] for p in allowed | {manifest}})
     for name in order:
         if name != library:
             allowed.difference_update(inputs(project.crates[name]))
     variable = {p: files.pop(p) for p in allowed}
-    return Inputs(files, variable, routes, order)
+    return Inputs(files, variable, routes, order, crate.folder.relative_to(work).as_posix(), revision)
 
 
 def proof_result(lines, exit_code, routes, order):
@@ -470,9 +473,12 @@ def proof_result(lines, exit_code, routes, order):
             row = cargo.loads_strict(line.rstrip('\r\n'))
         except cargo.Refusal as exc:
             raise ValueError(str(exc)) from exc
-        if not isinstance(row, dict) or row.get('version') != cargo.PROVE_JSON_VERSION or finish is not None:
+        if (not isinstance(row, dict) or type(row.get('version')) is not int or
+                row['version'] != cargo.PROVE_JSON_VERSION or finish is not None):
             raise ValueError('unknown proof format or output after prove-finished')
         reason = row.get('reason')
+        if not isinstance(reason, str) or not reason:
+            raise ValueError('missing proof record reason')
         if reason == 'prove-finished':
             finish = row
         elif reason == 'goal':
@@ -483,6 +489,8 @@ def proof_result(lines, exit_code, routes, order):
             if key in goals:
                 raise ValueError(f'ambiguous goal: {key}')
             goals[key] = row['message']
+            if row['crate'] not in order:
+                raise ValueError('goal outside the proof graph: ' + key)
             places[key] = {k: row.get(k) for k in ('file', 'line', 'column', 'status')}
         elif reason == 'error' and row.get('severity') != 'warning':
             errors += 1
@@ -490,8 +498,9 @@ def proof_result(lines, exit_code, routes, order):
                 error = row
         elif reason == 'left-out':
             return {'status': 'incomplete', 'error': 'prove left files out'}
-    if not finish or finish.get('exit_status') != exit_code or finish.get('target') != cargo.PROOF_TARGET \
-            or finish.get('goals') != len(goals) or finish.get('errors') != errors:
+    expected = dict(exit_status=exit_code, goals=len(goals), errors=errors)
+    if not finish or finish.get('target') != cargo.PROOF_TARGET or any(
+            type(finish.get(k)) is not int or finish[k] != v for k, v in expected.items()):
         raise ValueError('missing or inconsistent prove-finished')
     verdict = finish.get('verdict')
     result = {'status': 'incomplete', 'goals': goals, 'places': places}
@@ -510,7 +519,8 @@ def proof_result(lines, exit_code, routes, order):
     elif verdict == 'proved' and exit_code == 0 and not goals:
         checked = finish.get('checked', [])
         if not isinstance(checked, list) or any(
-                not isinstance(c, dict) or not all(isinstance(c.get(k), str) for k in ('crate', 'declaration'))
+                not isinstance(c, dict) or c.get('crate') not in order or
+                not isinstance(c.get('declaration'), str) or not c['declaration'].strip()
                 for c in checked):
             raise ValueError('invalid checked list')
         result.update(status='proved', checked=[f"{c['crate']}::{c['declaration']}" for c in checked])
@@ -561,7 +571,7 @@ def prove_package(args, caller, work, log, inputs):
     return result
 
 
-def review_project(args, caller, logs, result):
+def review_project(args, caller, logs, result, *, batch=None):
     if caller.is_absolute() or '..' in caller.parts:
         raise ValueError('expected a relative path to a caller package')
     with tempfile.TemporaryDirectory(prefix='callers-') as tmp:
@@ -569,10 +579,21 @@ def review_project(args, caller, logs, result):
         work = [base / side / 'tree' for side in ('before', 'after')]
         old, new = [freeze(root, caller, args.library, folder)
                     for root, folder in zip((args.before, args.after), work)]
+        if old.library_path != new.library_path:
+            raise ValueError(f'{args.library} refers to different libraries: {old.library_path}, {new.library_path}')
         if old.fixed != new.fixed or old.routes != new.routes or old.order != new.order:
             result.update(status='caller changed', files=sorted(
                 p for p in old.fixed.keys() | new.fixed.keys() if old.fixed.get(p) != new.fixed.get(p)))
             return 2
+        # Explicit callers need the same identity check as discovery. Also pin
+        # the bytes: we copy each caller separately, not at the same instant.
+        if batch is not None:
+            revisions = {'before': old.revision, 'after': new.revision}
+            if batch.setdefault('library_path', old.library_path) != old.library_path:
+                raise ValueError(f'{args.library} refers to different libraries: '
+                                 f"{batch['library_path']}, {old.library_path}")
+            if batch.setdefault('library_digests', revisions) != revisions:
+                raise ValueError(f'{args.library} changed between callers')
         result.update(caller_digest=digest(old.fixed), routes=old.routes, order=old.order,
                       changed_contracts=findings(old.library, new.library, ''),
                       changed_files=sorted(p for p in old.library.keys() | new.library.keys()
@@ -650,7 +671,7 @@ def review_packages(args, report):
         result = {'caller': caller.as_posix(), 'status': 'incomplete'}
         report['projects'].append(result)
         try:
-            code = max(code, review_project(args, caller, args.out / str(i), result))
+            code = max(code, review_project(args, caller, args.out / str(i), result, batch=report))
         except (OSError, ValueError, SystemExit) as exc:
             result['error'] = str(exc)
             code = 2
