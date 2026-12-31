@@ -10293,6 +10293,33 @@ class Build:
             ok = False
         return ok
 
+    def check_mains(self, order):
+        """`check` reads no body, and the compiler refuses a program with no usable `main` only when it builds it.
+        So ask `contract-list`, which reads the crate after its macros, for the root `main` of each program, and
+        say what `build` says if there is none, or it has a parameter or is `async`. False for such a program.
+        shortcut: one more compiler step for each program on every check, not kept in the cache; keep it if
+        `check` gets slow on a package of many programs."""
+        ok = True
+        for name in order:
+            crate = self.project.crates[name]
+            if crate.kind != "bin":
+                continue
+            lines = _contract_list(self, name, False)  # prints the compiler's error and fails the crate itself
+            if lines is None:
+                ok = False
+                continue
+            mains = [l for l in lines if l["reason"] == "function" and l["path"].count("::") == 1
+                     and l["path"].endswith("::main")]
+            if any(not l["parameters"] and not re.search(r"\basync\b", l["header"].split("fn main")[0]) for l in mains):
+                continue
+            said = "error: `%s::main` must be defined in the crate's root, with no parameters and no `async`" \
+                   % (mains[0]["path"].split("::")[0] if mains else name)
+            print(said, file=sys.stderr)
+            explain_missing_main(self.project, said, only=name)
+            self.fail(crate)
+            ok = False
+        return ok
+
     def announce(self, names):
         """`Compiling` for each package that has a crate in `names`, once."""
         for package in self.project.packages:
@@ -11956,7 +11983,7 @@ def run_build(args, mode):
     try:
         if mode == "check":
             order = crate_order(job.project, wanted)
-            ok = job.steps(order, "bodies") and job.lint(order)
+            ok = job.steps(order, "bodies") and job.lint(order) and job.check_mains(order)
             programs = []
         else:
             ok, programs = True, []
@@ -19075,7 +19102,7 @@ def check_once(args, out_name="check"):
                 guard(job.project, job.out / ".fingerprint")
                 job.drop_links()
             order = crate_order(job.project, pick_targets(job.project, args, "check"))
-            res.ok = job.steps(order, "bodies") and job.lint(order)
+            res.ok = job.steps(order, "bodies") and job.lint(order) and job.check_mains(order)
     except SystemExit as stop:
         res.problem = _problem_text(stop.code)
     except KeyboardInterrupt:

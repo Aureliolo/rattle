@@ -166,6 +166,45 @@ class CheckTests(Case):
         self.assertIn("expected `u32`", error["message"])
         self.assertEqual((end["verdict"], end["proved"], end["errors"], end["exit_status"]), ("refused", False, 1, 101))
 
+    SAID = "must be defined in the crate's root, with no parameters and no `async`"
+
+    def test_a_program_without_a_main_is_refused_as_build_says_it_and_exits_101(self):
+        self.edit("fn other() {}\n")
+        self.fake.no_main = True
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 101)
+        self.assertIn("::main` " + self.SAID, err)
+        self.assertIn("is a program (src/main.rt) but has no `fn main()`", err)
+        self.assertIn("`cargo rattle prove`", err.strip().splitlines()[-1])
+
+    def test_a_main_with_a_parameter_or_async_is_refused_too(self):
+        for change in ({"main_parameters": [{"name": "x"}]}, {"main_header": "async fn main()"},
+                       {"main_header": "pub async fn main()"}):
+            with self.subTest(change):
+                for name, value in change.items():
+                    setattr(self.fake, name, value)
+                code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+                self.assertEqual(code, 101, err)
+                self.assertIn("::main` " + self.SAID, err)
+                self.assertNotIn("has no `fn main()`", err)  # the text has one: only its shape is wrong
+                for name in change:
+                    delattr(self.fake, name)
+
+    def test_a_good_main_passes_and_only_programs_are_asked(self):
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.fake.main_lists), 1)
+
+    def test_json_has_the_error_of_a_missing_main(self):
+        self.fake.no_main = True
+        code, out, _ = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 101)
+        lines = [json.loads(l) for l in out.splitlines()]
+        self.assertEqual([l["reason"] for l in lines], ["error", "check-finished"])
+        self.assertEqual(lines[0]["severity"], "error")
+        self.assertIn(self.SAID, lines[0]["message"])
+        self.assertEqual((lines[1]["verdict"], lines[1]["exit_status"]), ("refused", 101))
+
     def test_json_of_a_good_package_is_only_the_end(self):
         code, out, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
         self.assertEqual(code, 0, err)

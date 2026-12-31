@@ -55,8 +55,10 @@ class Fake:
         self.fail_on = None  # the step (`interface`, `bodies`, `object`, `build`) that fails
 
     def __call__(self, command, cwd):
-        self.calls.append((list(command), Path(cwd)))
         step = command[1]
+        if step == "contract-list":  # `check` asks it for each program's `main`
+            return self.listed_main(command, cwd)
+        self.calls.append((list(command), Path(cwd)))
         if step == self.fail_on:
             return 1, "", "error: expected `u8`, found `&str`\n\nfound 1 error\n"
         outputs = [command[command.index(o) + 1] for o in ("--output", "--codegen-output",
@@ -70,6 +72,19 @@ class Fake:
             else:
                 path.write_bytes(b"out")
         return self.status, self.say_out, self.say_err
+
+    def listed_main(self, command, cwd):
+        """What `contract-list` writes for a program whose root has a good `main`. It proves nothing and is not a
+        step, so it is kept apart from `calls`; `main_lists` has its crates; `no_main`, `main_parameters` and `main_header` change what it says."""
+        self.main_lists = getattr(self, "main_lists", []) + [command[command.index("--crate-name") + 1]]
+        name = command[command.index("--crate-name") + 1].replace("-", "_")
+        main = {"version": 1, "reason": "function", "path": name + "::main",
+                "parameters": getattr(self, "main_parameters", []), "header": getattr(self, "main_header", "fn main()")}
+        lines = [] if getattr(self, "no_main", False) else [main]
+        out = Path(cwd) / command[command.index("--output") + 1]
+        out.write_text("".join(json.dumps(line) + "\n" for line in lines + [
+            {"version": 1, "reason": "contracts-finished"}]), encoding="utf-8")
+        return 0, "", ""
 
     def steps(self):
         return [c[1] for c, _ in self.calls]
