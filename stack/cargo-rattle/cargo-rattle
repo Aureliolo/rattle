@@ -19770,7 +19770,7 @@ def watch_lock(args):
     else:
         target = manifest.parent / "target"
         refuse_links(manifest.parent, target)
-    target.mkdir(parents=True, exist_ok=True)
+    writable_target(target).mkdir(parents=True, exist_ok=True)
     path = target / "watch.lock"  # which can have come with a cloned project: a link is not followed, a pipe not waited for
     if is_link(path):
         die("%s is a link, and this command locks a file of its own there: remove the link" % path)
