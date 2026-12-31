@@ -480,6 +480,7 @@ class Library:
 
     def resolve(self, module, path, depth=0):
         """What a path leads to from a module."""
+        rooted = len(path) > 1 and path[0] == ""
         path = [p for p in path if p]
         path = path[:-1] if path[-1:] == ["self"] else path
         place = module
@@ -492,10 +493,17 @@ class Library:
                 place = self.crates.get(module.path[0])
             elif part == "super":
                 place = place.parent
+            elif rooted and n == 0:
+                place = self.crates.get(part)
             elif part != "self":
                 found = self.lookup(place, part, depth + 1)
-                if found is None and n == 0:
-                    found = self.crates.get(part) or self.of_prelude(module, part, depth)
+                if n == 0:
+                    # A value reached through a glob (alloc::alloc::alloc, for
+                    # instance) cannot be the module prefix of another import.
+                    if len(path) > 1 and not isinstance(found, Module) and part in self.crates:
+                        found = self.crates[part]
+                    elif found is None:
+                        found = self.crates.get(part) or self.of_prelude(module, part, depth)
                 place = found
         return place
 

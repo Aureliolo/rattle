@@ -277,6 +277,38 @@ class LibraryTests(unittest.TestCase):
             lib = library.Library(folder)
             root = lib.crates["core"]
             self.assertIs(lib.resolve(root, ["b", "value"]), root.children["source"].names["value"])
+
+    def test_a_glob_value_does_not_hide_a_crate_prefix(self):
+        alloc = """pub mod alloc {
+            pub fn alloc() {}
+            pub trait Read {
+                ghost gives: { Self → ℕ → Self → Type 0 } = { λ _ _ _. Unit {0} };
+                fn get(&mut self) -> u8 ensures { gives self.old result self.new };
+            }
+        }"""
+        for root in ("::", ""):
+            for route in ("alloc", "more"):
+                with self.subTest(root=root, route=route), tempfile.TemporaryDirectory() as folder:
+                    facade = """pub mod alloc { pub use %salloc::alloc::*; }
+                        mod more { pub use crate::alloc::Read; }
+                        use crate::%s::Read;
+                        pub struct Missing;
+                        impl Read for Missing { fn get(&mut self) -> u8 { 0 } }""" % (root, route)
+                    make(folder, {"alloc/src/lib.rt": alloc, "std/src/lib.rt": facade})
+                    self.assertIn("std::<Missing as Read>::get: result, self", library.silent_lines(library.survey(folder)))
+
+    def test_following_cyclic_misses_has_a_work_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::c::*; }
+                mod b { pub use crate::a::*; pub use crate::c::*; }
+                mod c { pub use crate::a::*; pub use crate::b::*; }
+                pub use a::missing;
+            """})
+            # Four modules fit; entering the fifth uncached lookup does not.
+            with mock.patch.object(library, "MOST_MODULES", 4):
+                with self.assertRaisesRegex(ValueError, "too many import lookups"):
+                    library.survey(folder)
     def test_methods_of_a_supertrait_in_a_private_module(self):
         source = """
 mod hidden {
