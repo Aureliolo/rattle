@@ -100,6 +100,34 @@ grep -q '"written":"u8","resolved":"u64"' list.jsonl
 grep -q '"written":"u8","resolved":"u16"' renamed.jsonl
 ! grep -q '"resolved":"[^"]*u64' renamed.jsonl || fail "the old meaning of \`u8\` is still in the list"
 
+# Equal resolved types can give different lifetimes to a result. The body is deliberately no clue.
+copy loans
+cat >> loans/src/marks.rt <<'END'
+type Bytes<'a> = &'a [u16];
+pub fn left<'a, 'b>(x: Bytes<'a>, y: Bytes<'b>) -> Bytes<'a> { missing() }
+pub fn right<'a, 'b>(x: Bytes<'a>, y: Bytes<'b>) -> Bytes<'b> { missing() }
+pub fn both<'a>(x: &'a u16, y: &'a u16) -> &'a u16 { x }
+pub fn shorten<'a, 'b: 'a>(x: &'b str) -> &'a str { x }
+pub fn keep(f: fn(&u16) -> &u16, x: &mut u16) -> &mut u16 { x }
+pub fn wrap(x: &u16) -> Option<&u16> { Some(x) }
+pub struct Row(u16);
+impl Row {
+    pub fn item(&self, y: &u16) -> &u16 { &self.0 }
+}
+END
+contracts loans loans.jsonl
+loan() {
+    grep -F "\"path\":\"one_of_each::marks::$1\"" loans.jsonl | grep -qF "\"borrow_lifetimes\":{$2}"
+}
+loan left '"parameters":[0,1],"result":0,"outlives":[]'
+loan right '"parameters":[0,1],"result":1,"outlives":[]'
+loan both '"parameters":[0,0],"result":0,"outlives":[]'
+loan shorten '"parameters":[1],"result":0,"outlives":[{"longer":1,"shorter":0}]'
+loan keep '"parameters":[null,0],"result":0,"outlives":[]'
+loan impl-Row::item '"parameters":[0,1],"result":0,"outlives":[]'
+! grep -F '"path":"one_of_each::marks::wrap"' loans.jsonl | grep -qF '"borrow_lifetimes"' ||
+    fail "a reference inside an Option is not an outer borrow"
+
 # With its tests, the list has two functions more, and says that only the tests have them.
 contracts whole tests.jsonl --tests
 ! grep -q '"test_only":true' list.jsonl
