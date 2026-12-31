@@ -1838,8 +1838,8 @@ files:
   - {"path": "rattle/library/core/specs/Sequences/Slice/Chunks.antt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/char/escape/ascii.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/iter/mapping.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
-  - {"path": "rattle/library/core/src/iter/parts.rt", "change": "edited", "why": "Specify the contents of the views of slice iterators, bytes and Ready (#17)"}
-  - {"path": "rattle/library/core/tests/sources/src/lib.rt", "change": "edited", "why": "Prove which bytes and complete chunks the iterator views return (#17)"}
+  - {"path": "rattle/library/core/src/iter/parts.rt", "change": "edited", "why": "Specify the contents of the views of slice iterators, bytes and Ready (#17); state the fields of adapters and sources (#17)"}
+  - {"path": "rattle/library/core/tests/sources/src/lib.rt", "change": "edited", "why": "Prove which bytes and complete chunks the iterator views return (#17); check the remaining input, position, pair order, option and repeat count (#17)"}
   - {"path": "rattle/library/core/src/iter/step.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/option/iter.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/slice/disjoint/pairs.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
