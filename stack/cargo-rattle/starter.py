@@ -16,10 +16,11 @@ import sys
 if sys.version_info < (3, 11):
     import shutil, subprocess  # inside the check: nothing but `sys` may be loaded before the version is known
     found = None
-    for n in range(20, 10, -1):
+    for n in range(20, 10, -1) if sys.version_info >= (3, 5) else ():  # (an older one has no `subprocess.run`)
         p = shutil.which("python3.%d" % n)
         try:  # being on the PATH is not enough: a pyenv starter that is not active answers 127
-            if p and subprocess.run([p, "-c", ""], capture_output=True, timeout=5).returncode == 0:
+            # (`capture_output` came with Python 3.7, and this is what runs on an older one)
+            if p and subprocess.run([p, "-c", ""], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode == 0:
                 found = n
                 break
         except (OSError, subprocess.SubprocessError):
@@ -27,7 +28,7 @@ if sys.version_info < (3, 11):
     import os, shlex
     # the file itself, by its whole path: `python3.11 cargo-rattle` is looked for in the folder one is in, not on PATH
     here = os.path.abspath(sys.argv[0])
-    here = '"%s"' % here if sys.platform == "win32" else shlex.quote(here)
+    here = '"%s"' % here if sys.platform == "win32" or sys.version_info < (3, 3) else shlex.quote(here)
     sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with %s "
              "(any Python from 3.11 on works)" % (
                  sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python",

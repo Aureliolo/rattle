@@ -84,6 +84,7 @@ class OldPython(unittest.TestCase):
             run = self.old_python(folder)
         self.check_sentence(run)
         self.assertIn("`python3.11 ", run.stderr)
+        self.assertNotIn("after installing one", run.stderr)  # those words name python3.11 too
         self.assertNotIn("`python3.13", run.stderr)
 
     def test_with_only_a_python_that_does_not_start_the_message_is_the_one_for_none_found(self):
@@ -115,6 +116,43 @@ class OldPython(unittest.TestCase):
                          **{k: os.environ[k] for k in ("SystemRoot",) if k in os.environ}})
                 here = '"%s"' % script if sys.platform == "win32" else shlex.quote(str(script))
                 self.assertIn("`python3.13 %s ...`" % here, run.stderr)
+
+    def test_the_check_asks_nothing_of_subprocess_that_python_3_6_lacks_here_and_in_the_starter_of_the_packages(self):
+        for file, end in ((SCRIPT, "\nimport argparse\n"), (SCRIPT.parent / "starter.py", "\ndef _program(")):
+            with self.subTest(file.name), tempfile.TemporaryDirectory() as folder:
+                self.fake_python(folder, 13, 0)
+                run = subprocess.run(
+                    [sys.executable, "-I", "-c",
+                     "import subprocess, sys\nsys.version_info = (3, 6, 8, 'final', 0)\nreal = subprocess.run\n"
+                     "def run(*command, **options):\n"
+                     "    if {'capture_output', 'text'} & set(options): raise TypeError('Python 3.7 has this, 3.6 has not')\n"
+                     "    return real(*command, **options)\n"
+                     "subprocess.run = run\nsrc = open(sys.argv[1], encoding='utf-8').read()\n"
+                     "exec(compile(src[:src.index(sys.argv[2])], sys.argv[1], 'exec'), {'__name__': '__main__'})", str(file), end],
+                    capture_output=True, text=True, timeout=60, env={"PATH": folder})
+                self.assertIn("this is Python 3.6.8", run.stderr)
+                self.assertIn("`python3.13 ", run.stderr)
+                self.assertNotIn("after installing one", run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+
+    def test_a_python_that_cannot_look_for_another_one_says_what_is_needed_all_the_same(self):
+        for file, end in ((SCRIPT, "\nimport argparse\n"), (SCRIPT.parent / "starter.py", "\ndef _program(")):
+            for version, words in (("2, 7, 18", "after installing one"), ("3, 4, 10", "after installing one"),
+                                   ("3, 5, 2", "`python3.13 ")):
+                with self.subTest(file.name, version=version), tempfile.TemporaryDirectory() as folder:
+                    self.fake_python(folder, 13, 0)
+                    run = subprocess.run(
+                        [sys.executable, "-I", "-c",
+                         "import shutil, subprocess, sys\nsys.version_info = (%s, 'final', 0)\n"
+                         "if sys.version_info < (3, 5): del subprocess.run\n"
+                         "if sys.version_info < (3, 3):\n    import shlex\n    del shutil.which, shlex.quote\n"
+                         "src = open(sys.argv[1], encoding='utf-8').read()\n"
+                         "exec(compile(src[:src.index(sys.argv[2])], sys.argv[1], 'exec'), {'__name__': '__main__'})" % version,
+                         str(file), end],
+                        capture_output=True, text=True, timeout=60, env={"PATH": folder})
+                    self.assertIn("this is Python " + version.replace(", ", "."), run.stderr)
+                    self.assertIn(words, run.stderr)
+                    self.assertNotIn("Traceback", run.stderr)
 
     def test_the_words_begin_as_those_of_the_windows_starters(self):
         start = "cargo-rattle: this needs Python 3.11 or later"
