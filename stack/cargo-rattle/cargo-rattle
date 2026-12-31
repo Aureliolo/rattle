@@ -2610,6 +2610,21 @@ def _write_checksum(folder, package_sha256):
                    separators=(",", ":")), encoding="utf-8", newline="\n")
 
 
+def _numbers(*paths):
+    """What the system calls the folders at PATHS, and not how they are written: on a Mac `Vendor` can be `vendor`, and a folder can
+    be mounted twice. One that is not there has none, nor has one on a disk that answers 0 for each: there the text decides.
+    A link at one of PATHS is not followed."""
+    found = set()
+    for path in paths:
+        try:
+            info = os.stat(path, follow_symlinks=False)
+        except OSError:
+            continue
+        if info.st_ino:
+            found.add((info.st_dev, info.st_ino))
+    return found
+
+
 def _same_files(a, b):
     """Whether folders `a` and `b` hold the same files with the same bytes."""
     def files(root):
@@ -2679,15 +2694,18 @@ def cmd_vendor(args):
             problems.append((name, "the entry has neither `path` nor `url` with a `sha256`"))
     if out.exists() and not out.is_dir():
         die("%s is not a folder" % out)
+    above = {folder: _numbers(folder, *folder.parents) for _n, _e, folder in kept}
+    above_out, own = _numbers(out, *out.parents), {folder: _numbers(folder) for folder in above}
     # A vendored folder may not be, or hold, a package that is a `path` already.
     for name, _entry in todo:
         dest = out / name
+        here = _numbers(dest)
         if (dest.exists() or dest.is_symlink()) and (
                 dest.is_symlink() or not (dest / CHECKSUM_FILE).is_file()):
             problems.append((name, "%s exists and was not written by `cargo rattle "
                              "vendor`; move it away" % dest))
         for other, _e, folder in kept:
-            if dest == folder or dest in folder.parents or folder in dest.parents:
+            if dest == folder or dest in folder.parents or folder in dest.parents or here & above[folder] or own[folder] & above_out:
                 problems.append((name, "its folder %s and the `path` package %s are the "
                                  "same folder or one holds the other" % (dest, other)))
 
@@ -2731,8 +2749,9 @@ def cmd_vendor(args):
     if not args.no_delete:
         keep = set(packages) | {f.relative_to(out).parts[0] for _n, _e, f in kept
                                 if f != out and out in f.parents}
+        stay = _numbers(*(out / name for name in packages)).union(*above.values())
         for child in sorted(out.iterdir()):
-            if child.name not in keep and child.is_dir() and not child.is_symlink() \
+            if child.name not in keep and not _numbers(child) & stay and not child.is_symlink() and child.is_dir() \
                     and (child / CHECKSUM_FILE).is_file():
                 shutil.rmtree(child)
                 print("cargo rattle: removed %s (no entry names it)" % child.name,
