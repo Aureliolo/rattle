@@ -170,7 +170,7 @@ The reserved names stay a rule: a package or crate can't take the name of one of
 So two packages may bring crates of one name. apenugon found 330 crate names in more than one of those packages, and no dependency tree with two of a name, though such a tree could hardly have been published. Aureliolo found a package and one that it depends on which both had a crate `keys`, and no program that used both. Refusing the pair would have stopped programs that work. Instead:
 
 - `rules.bzl` already stops a build in which two crates of one name meet, and names both targets.
-- `cargo rattle add` warns when two packages bring a crate of the same name. It names both packages and who asked for them, and still adds the package. The warning is as good as what `add` can read: the crate names of a package listed earlier by URL come from an index, so a clash with one that no index lists can pass without a warning, until the build stops.
+- `cargo rattle add` warns when two packages bring a crate of the same name. It names both packages and who asked for them, and still adds the package. The warning is as good as what `add` can read: the crate names of a package listed earlier by URL come from an index, so it can miss a clash with a version that no index lists. A build stops only if one target meets both.
 - `add` prints the crate names that differ from the package's name, so that nobody gets a `json` without being told.
 
 The cost is that a clash shows when somebody adds or builds, and not when a package is published. A program that needs both crates of one name can't have them until crates have ids. A clash with a crate of your own program is an error, as it is today.
