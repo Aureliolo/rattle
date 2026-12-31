@@ -644,6 +644,16 @@ def is_vacuous(value):
     )
 
 
+def ungroup_type(ty):
+    """Remove grouping parentheses, not tuples, even one-tuples."""
+    while ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
+        inner = ty[1:-1]
+        if not inner or inner[-1][0] == "," or len(split(inner)) != 1:
+            break
+        ty = inner
+    return ty
+
+
 def outputs_of(fn):
     """What the function gives back: `result`, and each `&mut` parameter by its name."""
     returns = [t for t, _ in fn.returns]
@@ -658,19 +668,18 @@ def outputs_of(fn):
             name, ty = ["self"], parameter[: words.index("self")]
         else:
             continue
-        # A parenthesized type is still a loan. A tuple, even a one-tuple, is not.
-        while ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
-            inner = ty[1:-1]
-            if not inner or inner[-1][0] == "," or len(split(inner)) != 1:
+        ty = ungroup_type(ty)
+        # Pin<&mut T> can name any parameter, not just the receiver. Do not
+        # descend through a containing type or a tuple of pointers.
+        for i, (token, _) in enumerate(ty):
+            if token == "<":
+                end = i - 2 if i >= 2 and ty[i - 2][0] == ty[i - 1][0] == ":" else i
+                if end and ty[end - 1][0] == "Pin" and ty[-1][0] == ">" and angle_end(ty, i) == len(ty):
+                    ty = ungroup_type(ty[i + 1 : -1])
                 break
-            ty = inner
+            if token != ":" and not is_name(token):
+                break
         of = [t for t, _ in ty]
-        # Pin<&mut Self> as a receiver, but not Pin<&Wrapper<&mut T>>.
-        if name == ["self"] and "<" in of and of[0] != "&":
-            opening = of.index("<")
-            end = opening - 2 if of[opening - 2 : opening] == [":", ":"] else opening
-            if end > 0 and of[end - 1] == "Pin" and of[-1] == ">":
-                of = strip_parens(of[opening + 1 : -1])
         if len(name) != 1 or of[:1] != ["&"]:
             continue
         start = 3 if of[1:2] == ["'"] else 1

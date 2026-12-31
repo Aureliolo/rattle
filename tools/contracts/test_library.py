@@ -191,12 +191,15 @@ pub trait Run {
 }
 pub fn apply<'a>(dst: &'a pin mut [u8], src: &pin const [u8], #[cfg(unix)] raw: (&mut u8)) {}
 pub fn pair(parts: (&mut u8, &u8)) {}
+pub fn pin<'a>(x: Pin<&'a mut u8>, y: (core::pin::Pin<(&mut u8)>), nested: Wrap<Pin<&mut u8>>) {}
+pub fn not_loans(pair: Pin<(&mut u8, &u8)>, single: (&mut u8,), shared: &Pin<&mut u8>) {}
 """
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": source})
             missing = {row.name: row.lacks for row in library.survey(folder)}
         self.assertEqual(missing, {"poll": ["self", "cx"], "other": ["self"], "shared": [],
-                                   "explicit": ["self"], "apply": ["dst", "raw"], "pair": []})
+                                   "explicit": ["self"], "apply": ["dst", "raw"], "pair": [],
+                                   "pin": ["x", "y"], "not_loans": []})
     def test_what_a_parameter_was_is_no_output(self):
         self.assertEqual(self.lacks_of("old_only"), ["result", "self"])
 
