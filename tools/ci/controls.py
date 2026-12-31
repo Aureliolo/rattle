@@ -2709,7 +2709,8 @@ SKIPPED = re.compile(r"^(\w+) \(.*\)(?:\n[^\n]*)? \.\.\. skipped (.*)$", re.M)
 
 def run(control):
     rel, old, new, module, test = control
-    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
+    # The tests get a folder for temporary files of their own: a planted bug can remove what another control has in a shared one.
+    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp, tempfile.TemporaryDirectory(prefix="cc-", ignore_cleanup_errors=True) as own:
         base = pathlib.Path(tmp)
         for item in COPY:
             src = ROOT / item
@@ -2729,7 +2730,7 @@ def run(control):
         if rel.startswith("stack/cargo-rattle/"):
             where = base / "stack" / "cargo-rattle" / "tests"
         out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
-                             capture_output=True, text=True, timeout=600)
+                             env=dict(os.environ, TMPDIR=own), capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
