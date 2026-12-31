@@ -1480,7 +1480,7 @@ CONTROLS = [
      'test_doctor', 'test_a_windows_package_without_a_kit_skips'),
     # --- stack/cargo-rattle: `cargo rattle check` and `cargo rattle watch`
     ('stack/cargo-rattle/cargo-rattle', '        if mode == "check":\n            print(not_checked_note(), file=sys.stderr)\n        sys.exit(FAILED)', '        sys.exit(FAILED)',
-     'test_check_watch', 'test_a_failed_check_ends_with_that_line_too_and_exits_101'),
+     'test_check_watch', ('test_a_failed_check_ends_with_that_line_too_and_exits_101', 'test_a_program_without_a_main_is_refused_as_build_says_it_and_exits_101')),
     ('stack/cargo-rattle/cargo-rattle', '"verdict": res.verdict, "proved": False,', '"verdict": res.verdict, "proved": res.ok,',
      'test_check_watch', ('test_json_of_a_good_package_is_only_the_end', 'test_json_has_the_lines_of_a_check_for_each_cycle_and_a_last_line')),
     ('stack/cargo-rattle/cargo-rattle', ' or (x[3] is not None and y[3] is not None and x[3] != y[3])', '',
