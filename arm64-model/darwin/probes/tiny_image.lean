@@ -20,19 +20,20 @@ def main (args : List String) : IO Unit := do
     throw (IO.userError "wrong layout or swapped operands accepted")
   let dup := b.extract 0 40 ++ b.extract 112 128 ++ b.extract 56 b.size
   unless (reach l dup 2 1).isNone do throw (IO.userError "duplicate __TEXT")
-  if l == .withConst then
-    let m := entry l b
-    unless (initial b).mem (base+0x18004) == some 32 &&
+  let some s' := mapped l b 2 1 | throw (IO.userError "mapped entry refused")
+  let some t' := run 12 s' | throw (IO.userError "no mapped exit")
+  unless t'.pc == t.pc && t'.regs 0 == t.regs 0 do throw (IO.userError "different mapped exit")
+  let m := mappedEntry b
+  unless (initial b).mem (base+0x18004) == some 32 &&
         m.mem (base+0x18004) == some 0 && m.mem (base+0x24004) == some 32 do
       throw (IO.userError "expected separate BSS and link bytes")
   let extra := match l with
     | .textOnly => []
     | .withConst =>
-        [24,32,40,48].map (l.linkCmd + ·) ++
         [176,488,568].flatMap (fun a => [a+32,a+40,a+48,a+64])
-  let fields := [20,0xa8,l.mainCmd+8,l.dataCmd+32,l.dataCmd+64,l.linkCmd+84,
+  let fields := [24,32,40,48].map (l.linkCmd + ·) ++ [20,0xa8,l.mainCmd+8,l.dataCmd+32,l.dataCmd+64,l.linkCmd+84,
                  0x10080,0x1800c,0x18010] ++ extra
   for i in fields do
-    unless (reach l (b.set! i (b[i]! ^^^ 1)) 2 1).isNone do
+    unless (mapped l (b.set! i (b[i]! ^^^ 1)) 2 1).isNone do
       throw (IO.userError s!"changed field accepted at {i}")
   IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} controls"
