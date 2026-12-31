@@ -122,7 +122,8 @@ attr_path_up_to (suc limit) prev acc =
           attr_path_up_to limit name (acc + size prev - size name - token_len prev + token_len name))
     else acc
 
--- The bytes of the path an attribute name may be, from its first byte. Where no name is, it is 0.
+-- The bytes of the path an attribute name may be, from its first byte. The parser asks it only where
+-- an identifier is, as the guard of the attribute rule says.
 unfoldable pub attr_path_len : Input → ℕ
 attr_path_len input = attr_path_up_to MAX_FILE_BYTES input (token_len input)
 

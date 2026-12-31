@@ -2264,3 +2264,19 @@ files:
   - {"path": "rattle/compiler/syntax/proofs/Answers/Parser/Macros.antt", "change": "edited", "why": "`is_at` moved to the lexer, and its proof moved with it (#6)"}
   - {"path": "rattle/compiler/syntax/proofs/Invariants.antt", "change": "edited", "why": "Export the attribute path loop invariant from the lexer's module (#6)"}
   - {"path": "rattle/compiler/syntax/src/parser/macros.rt", "change": "edited", "why": "`is_at` moved to the lexer, where the path length reaches the input invariant (#6)"}
+  - {"path": "rattle/compiler/syntax/src/lexer.rt", "change": "edited", "why": "The lexer measures the bytes of an attribute name that is a path, and `is_at` came to it (#6)"}
+  - {"path": "rattle/compiler/syntax/src/parser/items.rt", "change": "edited", "why": "The attribute rule keeps a name that is a path as one leaf that holds the whole path (#6)"}
+  - {"path": "rattle/compiler/syntax/specs/Lookahead.antt", "change": "edited", "why": "The lookahead of an attribute name that is a path, `attr_path_up_to` and `attr_path_len` (#6)"}
+  - {"path": "rattle/compiler/syntax/specs/Grammar/Items.antt", "change": "edited", "why": "The attribute rule of the grammar keeps a name that is a path as its bytes (#6)"}
+  - {"path": "rattle/compiler/syntax/specs/Internal/Productions/Items.antt", "change": "edited", "why": "The production `attr_path`, for an attribute name that is a path (#6)"}
+  - {"path": "rattle/compiler/syntax/lemmas/Grammar/Depth/Items.antt", "change": "edited", "why": "The grammar depth of an attribute name that is a path (#6)"}
+  - {"path": "rattle/compiler/syntax/lemmas/Grammar/Depth/Steps.antt", "change": "edited", "why": "The step lemma `keeping`, for bytes kept by a computed length (#6)"}
+  - {"path": "rattle/compiler/syntax/proofs/Answers/Parser/Items.antt", "change": "edited", "why": "The answers of the parser for an attribute name that is a path (#6)"}
+  - {"path": "rattle/compiler/syntax/src/parser/hints.rt", "change": "edited", "why": "`is_at` moved to the lexer, so the hint reads it from there (#6)"}
+  - {"path": "rattle/compiler/syntax/src/parser/primaries.rt", "change": "edited", "why": "`is_at` moved to the lexer, so primaries read it from there (#6)"}
+  - {"path": "rattle/compiler/syntax/src/parser/types.rt", "change": "edited", "why": "`is_at` moved to the lexer, so types read it from there (#6)"}
+  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "The parser keeps a name that is a path, and `#[tokio::]` stays the macro form (#6)"}
+  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "The error `AttributeMacro`, the sentence the parser gives `#[tokio::]` (#6)"}
+  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "A name that is a path asks for the attribute macro's sentence, and stays unknown (#6)"}
+  - {"path": "rattle/compiler/resolve/src/macros/helpers.rt", "change": "edited", "why": "The resolver says the attribute macro's sentence for a name that is a path (#6)"}
+  - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Tests for the attribute macro's sentence on a name that is a path (#6)"}

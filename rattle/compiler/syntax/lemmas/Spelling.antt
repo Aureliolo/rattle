@@ -312,8 +312,8 @@ after_token_joined input spelled =
      (upcoming_facts input spelled).0.0,
      front_is_within input)
 
--- The bytes of the whole path: the recursion ends after a name, so its cut fits and its bytes are
--- ASCII.
+-- The bytes of the whole path: the recursion ends after a name, so its cut fits, and the first and
+-- last bytes of the path are ASCII, as `has_ascii_ends` says.
 pub attr_path_reaches :
     (limit : ℕ) (input prev : Input) (acc off : ℕ)
     → is_spelled input ≡ true
