@@ -10403,6 +10403,13 @@ class _Function:
         self.same_impls = None  # the names of the impls spelled like its own, and of their functions
 
 
+def _may_be_named(fn, named):
+    """Whether NAMED has a name that the compiler may have given to the function: with a `#[cfg]` on each of two of one
+    name, or with `impl`s of one spelling, that can be the name of the other one."""
+    impls = fn.same_impls[0] if fn.same_impls else ()
+    return fn.spelling in named or any("%s-%s" % (impl, fn.name) in named for impl in impls)
+
+
 def _is_named(fn, named):
     """Whether NAMED has the function. Of impls with one spelling, the compiler numbers one that waits for a macro
     after the others, so a number does not say which impl it is: each of them that has this function must be there."""
@@ -10483,20 +10490,22 @@ def _impl_label(head):
     return names[0] if names else "?"
 
 
-def _impl_spelling(head):
+def _impl_spelling(head, source=None):
     """The part of a function's spelling that its `impl` or `trait` gives: `Trait` for a trait, or
     the compiler's `impl_name` (`rattle/compiler/resolve/src/collect/impl_name.rt`) for an `impl`:
     all words of the trait path, `for`, self type and optional `as Name` joined with `-`, after
     dropping leading `<generics>`, polarity (`!`/`?`), trailing `where`/`logic` clauses, and level
-    arguments."""
+    arguments. SOURCE(a, b) is the text of HEAD[a:b] as written. The compiler takes the words from that: the letter
+    of `'x'` is one, and a `/` hides the rest of its line."""
     if head[0] == "trait":
         return _impl_label(head)
     words = head[1:]
     levels = set()
     if words[:1] == ["<"]:
-        depth = 0
+        depth = braces = 0
         for k, w in enumerate(words):
-            depth += (w == "<") - (w == ">")
+            braces += (w == "{") - (w == "}")  # in `{ 1 < 2 }` a `<` opens nothing
+            depth += ((w == "<") - (w == ">")) * (braces == 0)
             if depth == 0:
                 gen = words[1:k]
                 gdepth = 0
@@ -10516,8 +10525,13 @@ def _impl_spelling(head):
                 break
     if words[:1] in (["!"], ["?"]):
         words = words[1:]
-    depth = 0
+    source = source or (lambda a, b: " ".join(head[a:b]))
+    start, parts, since = len(head) - len(words), [], 0
+    depth = braces = 0
     for k, w in enumerate(words):
+        braces += (w == "{") - (w == "}")
+        if braces:
+            continue
         if w in ("<", "(", "["):
             depth += 1
         elif w in (">", ")", "]"):
@@ -10529,7 +10543,10 @@ def _impl_spelling(head):
             if w == "logic" and k + 1 < len(words) and re.fullmatch(r"[A-Za-z_]\w*", words[k + 1]):
                 words = words[:k]
                 break
-    written = " ".join(words)
+            if w in ("for", "as"):  # what stands between the trait, the type and the name isn't theirs
+                parts += [source(start + since, start + k), w]
+                since = k + 1
+    written = " ".join(parts + [source(start + since, start + len(words))])
     if levels:
         kept, arg, is_arg = [], [], False
         for ch in written:
@@ -10545,9 +10562,10 @@ def _impl_spelling(head):
         kept.append("".join(arg))
         written = "".join(kept)
     out = ["impl"]
-    in_word = False
+    in_word = in_comment = False
     for ch in written:
-        is_letter = (ch.isascii() and ch.isalnum()) or (ch == "_" and in_word)
+        in_comment = ch == "/" or (in_comment and ch != "\n")
+        is_letter = not in_comment and ((ch.isascii() and ch.isalnum()) or (ch == "_" and in_word))
         if is_letter and not in_word:
             out.append("-")
         if is_letter:
@@ -10960,12 +10978,16 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 continue
             if word in ("impl", "trait"):
                 j = i + 1
-                while j < n and lexemes[j][0] not in ("{", ";"):
-                    j += 1
-                head = [x[0] for x in lexemes[i:j]]
+                while j < n and lexemes[j][0] != ";":
+                    after = skip_balanced(j) if lexemes[j][0] in "([{" else j + 1
+                    if lexemes[j][0] == "{" and (after >= n or lexemes[after][0] not in (">", ",")):
+                        break  # the body, and no argument such as the one of `Foo<{ 1 + 1 }>`
+                    j = after
+                head, at = [x[0] for x in lexemes[i:j]], i
                 label = _impl_label(head)
                 if j < n and lexemes[j][0] == "{":
-                    spelling = first = _impl_spelling(head)
+                    spelling = first = _impl_spelling(head, lambda a, b: text[
+                        starts[at + a]:starts[at + b - 1] + len(lexemes[at + b - 1][0])])
                     is_impl = word == "impl" and not (in_test or cfg_test)
                     if is_impl and here:
                         conditional.add(first)
@@ -11644,7 +11666,7 @@ def status_report(project, target, everything=False, compiler=None):
                     word = "no-contract" if not fn.contract else ("proved-up-to" if needs or logic_axioms else "proved")
                 else:
                     notes.append(why_not_seen)
-                    cfg_off = named is not None and fn.spelling not in named and any(
+                    cfg_off = named is not None and not _may_be_named(fn, named) and any(
                         d.startswith("`#[cfg") for d in fn.doubts)
                     word = "not-compiled" if cfg_off else ("unproved" if fn.contract else "no-contract")
             else:
