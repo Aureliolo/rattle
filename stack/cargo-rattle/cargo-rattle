@@ -10517,7 +10517,7 @@ def _impl_spelling(head, source=None):
                     elif gw in (">", ")", "]"):
                         gdepth = max(0, gdepth - 1)
                     elif (gdepth == 0 and gw == "level" and gi + 1 < len(gen)
-                          and re.fullmatch(r"[A-Za-z_]\w*", gen[gi + 1])):
+                          and re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", gen[gi + 1])):
                         levels.add(gen[gi + 1])
                         gi += 1
                     gi += 1
@@ -10540,7 +10540,7 @@ def _impl_spelling(head, source=None):
             if w == "where":
                 words = words[:k]
                 break
-            if w == "logic" and k + 1 < len(words) and re.fullmatch(r"[A-Za-z_]\w*", words[k + 1]):
+            if w == "logic" and k + 1 < len(words) and re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", words[k + 1]):
                 words = words[:k]
                 break
             if w in ("for", "as"):  # what stands between the trait, the type and the name isn't theirs
