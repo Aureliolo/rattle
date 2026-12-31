@@ -24,6 +24,24 @@ def main (args : List String) : IO Unit := do
     throw (IO.userError "wrong source for the modified image")
   if Darwin.TinyClaim.acceptsSource original swapped then
     throw (IO.userError "original expression accepted after the exchange")
+  -- The field boundaries matter. Both pairs concatenate to 111 and sum to 12.
+  let split := (b.set! 0xc01c 0x20).set! 0xc020 0x61
+  let split := split.set! 0xc021 0x01
+  let one := "#[total]\nfn main() -> u8 ensures { result ≡ 12 } { 1 + 11 }\n".toUTF8
+  let eleven := "#[total]\nfn main() -> u8 ensures { result ≡ 12 } { 11 + 1 }\n".toUTF8
+  unless Darwin.TinyClaim.acceptsSource one split &&
+      !(Darwin.TinyClaim.acceptsSource eleven split) do
+    throw (IO.userError "wrong decimal field boundary")
+  -- Change MOVZ x0 to 254, then 255. The second operand stays 1.
+  let edge := (b.set! 0xc01c 0xc0).set! 0xc01d 0x1f
+  let overflow := edge.set! 0xc01c 0xe0
+  let exact := "#[total]\nfn main() -> u8 ensures { result ≡ 255 } { 254 + 1 }\n".toUTF8
+  let wrapped := "#[total]\nfn main() -> u8 ensures { result ≡ 0 } { 255 + 1 }\n".toUTF8
+  let wide := "#[total]\nfn main() -> u8 ensures { result ≡ 256 } { 255 + 1 }\n".toUTF8
+  unless Darwin.TinyClaim.acceptsSource exact edge &&
+      !(Darwin.TinyClaim.acceptsSource wrapped overflow) &&
+      !(Darwin.TinyClaim.acceptsSource wide overflow) do
+    throw (IO.userError "source claim at the byte boundary")
   let some l := selectLayout b | throw (IO.userError "unknown layout")
   let some s := reach l b 2 1 | throw (IO.userError "entry refused")
   let some t := run 12 s | throw (IO.userError "no exit")
@@ -52,4 +70,4 @@ def main (args : List String) : IO Unit := do
   for i in fields do
     unless (mapped l (b.set! i (b[i]! ^^^ 1)) 2 1).isNone do
       throw (IO.userError s!"changed field accepted at {i}")
-  IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} image controls, 5 source checks"
+  IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} image controls, 10 source checks"

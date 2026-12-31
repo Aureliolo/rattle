@@ -84,4 +84,96 @@ theorem acceptsSource_iff {src b : ByteArray} :
     ∃ x y n, observe b x y = some n ∧ n = x+y ∧ src = source x y n := by
   simp only [acceptsSource,decide_eq_true_eq,exactSource]
 
+private theorem front (ds tail : List Char)
+    (h : ∀ c ∈ ds, c.isDigit = true) :
+    (ds ++ ' ' :: tail).takeWhile Char.isDigit = ds := by
+  induction ds with
+  | nil => rfl
+  | cons a xs ih =>
+    have ha := h a (by simp)
+    have rest := ih (fun c hc => h c (by simp [hc]))
+    simp [ha, rest]
+
+private theorem separate {x y : Nat} {r s : List Char}
+    (h : Nat.toDigits 10 x ++ ' ' :: r = Nat.toDigits 10 y ++ ' ' :: s) :
+    x = y ∧ r = s := by
+  have eq := congrArg (List.takeWhile Char.isDigit) h
+  have digits (n : Nat) (c : Char) (hc : c ∈ Nat.toDigits 10 n) :=
+    Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
+  rw [front _ _ (digits x),front _ _ (digits y)] at eq
+  have same := congrArg (fun l => Nat.ofDigitChars 10 l 0) eq
+  simp only [Nat.ofDigitChars_ten_toDigits] at same
+  rw [eq] at h
+  exact ⟨same,(List.cons.inj (List.append_cancel_left h)).2⟩
+
+private theorem utf {a b : String} (h : a.toUTF8 = b.toUTF8) : a = b := by
+  cases a
+  cases b
+  cases h
+  rfl
+
+/-- Equality of the rendered UTF-8 fixes all three literals. Each decimal
+    field ends at a space, even when its width changes. -/
+theorem source_injective {x y n a c m : Nat} (h : source x y n = source a c m) :
+    x = a ∧ y = c ∧ n = m := by
+  unfold source at h
+  have same := congrArg String.toList (utf h)
+  simp only [String.toList_append,Nat.toString_eq_ofList_toDigits,String.toList_ofList,
+    List.append_assoc] at same
+  have e := List.append_cancel_left same
+  have sepN : " } { ".toList = [' ', '}', ' ', '{', ' '] := rfl
+  have sepX : " + ".toList = [' ', '+', ' '] := rfl
+  have sepY : " }\n".toList = [' ', '}', '\n'] := rfl
+  simp only [sepN,sepX,sepY,List.cons_append,List.nil_append] at e
+  obtain ⟨hn,rest⟩ := separate e
+  simp only [List.cons.injEq,true_and] at rest
+  obtain ⟨hx,last⟩ := separate rest
+  simp only [List.cons.injEq,true_and] at last
+  exact ⟨hx,(separate last).1,hn⟩
+
+/-- Specialize the existential witness in acceptsSource_iff to the actual
+    operands and promise in the submitted text. -/
+theorem accepts_canonical (b : ByteArray) (x y n : Nat) :
+    acceptsSource (source x y n) b = true ↔ observe b x y = some n := by
+  rw [acceptsSource_iff]
+  constructor
+  · rintro ⟨a,c,m,h,_,e⟩
+    obtain ⟨rfl,rfl,rfl⟩ := source_injective e
+    exact h
+  · intro ok
+    exact ⟨x,y,n,ok,(sound ok).1,rfl⟩
+
+/-- This fragment uses natural addition with a byte bound. Neither a
+    wrapped answer nor a mathematical sum above 255 can be certified. -/
+theorem reject_false (b : ByteArray) (x y n : Nat)
+    (bad : n ≠ x + y ∨ 256 ≤ x + y) :
+    acceptsSource (source x y n) b = false := by
+  apply Bool.eq_false_iff.mpr
+  intro yes
+  obtain ⟨sum,small,_⟩ := sound ((accepts_canonical b x y n).mp yes)
+  omega
+
+/-- A different ordered expression cannot pass for the same executable,
+    even if it would give the same sum. -/
+theorem reject_different {b : ByteArray} {x y n : Nat}
+    (ok : acceptsSource (source x y n) b = true)
+    {a c m : Nat} (other : a ≠ x ∨ c ≠ y ∨ m ≠ n) :
+    acceptsSource (source a c m) b = false := by
+  apply Bool.eq_false_iff.mpr
+  intro also
+  simp only [acceptsSource, decide_eq_true_eq] at ok also
+  obtain ⟨rfl,rfl,rfl⟩ := source_injective (Option.some.inj (ok.symm.trans also))
+  simp at other
+
+/-- Only for the fixed literal-addition syntax. The mapped entry, scripted
+    replies and normal exit service are the ones in the model. -/
+theorem accepted_exit {b : ByteArray} {x y n : Nat}
+    (ok : acceptsSource (source x y n) b = true) :
+    n = x + y ∧ n < 256 ∧
+    ∃ l s t, selectLayout b = some l ∧ mapped l b x y = some s ∧
+      run 12 s = some t ∧ t.pc = exitTarget ∧
+      (∃ status, service ((t.regs 0).extractLsb' 0 32) (.normal status)) ∧
+      ∀ status, service ((t.regs 0).extractLsb' 0 32) (.normal status) → status.toNat = n :=
+  sound ((accepts_canonical b x y n).mp ok)
+
 end Darwin.TinyClaim
