@@ -53,6 +53,7 @@ from library import (  # noqa: E402
     read_text,
     split,
     starts_clause,
+    starts_where,
     until,
 )
 
@@ -216,10 +217,10 @@ def _skip_fn_header(toks: Sequence[Token], i: int, nested: list[ParsedItem]) -> 
     i = end + 1
     if i + 1 < n and toks[i][0] == "-" and toks[i + 1][0] == ">":
         start = i + 2
-        i = until(toks, start, ("where",))
+        i = until(toks, start, before_where=True)
         if any(toks[j][0] == "{" for j in range(start, i)):
             nested.extend(_parse_body_items(toks[start:i]))
-    if i < n and toks[i][0] == "where":
+    if i < n and starts_where(toks, i):
         i = until(toks, i + 1)
     while i < n and starts_clause(toks, i):
         while i < n and toks[i][0] != "{":
@@ -601,9 +602,10 @@ class _CrateScanner:
                 self._walk_module(item.items, file_path, child_folder, child_path, child_folder)
             else:
                 child_files = _variant_files(given) if given else _child_files(item, folder)
-                # The parent still declares this module. Losing its source in a
-                # partial checkout is not evidence that its exceptions went away.
-                if not child_files and (not self.rule.proved or _matching_region(child_path, self.regions) is not None):
+                # A missing branch can hide a whole region. Finding the same
+                # region along another cfg path does not account for this one.
+                if not child_files and (not self.rule.proved or region is not None or any(
+                        prefix[:len(child_path)] == child_path for _, prefix in self.regions)):
                     raise ValueError(f"{file_path}: missing source for unproved module {'::'.join(child_path)}")
                 for child_file in child_files:
                     # Children of `foo/mod.rt` or a `#[path = "..."]` file live beside that file.
