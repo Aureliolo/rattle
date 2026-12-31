@@ -218,6 +218,16 @@ class Compare(unittest.TestCase):
         for text in [OPEN + '\nerror: unknown name\n', OPEN + '\n' + OPEN, OPEN.split('    goal')[0], 'error: wrong proof']:
             self.assertIsNone(callers.refusal(text))
 
+    def test_a_partial_or_limited_theorem_is_not_a_comparison(self):
+        for text in (OPEN.split('found')[0], OPEN.replace('found 1 error', 'found 101 errors'),
+                     OPEN.replace('replacement\n', 'replacement\n      -- gave up: for that it has 9 steps\n')):
+            with self.subTest(text=text):
+                self.assertIsNone(callers.refusal(text))
+        # The compiler counts declarations with errors, not individual goals.
+        two = OPEN.replace('replacement\n', 'replacement\n    goal returns-clause-right : result ≡ old\n')
+        self.assertEqual(callers.refusal(two), {'replace_array::returns-clause-left': 'items.new ≡ replacement',
+                                               'replace_array::returns-clause-right': 'result ≡ old'})
+
     def test_a_changed_proof_is_not_a_regression_in_core(self):
         with tempfile.TemporaryDirectory() as tmp:
             a, b = Path(tmp, 'a'), Path(tmp, 'b')
@@ -232,15 +242,15 @@ class Compare(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp, 'core')
             vendor = Path(tmp, 'third_party')
-            root.mkdir()
+            (root / 'src').mkdir(parents=True)
             callers.write_tree(vendor, {'src/x.rt': b'first'})
             target = vendor / 'src/x.rt'
-            (root / 'x.rt').symlink_to(target)
-            files = callers.snapshot(root, ['*'], third_party=vendor)
+            (root / 'src/x.rt').symlink_to(target)
+            files = callers.snapshot(root, core=True)
             target.unlink()
-            self.assertEqual(files, {'x.rt': b'first'})
+            self.assertEqual(files, {'src/x.rt': b'first'})
             with self.assertRaises(ValueError):
-                callers.snapshot(root, ['*'], third_party=vendor)
+                callers.snapshot(root, core=True)
 
     def test_the_change_can_be_in_an_impl_not_the_forwarding_method(self):
         file = 'src/array/traits.rt'
@@ -287,6 +297,20 @@ class PackageReview(unittest.TestCase):
                     {'caller': 'shop', ('after' if side == 'old' else 'before'): [['shop', 'ledger', 'prices']]}])
                 self.assertIn('not a caller', callers.markdown(dict(report, status='listed')))
                 path.write_text(saved)
+
+    def test_discovery_and_the_proof_must_use_the_same_routes(self):
+        _, report = self.selection()
+        plan = next(row for row in report['selection'] if row['caller'] == 'shop')
+        # The manifests still agree with each other, but no longer with the plan.
+        for side in ('old', 'new'):
+            path = self.root / side / 'shop/Rattle.json'
+            data = json.loads(path.read_text())
+            data['crates']['shop']['deps'] = ['prices']
+            path.write_text(json.dumps(data))
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices')
+        with self.assertRaisesRegex(ValueError, 'changed since discovery'):
+            callers.review_project(args, Path('shop'), self.root / 'logs', {}, batch=report, planned=plan)
+        self.assertFalse((self.root / 'logs').exists())
 
     def test_disappearing_caller_and_unreadable_graph(self):
         path = self.root / 'new/shop/Rattle.json'
@@ -399,7 +423,7 @@ class PackageReview(unittest.TestCase):
         project, = report['projects']
         self.assertEqual(report['library_path'], 'prices')
         for side in ('before', 'after'):
-            files = callers.snapshot(getattr(args, side), ['prices/**/*'])
+            files = {'prices/' + p: data for p, data in callers.snapshot(getattr(args, side) / 'prices').items()}
             self.assertEqual(report['library_digests'][side], callers.digest(files))
         self.assertEqual(project['observations'], [
             {'goal': 'shop::invoice::returns', 'before': 'proved', 'after': 'open'}])
@@ -581,6 +605,8 @@ after = lambda flag: [b for a, b in zip(args, args[1:]) if a == flag]
 last = Path(args[-1]).read_text()
 if step == 'contracts' and args[-1].startswith('library/core/'):
     last += ''.join(Path(a.split('=')[1]).read_text() for a in after('--antt'))
+if 'NO_PROOF' in last:
+    print('note: this build checks no proof, so nothing in it is proved.')
 if 'BAD_' + step.upper() in last:
     sys.exit(print(%r) or 1)
 if step == 'theorem':
@@ -626,8 +652,10 @@ class Review(unittest.TestCase):
         self.count += 1
         root = self.tmp / str(self.count)
         for name, spec, core in (('a', old, builds[0]), ('b', new, builds[1])):
+            if core is not None:
+                callers.write_tree(root / name, {'BUILD.bazel': core.encode()})
             callers.write_tree(root / name, {
-                'src/lib.rt': b'', 'BUILD.bazel': core.encode(), 'specs/It.antt': spec.encode(),
+                'src/lib.rt': b'', 'specs/It.antt': spec.encode(),
                 'tests/rows/src/lib.rt': caller.encode(),
                 'tests/rows/BUILD.bazel': ('load("//bazel:rules.bzl", "rattle_library")\n' + build).encode()})
         (root / 'out').mkdir()
@@ -649,6 +677,35 @@ class Review(unittest.TestCase):
                 code, report = self.review('KEPT', 'KEPT', caller='// ' + word)
                 self.assertEqual((code, report['status']), (2, 'incomplete'))
                 self.assertNotIn('goals', report['after'])
+
+    def test_zero_exit_and_outputs_do_not_overrule_a_no_proof_note(self):
+        code, report = self.review('KEPT', 'KEPT', caller='// NO_PROOF')
+        self.assertEqual((code, report['status']), (2, 'incomplete'))
+        self.assertIn('checks no proof', report['before']['error'])
+        self.assertNotIn('observations', report)
+
+    def test_missing_core_inputs_are_not_identical_builds(self):
+        with self.assertRaisesRegex(ValueError, 'BUILD.bazel'):
+            self.review('KEPT', 'KEPT', builds=(None, None))
+
+    def test_answers_the_replay_would_silently_leave_out(self):
+        for name in ('tests/rows/proofs', 'tests/rows/proofs/Lib.antt~', 'proofs/Impls'):
+            for side in ('a', 'b'):
+                callers.write_tree(self.tmp / str(self.count + 1) / side, {name: b'not a module'})
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                self.review('KEPT', 'KEPT')
+
+    @unittest.skipUnless(sys.platform == 'linux', 'uses a link and a FIFO')
+    def test_core_copy_cannot_lose_a_spec_folder_or_a_caller_answer(self):
+        for name in ('specs/Group', 'tests/rows/proofs/Lib.antt'):
+            path = self.tmp / str(self.count + 1) / 'b' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if name.endswith('.antt'):
+                os.mkfifo(path)
+            else:
+                path.symlink_to(self.tmp / 'missing', target_is_directory=True)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                self.review('KEPT', 'KEPT')
 
     def test_what_it_does_not_compare_is_refused(self):
         for how in [{'builds': ('', 'x')}, {'build': 'rattle_library(name = "rows", axioms = ["a"])'}]:
