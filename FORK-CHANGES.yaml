@@ -1674,7 +1674,7 @@ files:
   - {"path": "rattle/library/third_party/rust/core/src/char.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/cmp.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
-  - {"path": "rattle/library/third_party/rust/core/src/option/combine.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/option/combine.rt", "change": "edited", "why": "More methods are `const`, as in Rust. Describe the values dropped by `xor` and `zip` (#17)"}
   - {"path": "rattle/library/third_party/rust/core/src/ptr/unaligned.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/slice/edit.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/slice/nested.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
@@ -1771,7 +1771,7 @@ files:
   - {"path": "rattle/compiler/driver/tests/src/edits.rt", "change": "edited", "why": "Compare checked MIR without reloading the files after an incremental edit (#721); keep the proof of a source with a byte order mark current"}
   - {"path": "rattle/compiler/driver/tests/src/macro_modules.rt", "change": "edited", "why": "Distinguish a speculative read from a declared module across edits (#721)"}
   - {"path": "rattle/library/core/proofs/Values/Option.antt", "change": "edited", "why": "Prove that `Option::ok_or` drops the unused error on `Some` (#448)"}
-  - {"path": "rattle/library/core/tests/options/src/option.rt", "change": "edited", "why": "Proof tests for the error that `Option::ok_or` drops on `Some` and returns on `None` (#448)"}
+  - {"path": "rattle/library/core/tests/options/src/option.rt", "change": "edited", "why": "Proof tests for the error dropped by `ok_or` (#448) and loans kept or dropped by `insert`, `xor` and `zip` (#17)"}
   - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "`mod defaulting` for `Result::map_or_default` (#881); `ensures` for `or_else` and `map_or_else` (#357, #358); `inspect` and `inspect_err` say what they return and which call they made (#17); contracts for `or_else`, `map_or_else`, `inspect` and `inspect_err` (#235)"}
   - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "`mod defaulting` for `Option::map_or_default` (#881); `inspect` says what it returns and which call it made (#17); a contract for `inspect` (#235); `ok_or` says it drops the unused error on `Some` (#448); `and` and `or` say when they drop the right value (#17)"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "What `Command` does now, and what has no proof (#12); `extend` takes items whose type is still open (#17); contracts for small answers: `to_owned`, an exit status, `Bound::map`, error kinds, clones of `split` (#17); a borrowed Vec works with any allocator (#448)"}
@@ -1797,7 +1797,7 @@ files:
   - {"path": "rattle/library/core/proofs/Sequences/Array/Iter.antt", "change": "edited", "why": "Extend the clone relation by one pair at each iteration (#17)"}
   - {"path": "rattle/library/core/src/iter.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/third_party/rust/core/specs/Traits/Iterator.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); contracts for `size_hint` (#17)"}
-  - {"path": "rattle/library/core/src/option/edit.rt", "change": "edited", "why": "`take_if` says what it takes and what it leaves (#17)"}
+  - {"path": "rattle/library/core/src/option/edit.rt", "change": "edited", "why": "`take_if` says what it takes and what it leaves; `insert` drops the previous value (#17)"}
   - {"path": "rattle/library/core/proofs/Traits/Jumping.antt", "change": "edited", "why": "Adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/core/proofs/Traits/Skipping.antt", "change": "edited", "why": "Adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/core/specs/Allows.antt", "change": "edited", "why": "Adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
