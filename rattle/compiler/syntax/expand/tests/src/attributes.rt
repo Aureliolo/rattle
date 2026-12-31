@@ -51,6 +51,17 @@ fn only_a_formatter_can_ask_to_skip_in_rattle() {
 }
 
 #[test]
+fn nothing_may_follow_a_skip_that_is_kept() {
+    let attribute = "#[serde::skip, total]";
+    let source = format!("{attribute} fn f() {{}}");
+    let span = Span::new(0, attribute.len() as u32);
+    for allows_any in [false, true] {
+        let refused = erase(&source, allows_any).err();
+        assert_eq!(refused, Some(vec![(span, Error::MalformedAttribute)]));
+    }
+}
+
+#[test]
 fn a_literal_must_be_the_entire_value() {
     for attribute in [
         "#[doc = true trailing]",
