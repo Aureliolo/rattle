@@ -305,12 +305,47 @@ class PackageReview(unittest.TestCase):
         self.assertIn(Path('prices'), names)
         own = next(row for row in report['selection'] if row['caller'] == 'prices')
         self.assertEqual(own['before'], [['prices_main', 'prices']])
+        local = callers.freeze(self.root / 'old', Path('prices'), 'prices', self.root / 'local')
+        external = callers.freeze(self.root / 'old', Path('shop'), 'prices', self.root / 'external')
+        self.assertIn('prices/src/lib.rt', local.fixed)
+        self.assertIn('prices/src/lib.rt', external.library)
+        self.assertEqual(local.revision, external.revision)
 
     def test_discovery_refuses_to_pool_different_libraries_with_the_same_name(self):
         import shutil
         shutil.copytree(self.root / 'new', self.root / 'old/unrelated')
         with self.assertRaisesRegex(ValueError, 'different libraries'):
             self.selection()
+
+    def test_explicit_callers_must_use_one_copy_of_one_library(self):
+        import shutil
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices')
+        for root in (args.before, args.after):
+            shutil.copytree(root, self.root / (root.name + '-copy'))
+            shutil.move(self.root / (root.name + '-copy'), root / 'other')
+        batch = {'library_path': 'prices'}
+        with self.assertRaisesRegex(ValueError, 'different libraries'):
+            callers.review_project(args, Path('other/shop'), self.root / 'logs', {}, batch=batch)
+        self.assertFalse((self.root / 'logs').exists())
+
+    def test_edit_between_callers_stops_before_the_next_proof(self):
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices')
+        batch = {'library_path': 'prices', 'library_digests': {}}
+        for side, root in [('before', args.before), ('after', args.after)]:
+            first = callers.freeze(root, Path('ledger'), 'prices', self.root / side)
+            batch['library_digests'][side] = first.revision
+        source = args.after / 'prices/src/lib.rt'
+        original = source.read_bytes()
+        source.write_text('pub fn changed() {}')
+        with self.assertRaisesRegex(ValueError, 'changed between callers'):
+            callers.review_project(args, Path('shop'), self.root / 'logs', {}, batch=batch)
+        source.write_bytes(original)
+        for root in (args.before, args.after):
+            manifest = root / 'prices/Rattle.json'
+            manifest.write_text(manifest.read_text() + '\n')
+        with self.assertRaisesRegex(ValueError, 'changed between callers'):
+            callers.review_project(args, Path('shop'), self.root / 'logs', {}, batch=batch)
+        self.assertFalse((self.root / 'logs').exists())
 
     def test_discovery_never_loads_an_archive_or_follows_a_package_link(self):
         path = self.root / 'old/shop/Rattle.json'
@@ -362,6 +397,10 @@ class PackageReview(unittest.TestCase):
         report = {}
         self.assertEqual(callers.review_packages(args, report), 1, report)
         project, = report['projects']
+        self.assertEqual(report['library_path'], 'prices')
+        for side in ('before', 'after'):
+            files = callers.snapshot(getattr(args, side), ['prices/**/*'])
+            self.assertEqual(report['library_digests'][side], callers.digest(files))
         self.assertEqual(project['observations'], [
             {'goal': 'shop::invoice::returns', 'before': 'proved', 'after': 'open'}])
         summary = callers.markdown(report)
@@ -492,6 +531,32 @@ class PackageReview(unittest.TestCase):
         diff, code = callers.compare(self.proof('shop'), stopped)
         self.assertEqual(code, 1)
         self.assertIn({'goal': 'shop::sum::returns', 'before': 'open', 'after': 'not reported'}, diff['observations'])
+
+    def test_json_booleans_and_floats_cannot_confirm_a_proof(self):
+        for key, value in dict(version=1, goals=0, errors=0, exit_status=0).items():
+            for bad in (bool(value), float(value)):
+                with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                    self.proof(**{key: bad})
+        with self.assertRaises(ValueError):
+            self.proof('ledger', goals=True)
+
+    def test_require_a_reason_but_skip_future_record_kinds(self):
+        final = dict(reason='prove-finished', version=1, target='x86_64-linux', exit_status=0,
+                     verdict='proved', errors=0, goals=0)
+        for reason in (None, '', 42, 'new-event'):
+            rows = map(json.dumps, [dict(version=1, reason=reason), final])
+            if reason == 'new-event':
+                self.assertEqual(callers.proof_result(rows, 0, self.routes, ['shop'])['status'], 'proved')
+            else:
+                with self.assertRaisesRegex(ValueError, 'reason'):
+                    callers.proof_result(rows, 0, self.routes, ['shop'])
+
+    def test_proof_evidence_belongs_to_this_graph(self):
+        for crate, declaration in [('unrelated', 'sum'), ('shop', ''), ('ledger', ' ')]:
+            with self.subTest(crate=crate, declaration=declaration), self.assertRaisesRegex(ValueError, 'checked'):
+                self.proof(checked=[dict(crate=crate, declaration=declaration)])
+        with self.assertRaisesRegex(ValueError, 'outside the proof graph'):
+            self.proof('unrelated')
 
     def test_no_positive_verdict_from_a_partial_run_or_an_assumption(self):
         for extra in (dict(assumed=['ffi']), dict(axioms=['choice']), dict(taken=['prices']),
