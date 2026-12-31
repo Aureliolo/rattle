@@ -258,7 +258,21 @@ do_step() {
       "$out/$name-tests" -q
       ;;
     heads) python3 -B http/heads.py ;;
-    bin) nice rustc "${flags[@]}" --crate-type bin --crate-name "$name" "$folder/src/main.rs" -o "$out/$name" ;;
+    bin)
+      # (`set -e` does nothing in here, so without the `return` a program that does not compile would pass)
+      nice rustc "${flags[@]}" --crate-type bin --crate-name "$name" "$folder/src/main.rs" -o "$out/$name" || return
+      # (this program is tested in a terminal, which not every machine can make; CI can, so there it must)
+      if [ "$folder" = ui-terminal ] && [ -z "${STACK_BUILD_ONLY:-}" ]; then
+        if python3 -c 'import pty; pty.openpty()' 2> /dev/null; then
+          python3 -B ui-terminal/test.py "$out/$name"
+        elif [ -n "${CI:-}" ]; then
+          echo "ui-terminal: test.py needs python3 and a pseudo-terminal" >&2
+          return 1
+        else
+          echo "ui-terminal: test.py skipped, it needs python3 and a pseudo-terminal"
+        fi
+      fi
+      ;;
   esac
 }
 
