@@ -319,12 +319,13 @@ def duplicate_keys(file):
     """The keys that the manifest FILE writes twice in one object, each once, in the order they first repeat. The
     reader takes the last of two equal keys (as Python does), so a package that builds today goes on building; this
     only says what it did not say. [] if the file cannot be read: its own reader says why."""
-    twice = []
+    twice, reported = [], set()  # the list for the order, the set so that a key is looked up at once
 
     def pairs(items):
         seen = set()
         for key, _ in items:
-            if key in seen and key not in twice:
+            if key in seen and key not in reported:
+                reported.add(key)
                 twice.append(key)
             seen.add(key)
         return dict(items)
