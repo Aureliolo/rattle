@@ -170,7 +170,7 @@ class Selection(unittest.TestCase):
     def test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls(self):
         for f in ("stack/cargo-rattle/cargo-rattle", "stack/cargo-rattle/tests/test_check_watch.py", "tools/contracts/library.py"):
             self.assertIn("ci-controls", plan([f])["required"], f)
-        for f in ("stack/cargo-rattle/README.md", "stack/log/src/lib.rs"):
+        for f in ("stack/cargo-rattle/README.md", "stack/log/src/lib.rs", "rattle/benchmarks/everyday/test_run.py"):  # tools/proofs has a test_run.py too
             self.assertNotIn("ci-controls", plan([f])["required"], f)
 
     def test_the_quick_tier_is_what_fits_the_budget_and_the_rest_waits_for_stage_two(self):

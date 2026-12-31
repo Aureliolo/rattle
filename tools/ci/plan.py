@@ -168,7 +168,8 @@ class Plan:
     def add(self, path):
         if INERT.match(path):
             return self.note(path, "inert")
-        if path in PLANTED or path.rpartition("/")[2] in CATCHING:
+        folder, _, name = path.rpartition("/")
+        if path in PLANTED or name in CATCHING and folder in controls.FOLDERS:
             self.ci = True
         if compiler.is_input(path):
             self.compiler_inputs = True
