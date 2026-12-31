@@ -24,6 +24,88 @@ found 1 error
 '''
 
 
+class Restoring(unittest.TestCase):
+    def test_ranges_are_distinct_even_on_one_line_and_ignore_comments(self):
+        before = '''// ensures { not this one }
+impl A { fn price() ensures one { val ≡ 4 } ensures two { nested { x } } { 4 } }
+impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
+        after = before.replace('val ≡ 4', 'val ≤ 5').replace('nested { x }', 'nested { y }').replace('{ 4 }', '{ 5 }')
+        trials = list(callers.reversions({'m.rt': before.encode()}, {'m.rt': after.encode()}, []))
+        self.assertEqual([trial['restored'] for trial, *_ in trials],
+                         ['ensures one { val ≡ 4 }', 'ensures two { nested { x } }'])
+        first, text, i, j = trials[0]
+        self.assertEqual(text[:i] + first['restored'] + text[j:], after.replace('val ≤ 5', 'val ≡ 4'))
+
+    def test_ghost_value_and_deleted_clause_leave_the_new_body_alone(self):
+        old = 'impl C { ghost post = { λ n. n ≡ 4 }; fn f() ensures equal { result ≡ 4 } { 4 } }'
+        new = 'impl C { ghost post = { λ n. n ≤ 5 }; fn f() { 5 } }'
+        (ghost, text, i, j), (deleted, _, start, end) = callers.reversions(
+            {'src/lib.rt': old.encode()}, {'src/lib.rt': new.encode()}, [])
+        self.assertEqual(text[:i] + ghost['restored'] + text[j:], new.replace('n ≤ 5', 'n ≡ 4'))
+        self.assertEqual((deleted['restored'], start, end), ('ensures equal { result ≡ 4 }', new.index('{ 5 }'),
+                                                             new.index('{ 5 }')))
+
+    def test_array_ghost_follows_its_impl_and_not_its_position(self):
+        first = "impl<'a, T, const N: usize> From<&'a [T]> for [T; N] { ghost gives = { read }; }"
+        second = "impl<'a, T, const N: usize> From<&'a mut [T]> for &'a mut [T; N] { ghost gives = { lend }; }"
+        old = (first + second).encode()
+        new = (second + first).replace('lend', 'less').encode()
+        (trial, text, i, j), = callers.reversions({'x.rt': old}, {'x.rt': new}, [])
+        self.assertEqual(text[:i] + trial['restored'] + text[j:], second + first)
+        self.assertIn('mut', trial['owner'])
+
+    def test_a_cfg_sibling_can_be_unbraced(self):
+        pair = '#[cfg(windows)] impl C { ghost x = %s; } #[cfg(unix)] impl C { ghost x = %s; }'
+        old = (pair % ('{ a }', 'b')).encode()
+        new = (pair % ('a', '{ c }')).encode()
+        skipped = []
+        self.assertEqual(list(callers.reversions({'x.rt': old}, {'x.rt': new}, skipped)), [])
+        self.assertIn('ambiguous', skipped[0]['reason'])
+
+    def test_a_move_is_reported_without_rewriting_a_same_named_function(self):
+        old = {'src/a.rt': b'fn f() ensures { a } {}', 'src/c.rt': b'fn c() ensures { b } {}'}
+        new = {'src/b.rt': b'fn f() {}', 'src/c.rt': b'fn c() ensures { d } {}'}
+        skipped = []
+        (trial, _, _, _), = callers.reversions(old, new, skipped)
+        self.assertEqual((trial['file'], trial['owner']), ('src/c.rt', 'c'))
+        self.assertEqual([row['file'] for row in skipped], ['src/a.rt'])
+        self.assertIn('moved', skipped[0]['reason'])
+
+    def test_skip_a_scanner_limit_and_spend_the_budget_on_the_real_change(self):
+        nested = b'macro_rules! m {' * 12 + b'}' * 12
+        old = {'a.rt': nested, 'b.rt': b'fn f() ensures { a } {} fn g() ensures { b } {}'}
+        new = {'a.rt': nested + b' ', 'b.rt': b'fn f() ensures { /* note */ a\n } {} fn g() ensures { c } {}'}
+        report = {'before': {'status': 'proved'}, 'after': {'status': 'open'}}
+        callers.restore(report, 1, old, new, lambda *_: {'status': 'open'})
+        summary = report['restoration']
+        self.assertEqual(summary['skipped'][0]['file'], 'a.rt')
+        self.assertIn('deeply', summary['skipped'][0]['reason'])
+        self.assertEqual([row['owner'] for row in summary['trials']], ['g'])
+        self.assertEqual(summary['omitted'], 0)
+        self.assertEqual(report['after']['status'], 'open')
+
+    def test_repeated_labels_are_not_paired_by_order(self):
+        old = b'fn f() ensures { a } ensures { b } {}'
+        new = b'fn f() ensures { b } {}'
+        skipped = []
+        self.assertEqual(list(callers.reversions({'a.rt': old}, {'a.rt': new}, skipped)), [])
+        self.assertEqual(skipped[0]['owner'], 'f')
+
+    def test_a_trial_is_not_a_verdict_on_the_reviewed_version(self):
+        first = {'status': 'proved', 'goals': {}, 'checked': ['shop::pay']}
+        second = {'status': 'open', 'goals': {'shop::pay::returns': 'result ≡ p'}}
+        report = dict(before=first, after=second, **callers.compare(first, second)[0])
+        old = {'x.rt': b'fn f() ensures a { one } ensures b { two } ensures c { three } {}'}
+        new = {'x.rt': b'fn f() ensures a { x } ensures b { y } ensures c { z } {}'}
+        outcomes = iter([dict(first, checked=['shop::other']), {'status': 'timeout'}])
+        callers.restore(report, 2, old, new, lambda *_: next(outcomes))
+        summary = report['restoration']
+        self.assertEqual(summary['omitted'], 1)
+        self.assertEqual(summary['trials'][0]['recovered'], [])
+        self.assertEqual(summary['trials'][1]['status'], 'timeout')
+        self.assertEqual(report['observations'][0]['after'], 'open')
+
+
 class Compare(unittest.TestCase):
     def test_report_the_actual_postcondition_not_a_position(self):
         goals = callers.refusal(OPEN.replace('line 32', 'line 42'))
@@ -200,6 +282,30 @@ class PackageReview(unittest.TestCase):
         self.assertIn('shop → ledger → prices', summary)
         self.assertIn('shop/src/lib.rt:', summary)
         self.assertIn('result ≡ p → result ≤ p', summary)
+
+    @unittest.skipUnless(sys.platform == 'linux' and (Path(os.environ.get('RATTLE_COMPILER', '')) / 'prove').is_dir(),
+                         'needs a Linux compiler package with the proof kit')
+    def test_only_the_lost_equality_restores_the_invoice(self):
+        tactic = b'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n'
+        for side, price, other in [('old', 'ensures exact { result ≡ p }', '≡'), ('new', '', '≤')]:
+            prices = f'pub fn cost(p: u8) -> u8 {price} {{ p }} pub fn fee(p: u8) -> u8 ensures {{ result {other} p }} {{ p }}'
+            shop = 'pub fn invoice(p: u8) -> u8 ensures { result ≡ p } { ledger::cost(p) }'
+            for name, code in [('prices', prices), ('ledger', 'pub use prices::cost;'), ('shop', shop)]:
+                callers.write_tree(self.root / side / name, {'src/lib.rt': code.encode(), 'proofs/Lib.antt': tactic})
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices', restore=2,
+                               package=Path(os.environ['RATTLE_COMPILER']), caller=[Path('shop')], out=self.root, timeout=120)
+        source = self.root / 'new/prices/src/lib.rt'
+        saved = source.read_bytes()
+        report = {}
+        self.assertEqual(callers.review_packages(args, report), 1, report)
+        project, = report['projects']
+        good, bad = project['restoration']['trials']
+        self.assertEqual((good['owner'], good['recovered']), ('cost', ['shop::invoice::returns']))
+        self.assertEqual((bad['owner'], bad['open']), ('fee', ['shop::invoice::returns']))
+        self.assertNotEqual(good['library_digest'], project['before']['library_digest'])
+        self.assertEqual(project['after']['status'], 'open')
+        self.assertEqual(source.read_bytes(), saved)
+        self.assertIn('proved again: shop::invoice::returns', callers.markdown(report))
 
     def test_the_copy_cannot_hide_a_left_out_or_rejected_input(self):
         old = self.root / 'old'

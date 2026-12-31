@@ -76,6 +76,22 @@ The command exits 0 for two successful proofs of every project, 1 for open calle
 old ones), 2 for an incomplete comparison, including a failure in the changed library. Independent callers still
 run. Keep `review/report.json`, the proof streams and logs. Omit `--format markdown` for JSON on stdout.
 
+**Which promise mattered?** Add `--restore 3` to try up to three extra checks per caller. If the old
+version proved and the new one has an open goal or an error, each trial starts from the new inputs and
+puts back **one** old `ensures` clause or one changed braced `ghost` value. It uses fresh copies, not
+your checkout. For example, if `cost` and `fee` both lost an equality, the invoice might prove again
+with just `cost`'s equality restored and stay open with just `fee`'s. The comparison still exits 1.
+
+`restoration.trials` gives both texts, the file, lines, library digest and outcome. A recovered goal
+requires a successful rerun, not just disappearance from an error list. That edit was sufficient in
+this experiment, not necessarily the only cause. The source scanner is not a proof dependency graph.
+Trials require the same `.rt` path in both trees. A removed or moved file appears in `skipped` under
+its old name; the scanner doesn’t guess which declaration in another file replaced it.
+It skips ambiguous matches and files beyond its limits, doesn't expand macros or try combinations, and
+doesn't split conjunctions. Changes to spacing and comments alone don't use the budget.
+See `skipped` and `omitted` for unmatched ranges and trials over budget. A trial can itself fail to build
+or prove. As in the original comparison, the core-only mode assumes the library contracts.
+
 For a single core-only library test, omit `--library`, use `rattle/library/core` in both trees as the positional
 arguments and give e.g. `--caller tests/sequences/slice_rows`. This rebuilds the contracts of `core` in each
 tree instead of using the kit's copy. It proves the caller, not `core`.

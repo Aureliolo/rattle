@@ -18,6 +18,7 @@ and the folders of Rattle.json packages using it, directly or through local path
 dependencies. Each package gets a fresh offline prove on both sides. Only that
 library's inputs may differ. See report.json and the raw logs in --out.
 Use --list-callers for a dependency plan without a kit, --discover to prove that set.
+--restore N tries at most N one-clause reversions per failing caller, each in a new copy.
 Exit 0: list produced or proved on both sides; 1: open goals on either side; 2: incomplete.
 """
 import argparse
@@ -75,6 +76,96 @@ def findings(left, right, prefix='rattle/library/core/'):
         return contracts.snapshot(entries, rows, old)
     contracts.diff_snapshots(side(left, True), side(right, False), rows)
     return [row.as_json(i) for i, row in enumerate(rows, 1)]
+
+
+def regions(text):
+    """Use the review scanner's exact tokens, never the shortened text of a finding."""
+    ranges, offsets = {}, []
+    tokens = contracts.rt_tokens(text, offsets=offsets)
+    contracts.parse_tokens(tokens, ranges=ranges)
+    spans = {}
+    for key, matches in ranges.items():
+        if len(matches) != 1 or matches[0] is None:
+            spans[key] = None
+            continue
+        (start, stop), = matches
+        first = offsets[start][0]
+        last = first if start == stop else offsets[stop - 1][1]
+        spans[key] = (first, last, tokens[start][1])
+    return spans
+
+
+def reversions(before, after, skipped):
+    """One old postcondition or ghost value at a time. Never undo a whole line or function."""
+    for path in sorted(before):
+        if not path.endswith('.rt') or before[path] == after.get(path):
+            continue
+        if path not in after:
+            skipped.append({'file': path, 'reason': 'file removed or moved; not matching across paths'})
+            continue
+        try:
+            old, new = before[path].decode(), after[path].decode()
+            left, right = regions(old), regions(new)
+        except ValueError as exc:
+            skipped.append({'file': path, 'reason': str(exc)})
+            continue
+        for key, previous in left.items():
+            owner, kind, label = key
+            if kind == 'end':
+                continue
+            end = (owner, 'end', '')
+            current = right.get(key)
+            insert = key not in right and kind == 'ensures'
+            if insert:
+                current = right.get(end)
+            if not previous or not current or (kind == 'ensures' and not (left.get(end) and right.get(end))):
+                skipped.append({'file': path, 'owner': owner, 'clause': kind, 'label': label,
+                                'reason': 'missing or ambiguous source range'})
+                continue
+            a, b, line = previous
+            i, j, at = current
+            original = old[a:b]
+            replaced = new[i:j]
+            if original == replaced or [t for t, _ in contracts.rt_tokens(original)] == [
+                    t for t, _ in contracts.rt_tokens(replaced)]:
+                continue
+            info = dict(file=path, owner=owner, clause=kind, label=label, before_line=line, after_line=at,
+                        restored=original, replaced=replaced)
+            yield info, new, i, j
+
+
+def restore(report, limit, before, after, run):
+    """A successful intervention is evidence of sufficiency for this run, never a unique cause."""
+    if not limit or report['before']['status'] != 'proved' or report['after']['status'] not in ('open', 'refused'):
+        return
+    trials, skipped = [], []
+    summary = report['restoration'] = dict(trials=trials, skipped=skipped, omitted=0)
+    for info, text, start, stop in reversions(before, after, skipped):
+        if len(trials) >= limit:
+            summary['omitted'] += 1
+            continue
+        trial = dict(info, status='incomplete')
+        trials.append(trial)
+        replacement = info['restored'] if start != stop else ' ' + info['restored'] + ' '
+        library = after.copy()
+        library[info['file']] = (text[:start] + replacement + text[stop:]).encode()
+        trial['library_digest'] = digest(library)
+        try:
+            with tempfile.TemporaryDirectory(prefix='restore-') as tmp:
+                result = run(library, Path(tmp).resolve(), f'restore-{len(trials)}')
+        except (OSError, ValueError, SystemExit) as exc:
+            trial['error'] = str(exc)
+            continue
+        trial['status'] = result['status']
+        for key in ('error', 'steps', 'log', 'not_reached', 'crate', 'location'):
+            if key in result:
+                trial[key] = result[key]
+        if result['status'] == 'proved':
+            trial['recovered'] = [row['goal'] for row in report.get('observations', [])
+                                  if row['before'] == 'proved' and row['after'] == 'open'
+                                  and ('checked' not in result or row['goal'].rsplit('::', 1)[0] in result['checked'])]
+        elif result.get('goals'):
+            trial['open'] = sorted(result['goals'])
 
 
 def refusal(text):
@@ -231,10 +322,18 @@ def review(args, report):
     for side, core in zip(('before', 'after'), cores):
         with tempfile.TemporaryDirectory(prefix='callers-') as work:
             report[side] = check(kit, core, caller, args.caller.name, args.out / side, Path(work), args.timeout)
-    if not kit.still_whole():
-        raise ValueError('the proof kit or compiler changed during the comparison')
     comparison, code = compare(report['before'], report['after'])
     report.update(comparison)
+
+    def rerun(library, work, name):
+        return check(kit, library, caller, args.caller.name, args.out / name, work, args.timeout)
+
+    restore(report, getattr(args, 'restore', 0), *cores, rerun)
+    if not kit.still_whole():
+        report.pop('restoration', None)
+        report.pop('observations', None)
+        report['status'] = 'incomplete'
+        raise ValueError('the proof kit or compiler changed during the comparison')
     return code
 
 
@@ -474,6 +573,16 @@ def review_project(args, caller, logs, result):
             result[side].update(library_digest=digest(inputs.library), log=f'{logs.name}/{side}.log')
         comparison, code = compare(result['before'], result['after'])
         result.update(comparison)
+
+        def rerun(library, folder, name):
+            tree = folder / 'tree'
+            write_tree(tree, new.fixed)
+            write_tree(tree, library)
+            run = prove_package(args, caller, tree, logs / name, new)
+            run['log'] = f'{logs.name}/{name}.log'
+            return run
+
+        restore(result, getattr(args, 'restore', 0), old.library, new.library, rerun)
         return code
 
 
@@ -589,6 +698,17 @@ def markdown(report):
                 if run['status'] == 'blocked':
                     for goal in run['goals']:
                         show('    stopped at: ' + goal)
+        if 'restoration' in project:
+            summary = project['restoration']
+            show('  One change put back at a time (not a unique cause):')
+            for trial in summary['trials']:
+                show(f"    {trial['file']}:{trial['before_line']} {trial['owner']}  {trial['status']}")
+                show(f"      {trial['replaced'] or '∅'} → {trial['restored']}")
+                for goal in trial.get('recovered', []):
+                    show(f"      proved again: {goal}")
+                if trial.get('error'):
+                    show(f"      {trial['error']}")
+            show(f"    skipped: {len(summary['skipped'])}, over budget: {summary['omitted']}")
         if project is not report and project.get('error'):
             show(project['error'])
         for path in project.get('files', []):
@@ -609,8 +729,11 @@ def main():
     select.add_argument('--list-callers', action='store_true', help='list dependency routes without running proofs')
     p.add_argument('--library', help='compare local Rattle.json projects, changing only this library crate')
     p.add_argument('--format', choices=['json', 'markdown'], default='json')
+    p.add_argument('--restore', type=int, metavar='N', help='try up to N single restorations per failing caller')
     p.add_argument('--timeout', type=int, default=300, help='seconds per package run, or per compiler step for core')
     args = p.parse_args()
+    if args.restore is not None and (args.restore < 1 or args.list_callers):
+        p.error('--restore needs a positive budget and a proof run')
     if not args.package and not args.list_callers:
         p.error('proving callers needs --package')
     if not args.caller and not args.library:

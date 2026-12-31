@@ -77,13 +77,14 @@ def is_word(c):
     return c.isalnum() or c == "_"
 
 
-def rt_tokens(text):
-    """Tokens of Rattle (Rust-like) source as (text, line). Comments are dropped, a string is one token."""
+def rt_tokens(text, *, offsets=None):
+    """Tokens as (text, line). Optionally keep their character ranges in a parallel list."""
     out = []
     n = len(text)
     i = 0
     line = 1
     while i < n:
+        begin = i
         c = text[i]
         if c == "\n":
             line += 1
@@ -133,6 +134,8 @@ def rt_tokens(text):
         else:
             out.append((c, line))
             i += 1
+        if offsets is not None and len(offsets) < len(out):
+            offsets.append((begin, i))
     return out
 
 
@@ -263,7 +266,9 @@ def parse_rt(text):
     return parse_tokens(rt_tokens(text))
 
 
-def parse_tokens(toks, macros=0):
+def parse_tokens(toks, macros=0, *, ranges=None):
+    """If requested, record half-open token ranges for trials in tools/contracts/callers.py.
+    Keep all matches, not just the first. Never map text inside a macro onto its expansion."""
     if macros > MAX_MACRO_DEPTH:
         raise ValueError("macros are nested too deeply")
     n = len(toks)
@@ -328,6 +333,9 @@ def parse_tokens(toks, macros=0):
                     end = m - 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
                 result.ghosts[key] = (tuple(said), line, toks[k][0] == ":")
+                if ranges is not None:
+                    matches = ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), [])
+                    matches.append((j, end + 1) if toks[k][0] == "=" and end < n else None)
                 i = end + 1
                 continue
             elif k < n and toks[k][0] == "=":  # `ghost x = value;`: everything up to the `;`
@@ -336,6 +344,9 @@ def parse_tokens(toks, macros=0):
                     m += 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
                 result.ghosts[key] = (tuple(x[0] for x in toks[i + 2 : m]), line, False)
+                if ranges is not None:
+                    # An unbraced value can collide with a braced one under another cfg.
+                    ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), []).append(None)
                 i = m
                 continue
         if t in ("struct", "enum", "union") and i + 1 < n and is_word(toks[i + 1][0][0]):
@@ -380,6 +391,9 @@ def parse_tokens(toks, macros=0):
         elif t in ("impl", "trait", "mod") and i + 1 < n:
             j = i + 1
             while j < n and toks[j][0] not in ("{", ";"):
+                # The semicolon of [T; N] does not end the impl's header.
+                if toks[j][0] == "[":
+                    j = match_close(toks, j, "[", "]")
                 j += 1
             if t == "mod" and j == i + 2 and j < n and is_word(toks[i + 1][0][0]):
                 result.binds[toks[i + 1][0]] = "mod" if toks[j][0] == ";" else "mod {}"
@@ -416,6 +430,7 @@ def parse_tokens(toks, macros=0):
                     break
                 j += 1
             while j < n and (starts_clause(toks, j) or other_clause(toks, j)):
+                start = j
                 kind = toks[j][0]
                 clause_line = toks[j][1]
                 j += 1
@@ -429,10 +444,14 @@ def parse_tokens(toks, macros=0):
                 if j < n and toks[j][0] == "{":
                     end = match_close(toks, j, "{", "}")
                     fn.clauses.append((kind, " ".join(label), tuple(x[0] for x in toks[j + 1 : end]), clause_line))
+                    if ranges is not None and kind == "ensures" and end < n:
+                        ranges.setdefault((qualified(name), kind, " ".join(label)), []).append((start, end + 1))
                     j = end + 1
                 else:
                     break
             result.fns[fn.key] = fn
+            if ranges is not None and j < n and toks[j][0] in ("{", ";"):
+                ranges.setdefault((qualified(name), "end", ""), []).append((j, j))
             if j < n and toks[j][0] == "{":
                 depth += 1
                 scopes.append((depth, name))
