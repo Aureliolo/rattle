@@ -343,4 +343,4 @@ Anthropic created [Rattle](https://github.com/anthropics/rattle) and released it
 
 ## License
 
-[Apache 2.0](LICENSE), copyright 2026 Anthropic PBC and the contributors of this project and of its predecessors; [NOTICE](NOTICE) says more, except where a folder's `NOTICE` or license file says otherwise.
+[Apache 2.0](LICENSE), copyright 2026 Anthropic PBC and the contributors of this project and of its predecessors; [NOTICE](NOTICE) says more, except where a folder's `NOTICE` or license file says otherwise. For our name and logo, see [Name and logo](docs/name-and-logo.md).
