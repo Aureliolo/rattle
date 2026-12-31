@@ -12278,6 +12278,8 @@ def _contract_lines(text):
     """The objects of a list. A line ends at a newline only: a text in it may hold any other separator."""
     lines = [json.loads(line) for line in text.split("\n") if line]
     for line in lines:
+        if not isinstance(line, dict) or not isinstance(line.get("reason"), str):
+            raise ValueError("expected a contract record with a reason")
         if line.get("version") != CONTRACTS_VERSION:
             die("the compiler writes version %s of its list of contracts, and this knows only version %d: use the "
                 "cargo-rattle of the same package" % (line.get("version"), CONTRACTS_VERSION))
@@ -12308,7 +12310,16 @@ def _contract_list(job, name, tests):
         if status != 0:
             job.fail(crate)
             return None
-        return _contract_lines(out.read_text(encoding="utf-8"))
+        try:
+            lines = _contract_lines(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            die("cannot read the list of contracts of `%s`: %s" % (name, exc))
+        # The driver's own success trailer must never turn a prefix into a complete list.
+        if (not lines or lines[0].get("reason") != "crate" or lines[0].get("crate") != name
+                or lines[-1].get("reason") != "contracts-finished" or lines[-1].get("crate") != name
+                or any(row.get("reason") in ("crate", "contracts-finished") for row in lines[1:-1])):
+            die("no complete list of contracts for `%s` from the compiler" % name)
+        return lines
     finally:  # also after an error or a Ctrl+C: no later run writes to this name again
         out.unlink(missing_ok=True)
 
@@ -12322,9 +12333,9 @@ def _library_traits(compiler):
     """The methods of the standard library's traits, by path, if the compiler package has their contracts."""
     try:
         text = (compiler.std / _LIBRARY_CONTRACTS).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        methods = _trait_methods(_contract_lines(text))
+    except (OSError, ValueError):
         return {}
-    methods = _trait_methods(_contract_lines(text))
     for line in methods.values():
         for clause in line["clauses"]:
             clause["at"] = None  # it is in a file of the library's source, which the package does not have

@@ -123,9 +123,11 @@ class ContractsTests(Case):
         line = copy.deepcopy(BY_PATH["one_of_each::impl-Score-for-Range::add_to"])
         line.update(clauses=[], clauses_complete=False, contract_from="app_a::Scale::by")
         line["parameters"][1]["name"] = "own_name"
-        self.fake.lists["app_a"] = listed(crate="app_a")[:1] + [
-            trait_method("app_a::Scale::by", ("ensures", "result ≡ factor"), parameters=("self", "factor"))]
-        self.fake.lists["app"] = listed(crate="app")[:1] + [line]
+        self.fake.lists["app_a"] = listed(crate="app_a")
+        self.fake.lists["app_a"].insert(1, trait_method("app_a::Scale::by", ("ensures", "result ≡ factor"),
+                                                        parameters=("self", "factor")))
+        self.fake.lists["app"] = listed(crate="app")
+        self.fake.lists["app"].insert(1, line)
         code, lines, err = self.json(folder, "--bin", "app")
         self.assertEqual(code, 0, err)
         (made,) = [it for it in lines if it["reason"] == "function"]
@@ -172,6 +174,27 @@ class ContractsTests(Case):
         self.assertEqual((code, out), (101, ""))
         self.assertIn("Missing", err)
 
+    def test_a_partial_list_cannot_get_a_success_trailer(self):
+        folder = self.project()
+        whole = listed("one_of_each::midpoint")
+        for rows in ([], whole[:-1], whole[1:], whole + whole, [whole[0], None],
+                     [*whole[:-1], dict(whole[-1], crate="somewhere_else")]):
+            with self.subTest(rows=len(rows)):
+                self.fake.lists["hello"] = rows
+                code, lines, err = self.json(folder)
+                self.assertEqual(code, 1, err)
+                self.assertEqual([line["reason"] for line in lines], ["contracts-finished"])
+                self.assertIn("hello", lines[-1]["message"])
+                self.assertEqual(list((folder / "target/check").glob("*.jsonl")), [])
+        self.fake.lists["hello"] = whole
+        self.assertEqual(self.json(folder)[0], 0)
+
+    def test_a_partial_dependency_cannot_supply_a_trait(self):
+        folder = self.two_crates()
+        self.fake.lists["app_a"] = listed(crate="app_a")[:-1]
+        code, out, err = self.contracts(folder, "--bin", "app")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("app_a", err)
     def test_an_older_or_a_newer_compiler_is_named_as_the_reason(self):
         folder = self.project()
         self.fake.refusal = "usage: rattle STEP --crate-name NAME --output FILE [OPTION]... INPUT...\n"
