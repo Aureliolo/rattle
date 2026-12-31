@@ -908,6 +908,31 @@ class BuildLockTests(Case):
             self.run_in(self.folder, "bench", "--compiler", str(self.compiler))
         self.assertIn(self.folder / "target", [Path(t) for t in taken])
 
+    def test_a_command_that_a_test_starts_does_not_wait_for_the_lock_that_the_test_holds(self):
+        self.hold()  # as `cargo rattle test` holds it while its programs run
+        above = os.path.realpath(self.folder / "target")
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}):
+            status, _, err = self.check()  # what a test of a command line program may run on its own package
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("waiting", err)
+
+    def test_a_lock_held_above_for_another_folder_is_waited_for_as_usual(self):
+        self.hold()
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: str(self.tmp / "another")}):
+            status, _, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, err)
+
+    def test_the_programs_that_a_command_starts_while_it_holds_the_lock_are_told_the_folder(self):
+        target = self.folder / "target"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            cargo_rattle.hold_build_lock(target)
+            self.addCleanup(cargo_rattle.release_build_lock)
+            self.assertEqual(os.environ.get(cargo_rattle.LOCKED_ABOVE), os.path.realpath(target))
+            cargo_rattle.release_build_lock()  # as `run` does before its program starts
+            self.assertNotIn(cargo_rattle.LOCKED_ABOVE, os.environ)
+
     def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
         mine = self.tmp / "mine"
         write(mine / "build.lock", "")

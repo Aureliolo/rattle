@@ -11523,6 +11523,19 @@ def _still_named(file, path):
 
 _BUILD_LOCKS = {}  # the real path of a target folder -> its build.lock, open and locked by this process
 BUILD_LOCK_WAIT = "cargo rattle: waiting for another cargo rattle in this target folder"
+# The real paths of the target folders whose build.lock a command above this one holds, joined with os.pathsep: what
+# `test` and `bench` start (a test may run `cargo rattle run` on its own package) must not wait for their lock.
+LOCKED_ABOVE = "CARGO_RATTLE_LOCKED_TARGET"
+_LOCKED_BEFORE = [p for p in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep) if p]
+
+
+def _tell_children():
+    """LOCKED_ABOVE for every program that this process starts: what was there when it began, and what it holds."""
+    held = list(dict.fromkeys(_LOCKED_BEFORE + list(_BUILD_LOCKS)))
+    if held:
+        os.environ[LOCKED_ABOVE] = os.pathsep.join(held)
+    else:
+        os.environ.pop(LOCKED_ABOVE, None)
 
 
 def hold_build_lock(target, make=True):
@@ -11532,8 +11545,8 @@ def hold_build_lock(target, make=True):
     until `release_build_lock` or the end of the command; a second call for the same folder does nothing. With MAKE off
     (`clean`), only a lock file that is there is waited for: a build that runs has one."""
     key = os.path.realpath(target)
-    if key in _BUILD_LOCKS:
-        return
+    if key in _BUILD_LOCKS or key in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep):
+        return  # held here, or by the command that started this one (`test`, `bench`), which waits for it
     if make:
         writable_target(target).mkdir(parents=True, exist_ok=True)
     for tries in range(1, _LOCK_TRIES + 1):
@@ -11549,6 +11562,7 @@ def hold_build_lock(target, make=True):
         # now. A file system whose numbers never match (some network folders) goes on with the lock it holds.
         if _still_named(file, target / "build.lock") or tries == _LOCK_TRIES:
             _BUILD_LOCKS[key] = file
+            _tell_children()
             return
         file.close()
 
@@ -11559,6 +11573,7 @@ def release_build_lock(target=None):
         file = _BUILD_LOCKS.pop(key, None)
         if file is not None:
             file.close()
+    _tell_children()
 
 
 @contextlib.contextmanager
