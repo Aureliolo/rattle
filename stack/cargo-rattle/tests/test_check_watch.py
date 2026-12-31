@@ -788,22 +788,33 @@ class BuildLockTests(Case):
     """target/build.lock (#1417): one command at a time writes into a target folder; the second says so once and waits.
     `prove` keeps its own lock and refuses (test_prove_two_runs)."""
 
-    def hold(self, seconds):
-        """Holds build.lock as another command would, and lets it go after SECONDS."""
+    def hold(self, seconds=None):
+        """Holds build.lock as another command would, and lets it go once a command has met it (and waits for it):
+        never on a clock, which a slow machine would outrun."""
         lock = self.folder / "target/build.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         other = open(lock, "a+b")
         cargo_rattle._lock_now(other)
-        timer = threading.Timer(seconds, other.close)
-        timer.start()
-        self.addCleanup(timer.cancel)
         self.addCleanup(other.close)
+        real = cargo_rattle._lock_now
+
+        def lock_now(file):
+            try:
+                return real(file)
+            except BlockingIOError:
+                other.close()  # the other command ends only after this one has met it
+                raise
+
+        patcher = mock.patch.object(cargo_rattle, "_lock_now", lock_now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.real_lock_now = real
 
     def free(self):
         """Whether another command could take build.lock now."""
         with open(self.folder / "target/build.lock", "a+b") as probe:
             try:
-                cargo_rattle._lock_now(probe)
+                getattr(self, "real_lock_now", cargo_rattle._lock_now)(probe)
             except BlockingIOError:
                 return False
             return True
@@ -866,6 +877,36 @@ class BuildLockTests(Case):
         with cargo_rattle.build_lock_for(target):
             pass
         self.assertFalse(self.free())
+
+    def test_a_watch_round_says_that_it_waits_on_the_screen_and_not_among_what_the_compiler_said(self):
+        (self.folder / "target").mkdir(exist_ok=True)
+        self.hold()
+        with _cwd(self.folder), mock.patch("sys.stderr", new_callable=io.StringIO) as screen:
+            result = cargo_rattle.check_once(self.ns(), "watch")
+        self.assertTrue(result.ok, result.problem)
+        self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, screen.getvalue())
+        self.assertFalse(any("waiting" in str(block) for block in result.blocks))
+
+    def test_clean_locks_a_lock_file_that_is_only_to_be_read(self):
+        self.assertEqual(self.check()[0], 0)
+        lock = self.folder / "target/build.lock"
+        os.chmod(lock, 0o444)
+        self.addCleanup(lambda: lock.exists() and os.chmod(lock, 0o644))
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(sorted(p.name for p in (self.folder / "target").iterdir()), ["build.lock"])
+
+    def test_a_file_system_whose_numbers_never_match_keeps_the_lock_that_it_holds(self):
+        with mock.patch.object(cargo_rattle, "_still_named", return_value=False):
+            status, _, err = self.check()
+        self.assertEqual(status, 0, err)  # as `prove` goes on with its second lock, a build goes on with this one
+
+    def test_bench_takes_the_lock_of_the_folder_that_it_builds_into(self):
+        taken = []
+        with mock.patch.object(cargo_rattle, "hold_build_lock", side_effect=lambda target, make=True: taken.append(target)):
+            write(self.folder / "benches/b.rt", "fn main() {}\n")
+            self.run_in(self.folder, "bench", "--compiler", str(self.compiler))
+        self.assertIn(self.folder / "target", [Path(t) for t in taken])
 
     def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
         mine = self.tmp / "mine"

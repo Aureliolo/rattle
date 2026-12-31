@@ -1590,16 +1590,24 @@ class LockWaiting(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
 
     def test_a_held_lock_is_waited_for_and_said_once(self):
-        import threading
         holder = open(self.path, "r+b")
-        cargo_rattle._lock_now(holder)
-        timer = threading.Timer(0.5, holder.close)  # the other command ends
-        timer.start()
-        self.addCleanup(timer.cancel)
-        with open(self.path, "r+b") as file, mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+        real = cargo_rattle._lock_now
+        real(holder)
+        self.addCleanup(holder.close)
+        tries = []
+
+        def lock_now(file):
+            tries.append(file)
+            if len(tries) == 3:
+                holder.close()  # the other command ends after two refusals: one before the line and one in the wait
+            return real(file)
+
+        with open(self.path, "r+b") as file, mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+             mock.patch.object(cargo_rattle, "_lock_now", lock_now):
             cargo_rattle._lock_waiting(file, "waiting for another one")
             with open(self.path, "r+b") as third, self.assertRaises(BlockingIOError):
-                cargo_rattle._lock_now(third)  # it holds the lock now
+                real(third)  # it holds the lock now
+        self.assertEqual(len(tries), 3)
         self.assertEqual(err.getvalue(), "waiting for another one\n")
 
 

@@ -6836,6 +6836,7 @@ def cmd_bench(args):
             "std, so its benchmarks cannot be built here" % ", ".join(unknown))
     folder = package.joinpath(*_BENCH_FOLDER)
     refuse_links(package, folder)
+    hold_build_lock(package / _BENCH_FOLDER[0])  # it builds into target as a build does, and times what it built
     folder.mkdir(parents=True, exist_ok=True)
     drop_links_in(folder)
     encoding = getattr(sys.stdout, "encoding", None)
@@ -11482,22 +11483,32 @@ def _lock_waiting(file, said):
 def _open_lock(path, make=True):
     """PATH opened to be locked: not through a link (a cloned project can have a lock file lead to a file of yours), with no
     wait for a pipe's reader, and only if it is a plain file. With MAKE off, None if there is no such file."""
+    how = "wb"
     try:
         if IS_WINDOWS and is_link(path):  # (it has no O_NOFOLLOW)
             raise OSError(errno.ELOOP, "it is a link")
         # write-only: read-write would not wait for a pipe's reader either, and then O_NONBLOCK would stand for nothing
         handle = os.open(str(path), os.O_WRONLY | (os.O_CREAT if make else 0) | getattr(os, "O_NOFOLLOW", 0)
                          | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o644)
-    except FileNotFoundError:
+    except FileNotFoundError as e:
         if make:
-            raise
+            die("%s cannot be used as a lock: %s" % (path, e))
         return None
+    except PermissionError as e:
+        if make:  # a command that writes into the folder needs to write the lock too
+            die("%s cannot be used as a lock: %s" % (path, e))
+        try:  # `clean`: one only to be read is locked all the same, as prove.lock is
+            handle = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_BINARY", 0))
+        except OSError as again:
+            die("%s cannot be used as a lock: %s" % (path, again))
+        how = "rb"
     except OSError as e:
         die("%s cannot be used as a lock: %s" % (path, e))
     if not stat.S_ISREG(os.fstat(handle).st_mode):
         os.close(handle)
         die("%s is not a plain file" % path)
-    return os.fdopen(handle, "wb")  # (as prove.lock always was; nothing reads it, and fdopen cuts nothing off)
+    return os.fdopen(handle, how)  # (nothing reads it, and fdopen cuts nothing off)
 
 
 def _still_named(file, path):
@@ -11525,7 +11536,7 @@ def hold_build_lock(target, make=True):
         return
     if make:
         writable_target(target).mkdir(parents=True, exist_ok=True)
-    for _ in range(_LOCK_TRIES):
+    for tries in range(1, _LOCK_TRIES + 1):
         file = _open_lock(target / "build.lock", make)
         if file is None:
             return
@@ -11534,12 +11545,12 @@ def hold_build_lock(target, make=True):
         except OSError:  # a file system with no such locks: go on as before there was a lock
             file.close()
             return
-        if _still_named(file, target / "build.lock"):
+        # The file lost its name while this one waited (the next command would not meet it): lock the one that has it
+        # now. A file system whose numbers never match (some network folders) goes on with the lock it holds.
+        if _still_named(file, target / "build.lock") or tries == _LOCK_TRIES:
             _BUILD_LOCKS[key] = file
             return
-        file.close()  # the file lost its name while this one waited: the next command would not meet it
-    die("%s was removed and made again every time it was locked: stop what removes it, or name a folder on a local "
-        "disk with --target-dir" % (target / "build.lock"))
+        file.close()
 
 
 def release_build_lock(target=None):
@@ -19277,6 +19288,13 @@ def check_once(args, out_name="check"):
     text = io.StringIO()
     started = time.monotonic()
     try:
+        with contextlib.redirect_stderr(io.StringIO()):  # what this refuses, Build refuses again inside the capture
+            try:
+                target = target_dir(load_project_for_clean(args), args)
+            except SystemExit:
+                target = None
+        if target is not None and os.path.isdir(target):  # before the capture, so that the one line of a wait is seen
+            hold_build_lock(target)
         with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
             job = Build(args, "check")
             res.project = job.project
