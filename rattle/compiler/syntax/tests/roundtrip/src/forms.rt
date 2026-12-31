@@ -369,6 +369,7 @@ pub const REFUSED: &[(&str, &str, &str)] = &[
     ("attr-tokens2", "#[a(+ - * /)] fn f() {}", "ExpectedExpression"),
     ("attr-tokens3", "#[a(b => c)] fn f() {}", "ExpectedEither(Comma, CloseParen)"),
     ("attr-tokens4", "#[a(;)] fn f() {}", "ExpectedExpression"),
+    ("ty-assoc-const-negative", "type A = Tr<N = -1>;", "ExpectedType"),
     ("ty-fn-ptr-variadic", "type A = unsafe extern \"C\" fn(*const u8, ...) -> u8;", "Unsupported(Ellipsis)"),
     ("ty-const-bound", "fn f<T: ~const Tr>() {}", "UnknownCharacter"),
     ("ty-const-bound2", "fn f<T: const Tr>() {}", "ExpectedEither(Comma, Gt)"),

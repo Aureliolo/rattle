@@ -777,10 +777,8 @@ fn shown_arg(text: &str, node: AnyNode<'_>) -> String {
     )
 }
 
-/// The parser takes `Name = <const>` as a generic argument, as in `Tr<N = 3>`. The name
-/// stays in the tree, but the argument reads as a constant: the resolver does not bind
-/// associated constants yet and refuses the form, which Rust itself holds unstable
-/// (E0658). A later stage is to take it from there.
+/// The parser takes `Name = <const>` as a generic argument, as in `Tr<N = 3>`, and keeps the
+/// name. Rust holds the form unstable (E0658); the resolver refuses it (tests/errors).
 #[test]
 fn an_associated_constant_is_a_generic_argument() {
     for (text, expected) in [
