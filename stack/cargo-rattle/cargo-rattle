@@ -10398,13 +10398,14 @@ class Build:
                 continue
             mains = [l for l in lines if l["reason"] == "function" and l["path"].count("::") == 1
                      and l["path"].endswith("::main")]
-            if any(not l["parameters"] and not re.search(r"\basync\b", l["header"].split("fn main")[0]) for l in mains):
+            if any(not l["parameters"] and not l["async"] for l in mains):
                 continue
             said = "error: `%s::main` must be defined in the crate's root, with no parameters and no `async`" \
                    % (mains[0]["path"].split("::")[0] if mains else name)
             print(said, file=sys.stderr)
             explain_missing_main(self.project, said, only=name)
             self.fail(crate)
+            print(file=sys.stderr)  # the empty line ends the block for json: the next program's error is another one
             ok = False
         return ok
 
@@ -12135,28 +12136,30 @@ def _contract_lines(text):
 def _contract_list(job, name, tests):
     """The lines that the compiler writes for one crate, or None if it refuses the crate."""
     crate, std, libs = job.project.crates[name], job.compiler.std, job.libraries()
-    out = job.out / (name + ".contracts.jsonl")
+    # (the number of this process: another `check` of the package may be at work in the same folder)
+    out = job.out / ("%s.%d.contracts.jsonl" % (name, os.getpid()))
     if out.is_symlink() or out.exists():
         out.unlink()
     command = [str(job.compiler.exe), "contract-list", "--library-crates", ",".join(libs), "--crate-name", name]
     command += job.target_flags() + job.project.feature_flags([name]) + (["--tests"] if tests else [])
-    command += ["--output", job.path(out)]
-    for lib in [l for l in _STD_NEEDED if l in libs]:
+    # As `steps` has them: `as` in a constant reads as in a build, and the library crates are those that this one may name.
+    command += ["--lossy-casts", name, "--output", job.path(out)]
+    for lib in job.visible(crate):
         command += ["--interface", str(std / (lib + ".rti")), "--codegen-interface", str(std / (lib + ".rtc"))]
     for dep in job.own_deps(crate):
         command += ["--interface", job.path(job.out / (dep + ".rti")),
                     "--codegen-interface", job.path(job.out / (dep + ".rtc"))]
-    status, said, err = job.run(command + [job.path(crate.root)])
-    if status != 0 and err.startswith("usage: rattle STEP"):
-        die("this compiler has no step `contract-list`, so it can't print contracts: use a newer compiler package")
-    job.show_output(said, err)
-    if status != 0:
-        job.fail(crate)
-        return None
     try:
+        status, said, err = job.run(command + [job.path(crate.root)])
+        if status != 0 and err.startswith("usage: rattle STEP"):
+            die("this compiler has no step `contract-list`, so it can't print contracts: use a newer compiler package")
+        job.show_output(said, err)
+        if status != 0:
+            job.fail(crate)
+            return None
         return _contract_lines(out.read_text(encoding="utf-8"))
-    finally:
-        out.unlink()
+    finally:  # also after an error or a Ctrl+C: no later run writes to this name again
+        out.unlink(missing_ok=True)
 
 
 def _trait_methods(lines):
