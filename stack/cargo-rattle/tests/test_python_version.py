@@ -11,6 +11,7 @@ import ast
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,19 +28,41 @@ class OldPython(unittest.TestCase):
         imports = re.findall(r"^(?:import|from) .*$", head, re.M)
         self.assertEqual(imports, ["import sys"])  # nothing else is loaded before the version is known
 
-    def test_python_3_10_gets_a_sentence_and_a_status_that_is_not_zero(self):
-        run = subprocess.run(
+    def old_python(self, path_dir):
+        """Run the check as Python 3.10 with PATH holding only PATH_DIR."""
+        return subprocess.run(
             [sys.executable, "-I", "-c",
              "import sys\nsys.version_info = (3, 10, 12, 'final', 0)\nsrc = open(sys.argv[1], encoding='utf-8').read()\n"
              "exec(compile(src[:src.index('\\nimport argparse\\n')], sys.argv[1], 'exec'), {'__name__': '__main__'})\n"
              "print('went on')", str(SCRIPT)],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, timeout=60, env={"PATH": str(path_dir)})
+
+    def check_sentence(self, run):
         self.assertNotEqual(run.returncode, 0)
         self.assertNotIn("went on", run.stdout)
         self.assertNotIn("Traceback", run.stderr)
         self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
-        for word in ("needs Python 3.11 or later", "Python 3.10.12", "python3.12 cargo-rattle"):
+        for word in ("needs Python 3.11 or later", "Python 3.10.12", "any Python from 3.11 on works"):
             self.assertIn(word, run.stderr)
+        self.assertNotIn("python3.12 cargo-rattle", run.stderr)  # 3.12 is not needed, and may not be installed
+
+    def test_python_3_10_with_no_newer_python_on_the_path_is_told_to_install_one(self):
+        with tempfile.TemporaryDirectory() as empty:
+            run = self.old_python(empty)
+        self.check_sentence(run)
+        self.assertIn("`python3.11 cargo-rattle ...`", run.stderr)
+        self.assertIn("after installing one", run.stderr)
+
+    def test_python_3_10_with_a_newer_python_on_the_path_gets_its_command(self):
+        with tempfile.TemporaryDirectory() as folder:
+            name = "python3.13.exe" if sys.platform == "win32" else "python3.13"  # Windows finds a command only with its ending
+            fake = Path(folder) / name
+            fake.write_text("#!/bin/sh\n", encoding="utf-8")
+            fake.chmod(0o755)
+            run = self.old_python(folder)
+        self.check_sentence(run)
+        self.assertIn("`python3.13 cargo-rattle ...`, which is on your PATH", run.stderr)
+        self.assertNotIn("after installing one", run.stderr)
 
     def test_the_words_begin_as_those_of_the_windows_starters(self):
         start = "cargo-rattle: this needs Python 3.11 or later"
