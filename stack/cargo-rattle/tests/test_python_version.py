@@ -53,16 +53,41 @@ class OldPython(unittest.TestCase):
         self.assertIn("`python3.11 cargo-rattle ...`", run.stderr)
         self.assertIn("after installing one", run.stderr)
 
+    def fake_python(self, folder, minor, status):
+        """A python3.MINOR in FOLDER that does nothing and ends with STATUS (127 is what an inactive pyenv starter gives)."""
+        if sys.platform == "win32":  # a command is only found with an ending, and a starter must really run
+            fake = Path(folder) / ("python3.%d.cmd" % minor)
+            fake.write_text("@exit /b %d\r\n" % status, encoding="utf-8")
+        else:
+            fake = Path(folder) / ("python3.%d" % minor)
+            fake.write_text("#!/bin/sh\nexit %d\n" % status, encoding="utf-8")
+            fake.chmod(0o755)
+
     def test_python_3_10_with_a_newer_python_on_the_path_gets_its_command(self):
         with tempfile.TemporaryDirectory() as folder:
-            name = "python3.13.exe" if sys.platform == "win32" else "python3.13"  # Windows finds a command only with its ending
-            fake = Path(folder) / name
-            fake.write_text("#!/bin/sh\n", encoding="utf-8")
-            fake.chmod(0o755)
+            self.fake_python(folder, 13, 0)
             run = self.old_python(folder)
         self.check_sentence(run)
         self.assertIn("`python3.13 cargo-rattle ...`, which is on your PATH", run.stderr)
         self.assertNotIn("after installing one", run.stderr)
+
+    def test_a_newer_python_that_does_not_start_is_skipped_for_one_that_does(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.fake_python(folder, 13, 127)
+            self.fake_python(folder, 11, 0)
+            run = self.old_python(folder)
+        self.check_sentence(run)
+        self.assertIn("`python3.11 cargo-rattle ...`, which is on your PATH", run.stderr)
+        self.assertNotIn("python3.13", run.stderr)
+
+    def test_with_only_a_python_that_does_not_start_the_message_is_the_one_for_none_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.fake_python(folder, 13, 127)
+            run = self.old_python(folder)
+        self.check_sentence(run)
+        self.assertIn("after installing one", run.stderr)
+        self.assertNotIn("which is on your PATH", run.stderr)
+        self.assertNotIn("python3.13", run.stderr)
 
     def test_the_words_begin_as_those_of_the_windows_starters(self):
         start = "cargo-rattle: this needs Python 3.11 or later"
