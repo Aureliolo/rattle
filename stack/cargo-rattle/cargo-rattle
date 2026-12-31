@@ -20123,6 +20123,8 @@ def cmd_clean(args):
     project = load_project_for_clean(args)
     target = target_dir(project, args, check=False)
     doomed = target / "release" if args.release else target
+    if os.path.lexists(doomed) and not is_link(doomed) and not doomed.is_dir():  # a file of yours: never deleted
+        die("%s is not a folder: move it, or name another folder with --target-dir" % doomed)
     if getattr(args, "target_dir", None) and doomed.is_dir() and not is_link(doomed):
         if args.release:  # `doomed` is the folder `release`: the sign is inside it
             refuse_foreign_target(doomed.parent, "cargo rattle clean --release", only="release")

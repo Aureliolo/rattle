@@ -1472,6 +1472,27 @@ class Clean(Base):
         self.assertTrue((folder / "src/main.rt").is_file())
         self.assertTrue((folder / "crates/app_a/src/lib.rt").is_file())
 
+    def test_clean_refuses_a_file_where_the_target_folder_should_be_and_leaves_it(self):
+        folder = self.project()
+        write(folder / "notes.txt", "mine")
+        write(folder / "target", "mine")
+        for argv in ((), ("--target-dir", "notes.txt")):
+            with self.subTest(argv):
+                code, _, err = self.clean(folder, *argv)
+                self.assertEqual(code, 1, err)
+                self.assertIn("is not a folder: move it, or name another folder with --target-dir", err)
+                self.assertNotIn("Removed", err)
+        self.assertEqual((folder / "target").read_text(), "mine")
+        self.assertEqual((folder / "notes.txt").read_text(), "mine")
+
+    def test_clean_release_refuses_a_file_named_release_in_target(self):
+        folder = self.project()
+        write(folder / "target/release", "mine")
+        code, _, err = self.clean(folder, "--release")
+        self.assertEqual(code, 1, err)
+        self.assertIn("release is not a folder", err)
+        self.assertEqual((folder / "target/release").read_text(), "mine")
+
     def test_release_clean_leaves_debug(self):
         folder = self.project()
         self.build(folder)
