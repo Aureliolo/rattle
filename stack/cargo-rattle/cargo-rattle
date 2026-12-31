@@ -6396,15 +6396,7 @@ def run_doc_tests(package, args):
     crate_features = {}
     if type(manifest) is dict and "crates" in manifest:
         if manifest.get("packages"):
-            proj_args = type("A", (), {
-                "manifest_path": str(manifest_file),
-                "features": getattr(args, "features", []),
-                "all_features": getattr(args, "all_features", False),
-                "no_default_features": getattr(args, "no_default_features", False),
-                "locked": False,
-                "offline": getattr(args, "offline", False),
-            })()
-            project = load_project(proj_args)
+            project = load_project(args)  # every option of the command counts, `--target-dir` too
             crates = {name: (c.root, list(c.deps)) for name, c in project.crates.items()
                       if c.kind == "lib"}
             crate_features = {name: project.crate_features(name) for name in crates}
