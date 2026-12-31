@@ -47,6 +47,7 @@ from library import (  # noqa: E402
     angle_end,
     flat_template,
     is_name,
+    module_path,
     over,
     read_text,
     starts_clause,
@@ -395,18 +396,14 @@ def _variant_files(base_path: str) -> list[str]:
     return found
 
 
-def _child_files(item: ParsedItem, parent_file: str, folder: str) -> tuple[list[str], bool]:
-    """Locate source files (including platform variants) for an external `mod foo;`, plus whether `#[path]` was used."""
-    given = [m.split('"')[1] for m in item.marks if m.startswith('path = "') and m.count('"') >= 2]
-    if given:
-        target = os.path.normpath(os.path.join(os.path.dirname(parent_file), given[0]))
-        return _variant_files(target), True
+def _child_files(item: ParsedItem, folder: str) -> list[str]:
+    """Locate source files (including platform variants) for an ordinary `mod foo;`."""
     found: list[str] = []
     for ext in SOURCE_EXTS:
         found.extend(_variant_files(os.path.join(folder, item.name + ext)))
         found.extend(_variant_files(os.path.join(folder, item.name, "mod" + ext)))
     # Deduplicate while preserving deterministic order.
-    return list(dict.fromkeys(os.path.normpath(p) for p in found)), False
+    return list(dict.fromkeys(os.path.normpath(p) for p in found))
 
 
 def _matching_region(mod_path: tuple[str, ...], regions: Sequence[tuple[str, tuple[str, ...]]]) -> str | None:
@@ -483,7 +480,7 @@ class _CrateScanner:
             return
         self.visited.add(visit_key)
         items = parse_items(rt_tokens(self._read(norm)))
-        self._walk_module(items, norm, folder, mod_path)
+        self._walk_module(items, norm, folder, mod_path, os.path.dirname(norm))
 
     def _walk_module(
         self,
@@ -491,6 +488,7 @@ class _CrateScanner:
         file_path: str,
         folder: str,
         mod_path: tuple[str, ...],
+        path_base: str,
     ) -> None:
         self.modules_seen += 1
         if self.modules_seen > MOST_MODULES or len(mod_path) > MOST_DEPTH:
@@ -511,16 +509,17 @@ class _CrateScanner:
             if item.kind != "mod":
                 continue
             child_path = mod_path + (item.name,)
-            child_folder = os.path.join(folder, item.name)
+            given = module_path(item.marks, path_base)
+            child_folder = given or os.path.join(folder, item.name)
             if item.is_inline:
-                self._walk_module(item.items, file_path, child_folder, child_path)
+                self._walk_module(item.items, file_path, child_folder, child_path, child_folder)
             else:
-                child_files, has_path_attr = _child_files(item, file_path, folder)
+                child_files = _variant_files(given) if given else _child_files(item, folder)
                 for child_file in child_files:
                     # Children of `foo/mod.rt` or a `#[path = "..."]` file live beside that file.
                     next_folder = (
                         os.path.dirname(child_file)
-                        if has_path_attr or os.path.basename(child_file).startswith("mod.")
+                        if given or os.path.basename(child_file).startswith("mod.")
                         else child_folder
                     )
                     self._load_file(child_file, next_folder, child_path)

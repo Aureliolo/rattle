@@ -373,6 +373,17 @@ def read_text(path):
     return text
 
 
+def module_path(marks, base):
+    """A literal #[path], relative to the file or the enclosing inline module."""
+    for mark in marks:
+        if mark.startswith('path = "') and mark.endswith('"'):
+            return os.path.normpath(os.path.join(base, mark[8:-1]))
+        raw = re.fullmatch(r'path = r(#*)"(.*)"\1', mark)
+        if raw:
+            return os.path.normpath(os.path.join(base, raw[2]))
+    return None
+
+
 class Library:
     """The module trees of the library's crates, with what each path leads to."""
 
@@ -395,7 +406,7 @@ class Library:
             raise ValueError("the library's modules hold more than %d characters together" % MOST_CHARS)
         return self.fill(Module(name, parent), read_items(rt_tokens(text)), path, folder)
 
-    def fill(self, module, items, path, folder):
+    def fill(self, module, items, path, folder, *, inline=False):
         self.modules.append(module)
         if len(self.modules) > MOST_MODULES or len(module.path) > MOST_DEPTH:
             raise ValueError("%s: more than %d modules, or modules %d deep" % ("::".join(module.path), MOST_MODULES, MOST_DEPTH))
@@ -406,7 +417,7 @@ class Library:
                 for deeper in inner.items:
                     deeper.module, deeper.file = module, item.file
             if item.kind == "mod":
-                self.fill_child(module, item, path, folder)
+                self.fill_child(module, item, path, folder, folder if inline else os.path.dirname(path))
             elif item.kind == "use":
                 module.uses.append(item)
             elif item.kind == "extern":
@@ -418,17 +429,23 @@ class Library:
                     module.names.setdefault(item.name, item)
         return module
 
-    def fill_child(self, module, item, path, folder):
-        name, inner = module.path + (item.name,), os.path.join(folder, item.name)
+    def fill_child(self, module, item, path, folder, path_base):
+        # Outside an inline module a #[path] starts beside the source file,
+        # even when ordinary children would go under the file's stem.
+        given = module_path(item.marks, path_base)
+        name = module.path + (item.name,)
+        inner = given or os.path.join(folder, item.name)
         if item.is_inline:
-            child = self.fill(Module(name, module), item.items, path, inner)
+            child = self.fill(Module(name, module), item.items, path, inner, inline=True)
         else:
-            given = [m.split('"')[1] for m in item.marks if m.startswith('path = "')]
-            places = [os.path.join(os.path.dirname(path), given[0])] if given else [inner + ".rt", os.path.join(inner, "mod.rt")]
+            places = [inner] if given else [inner + ".rt", inner + ".rs", os.path.join(inner, "mod.rs"),
+                                             os.path.join(inner, "mod.rt")]
             found = next((p for p in places if os.path.isfile(p)), None)
             if found is None:
                 return
-            child = self.load(found, inner, name, module)
+            # A #[path] module owns the directory containing the chosen file,
+            # just as mod.rt does, not a directory named after its binding.
+            child = self.load(found, os.path.dirname(found) if given else inner, name, module)
         child.vis = item.vis
         module.children[item.name] = child
 
