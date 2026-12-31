@@ -2307,7 +2307,9 @@ def _read_lock(path):
                    for p in lock["packages"]) \
             or ("members" in lock and (type(lock["members"]) is not list or any(
                 type(m) is not dict or type(m.get("path")) is not str
-                or type(m.get("requires")) is not dict for m in lock["members"]))):
+                or type(m.get("requires")) is not dict for m in lock["members"]))) \
+            or any(_require_entry_problem(dep, want) for holder in [lock, *lock["packages"], *lock.get("members", [])]
+                   if type(holder.get("requires")) is dict for dep, want in holder["requires"].items()):
         die("%s is not a lock file that this command wrote; run `cargo rattle lock` to "
             "write it again" % path)
     clash = _crate_name_collision([p["name"] for p in lock["packages"]])
