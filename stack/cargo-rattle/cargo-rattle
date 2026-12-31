@@ -17633,13 +17633,6 @@ class _StTypes:
         domains = []
         for (name, _, how), kind in zip(f.params, kinds):
             param = name + {"own": "", "ref": ".now", "mut": ".old"}[how]
-            choices = self.values(kind)
-            option = re.fullmatch(r"Option\s*<(.+)>", kind)
-            inner = option and option[1].strip()
-            if inner in _ST_UINTS or inner in _ST_SINTS:
-                # Filter before truncation so excluding a common value still
-                # leaves five payloads to try, in their usual order.
-                choices = [("None",)] + [("Some", v) for v in self.values(inner, 1)]
             required, excluded = [], []
             for op, text in guards.get(param, ()):
                 literal = _st_input_literal(kind, text)
@@ -17648,12 +17641,10 @@ class _StTypes:
             # An exact requirement may lie outside the sample, but not outside
             # the type. Intersect, rather than overwriting an earlier guard.
             if required:
-                choices = [required[0]] if required[0] is not _ST_OUTSIDE and all(
+                choices = [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
                     v == required[0] for v in required) else []
-            if excluded:
-                choices = [v for v in choices if v not in excluded]
-            if option:
-                choices = choices[:6] if choices[:1] == [("None",)] else choices[:5]
+            else:
+                choices = self.values(kind, excluded=excluded)
             domains.append(choices)
         return domains
 
@@ -17749,8 +17740,12 @@ class _StTypes:
         n = int(text) if text.isdigit() else _st_constant(self.consts, text, self.turn)
         return n if n is not None and n <= 64 else None
 
-    def values(self, kind, depth=0):
+    def values(self, kind, depth=0, excluded=()):
         """A few values of a type, the plainest first."""
+        # An exclusion belongs to one argument, never to the cached type.
+        # Push it through each tag before that arm spends its payload budget.
+        if excluded:
+            return [v for v in self._values(kind, depth, excluded) if v not in excluded]
         if (kind, depth) not in self.made:
             try:
                 self.made[kind, depth] = self._values(kind, depth)
@@ -17761,7 +17756,7 @@ class _StTypes:
             raise _StNoValues(*found.args)
         return found
 
-    def _values(self, kind, depth):
+    def _values(self, kind, depth, excluded=()):
         if depth > 3:
             raise _StNoValues(kind)
         if kind in _ST_UINTS or kind in _ST_SINTS:
@@ -17775,9 +17770,14 @@ class _StTypes:
             return self.values(ref.group(1), depth + 1)
         if kind.startswith("(") and kind.endswith(")"):
             return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
+
+        def payloads(tag, payload):
+            omit = [v[1] for v in excluded if isinstance(v, tuple) and v[:1] == (tag,)]
+            return self.values(payload, depth + 1, omit)
+
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return [("None",)] + [("Some", v) for v in self.values(option.group(1).strip(), depth + 1)[:5]]
+            return [("None",)] + [("Some", v) for v in payloads("Some", option[1].strip())[:5]]
         bracket = _st_bracket(kind)
         if bracket and bracket[1] is not None:
             n = self.length(bracket[1])
@@ -17796,8 +17796,8 @@ class _StTypes:
             return [x for i, x in enumerate(out) if x not in out[:i]]
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result and len(_st_type_args(result.group(1))) == 2:
-            def payloads(tag, payload):
-                values = self.values(payload, depth + 1)
+            def arm(tag, payload):
+                values = payloads(tag, payload)
                 # The first three integers are always defaults. Give the numbers in the
                 # contract a turn, but only if they fit this arm's type.
                 if self.numbers and (payload in _ST_UINTS or payload in _ST_SINTS):
@@ -17805,7 +17805,7 @@ class _StTypes:
                 return [(tag, v) for v in values[:3]]
 
             ok, err = _st_type_args(result.group(1))
-            return payloads("Ok", ok) + payloads("Err", err)
+            return arm("Ok", ok) + arm("Err", err)
         if kind in self.enums:
             return [("variant", kind, v) for v in self.enums[kind][:6]]
         if kind in self.ctors and (kind in self.closed or kind not in self.structs):
