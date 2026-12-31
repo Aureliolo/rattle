@@ -1,6 +1,10 @@
 """Tests for md_links.py."""
+import contextlib
+import io
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -46,6 +50,22 @@ class Links(unittest.TestCase):
 
     def test_the_tree_has_no_broken_links(self):
         self.assertEqual(M.main([]), 0)
+
+
+class NotUtf8(unittest.TestCase):
+    def test_a_file_that_is_not_utf8_is_an_error_with_its_name_and_the_others_are_still_read(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder, True)
+        latin, good = os.path.join(folder, "latin.md"), os.path.join(folder, "good.md")
+        with open(latin, "wb") as f:
+            f.write(b"# caf\xe9\n")  # Windows-1252, as an editor may save it
+        with open(good, "wb") as f:
+            f.write(b"[gone](nope.md)\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(M.main([latin, good]), 1)
+        self.assertIn("::error file=%s::not UTF-8 text" % latin, out.getvalue())
+        self.assertIn("broken link to nope.md", out.getvalue())  # the next file is still checked
 
 
 class OtherTracker(unittest.TestCase):

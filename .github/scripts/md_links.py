@@ -81,10 +81,16 @@ def main(argv):
     files = argv or tracked_markdown()
     bad = 0
     for rel in files:
-        for n, target in broken(rel, (ROOT / rel).read_text(encoding="utf-8")):
+        try:
+            text = (ROOT / rel).read_bytes().decode("utf-8")
+        except UnicodeDecodeError:  # a file saved in another encoding: its name, and the other files are still read
+            print(f"::error file={rel}::not UTF-8 text: save it as UTF-8")
+            bad += 1
+            continue
+        for n, target in broken(rel, text):
             print(f"::error file={rel},line={n}::broken link to {target}")
             bad += 1
-        for n, url in foreign(rel, (ROOT / rel).read_text(encoding="utf-8")):
+        for n, url in foreign(rel, text):
             print(f"::error file={rel},line={n}::link to {url}, a number of another project's tracker; use an issue of rattle-foundation/rattle or none")
             bad += 1
     print(f"md-links: {len(files)} files, {bad} broken links")

@@ -580,6 +580,9 @@ CONTROLS = [
     (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
      "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),
     # --- tools/cache.py: the folder is private, the rc names it expanded, and off tells the truth
+    # --- a Markdown file that is not UTF-8 ends md_links.py in a traceback, or is read as something it doesn't say
+    (".github/scripts/md_links.py", 'read_bytes().decode("utf-8")', 'read_bytes().decode("utf-8", "replace")', "test_md_links",
+     "test_a_file_that_is_not_utf8_is_an_error_with_its_name_and_the_others_are_still_read"),
     ("tools/cache.py", "folder.chmod(0o700)", "", "test_cache", "test_the_folder_is_private"),
     ("tools/cache.py", 'f"build --disk_cache={folder}"', 'f"build --disk_cache={FOLDER}"', "test_cache",
      "test_the_rc_names_the_folder_expanded"),
