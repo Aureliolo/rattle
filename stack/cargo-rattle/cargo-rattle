@@ -9264,7 +9264,14 @@ def _package_entry(project, name, entry, args):
         if private:
             archive = Path(file_url_path(source)) if source.startswith("file:///") else packages / (folder.name + ".zip")
             args.editor_archives.append(archive)
-        _unpacked_package(name, entry, folder, args, packages if private else None)
+        if private:  # an editor's own folder: no other command writes in it
+            _unpacked_package(name, entry, folder, args, packages)
+        elif getattr(args, "keeps_build_lock", False):  # a build, which goes on writing into target
+            hold_build_lock(target_dir(project, args))
+            _unpacked_package(name, entry, folder, args, None)
+        else:  # `prove` and `strength`, whose own lock is prove.lock: this one for the unpacking only
+            with build_lock_for(target_dir(project, args)):
+                _unpacked_package(name, entry, folder, args, None)
     else:
         die("the entry for `%s` in `packages` needs a `path`, or a `url` with its `sha256`" % name)
     file = folder / MANIFEST
@@ -9418,7 +9425,7 @@ _TARGET_SIGNS = {"check": (".fingerprint",), "debug": (".fingerprint",), "releas
 # unpacked (`http-1.2.0` and `http-1.2.0.zip`), and the copies that `try` made (`01-NAME-lib-NAME`).
 _TARGET_NAMES = {"packages": re.compile(r"[a-z][a-z0-9_-]*-\d+\.\d+\.\d+(?:\.zip)?"),
                  "rattle-try": re.compile(r"\d{2,}-[A-Za-z0-9_-]*-(?:lib|bin)-\w+")}
-_TARGET_FILES = frozenset(("prove.lock", "watch.lock"))
+_TARGET_FILES = frozenset(("build.lock", "prove.lock", "watch.lock"))
 _PROVE_FOLDER_NAMES = frozenset(("bin", "crates", "in", "recheck", "record.json", "record.json.tmp"))
 
 
@@ -9868,6 +9875,7 @@ class Build:
         self.release = getattr(args, "release", False)
         self.unchecked = bool(getattr(args, "unchecked", False))
         self.has_checks, self.extra_sums = True, {}
+        args.keeps_build_lock = True  # taken where load_project unpacks into target/packages, and kept: no gap before the build
         self.project = load_project(args)
         if not _VERS.fullmatch(self.project.package.version) and not self.quiet:
             # only a warning: a package that builds today goes on building. The empty line ends the block for json.
@@ -9889,6 +9897,7 @@ class Build:
                     "folder has none: use a package that has std\\*.rtb" % (self.compiler.std / "core.rtb"))
         self.profile = "release" if self.release else "debug"
         self.target = writable_target(target_dir(self.project, args))
+        hold_build_lock(self.target)  # (already held if a package was unpacked)
         self.out = self.target / ("check" if mode == "check" else self.profile)
         guard(self.project, self.out / ".fingerprint")  # the folders that a build writes in, each part of the path
         if mode != "check":  # a check gives the compiler no such word; a build says now what it could not take
@@ -11451,6 +11460,105 @@ def _lock_now(file):
         msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
     except PermissionError as e:  # what Windows says of a lock that is held
         raise BlockingIOError(e.errno, e.strerror) from e
+
+
+def _lock_waiting(file, said):
+    """Takes the lock of FILE as `_lock_now` does. When another command holds it, prints SAID once (to standard error) and
+    waits until it is free; Ctrl+C ends the wait. Any other OSError: this file system has no such locks."""
+    try:
+        _lock_now(file)
+        return
+    except BlockingIOError:
+        print(said, file=sys.stderr, flush=True)
+    while True:
+        time.sleep(0.1)  # shortcut: a poll, which Windows needs anyway (its LK_LOCK gives up after 10 s)
+        try:
+            _lock_now(file)
+            return
+        except BlockingIOError:
+            continue
+
+
+def _open_lock(path, make=True):
+    """PATH opened to be locked: not through a link (a cloned project can have a lock file lead to a file of yours), with no
+    wait for a pipe's reader, and only if it is a plain file. With MAKE off, None if there is no such file."""
+    try:
+        if IS_WINDOWS and is_link(path):  # (it has no O_NOFOLLOW)
+            raise OSError(errno.ELOOP, "it is a link")
+        handle = os.open(str(path), os.O_RDWR | (os.O_CREAT if make else 0) | getattr(os, "O_NOFOLLOW", 0)
+                         | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o644)
+    except FileNotFoundError:
+        if make:
+            raise
+        return None
+    except OSError as e:
+        die("%s cannot be used as a lock: %s" % (path, e))
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        die("%s is not a plain file" % path)
+    return os.fdopen(handle, "r+b")
+
+
+def _still_named(file, path):
+    """Whether PATH is still the name of FILE, an open one: somebody may have removed it (`rm -r target`) or made it again."""
+    held = os.fstat(file.fileno())
+    try:
+        there = os.lstat(path)
+    except OSError:
+        return False
+    return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)
+
+
+_BUILD_LOCKS = {}  # the real path of a target folder -> its build.lock, open and locked by this process
+BUILD_LOCK_WAIT = "cargo rattle: waiting for another cargo rattle in this target folder"
+
+
+def hold_build_lock(target, make=True):
+    """One command at a time writes into TARGET's check, debug, release and packages: `target/build.lock`, the system's own
+    lock (as `watch.lock` has), which goes with the process. A second command says so once and waits for it. `prove`
+    has its own lock and refuses, since a proof can run for hours; one that takes both takes `prove.lock` first. Kept
+    until `release_build_lock` or the end of the command; a second call for the same folder does nothing. With MAKE off
+    (`clean`), only a lock file that is there is waited for: a build that runs has one."""
+    key = os.path.realpath(target)
+    if key in _BUILD_LOCKS:
+        return
+    if make:
+        writable_target(target).mkdir(parents=True, exist_ok=True)
+    for _ in range(_LOCK_TRIES):
+        file = _open_lock(target / "build.lock", make)
+        if file is None:
+            return
+        try:
+            _lock_waiting(file, BUILD_LOCK_WAIT)
+        except OSError:  # a file system with no such locks: go on as before there was a lock
+            file.close()
+            return
+        if _still_named(file, target / "build.lock"):
+            _BUILD_LOCKS[key] = file
+            return
+        file.close()  # the file lost its name while this one waited: the next command would not meet it
+    die("%s was removed and made again every time it was locked: stop what removes it, or name a folder on a local "
+        "disk with --target-dir" % (target / "build.lock"))
+
+
+def release_build_lock(target=None):
+    """Gives back the build lock of TARGET, or every one that this process holds."""
+    for key in [os.path.realpath(target)] if target is not None else list(_BUILD_LOCKS):
+        file = _BUILD_LOCKS.pop(key, None)
+        if file is not None:
+            file.close()
+
+
+@contextlib.contextmanager
+def build_lock_for(target):
+    """The build lock of TARGET while the block runs, if this process does not hold it already (then it is kept)."""
+    held = os.path.realpath(target) in _BUILD_LOCKS
+    hold_build_lock(target)
+    try:
+        yield
+    finally:
+        if not held:
+            release_build_lock(target)
 
 
 def _lock_alone(file):
@@ -14711,18 +14819,7 @@ class Prove:
         """Two commands in one target folder would delete each other's steps and read each other's files."""
         self.target.mkdir(parents=True, exist_ok=True)
         for tries in range(1, _LOCK_TRIES + 1):
-            # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
-            try:
-                if IS_WINDOWS and is_link(self.target / "prove.lock"):  # (it has no O_NOFOLLOW, and `holds_lock` sees one made since)
-                    raise OSError(errno.ELOOP, "it is a link")
-                handle = os.open(str(self.target / "prove.lock"), os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-                                 | getattr(os, "O_NONBLOCK", 0), 0o644)  # nor wait for a pipe's reader
-            except OSError as e:
-                die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
-            if not stat.S_ISREG(os.fstat(handle).st_mode):
-                os.close(handle)
-                die("%s is not a plain file" % (self.target / "prove.lock"))
-            self.lock = os.fdopen(handle, "wb")
+            self.lock = _open_lock(self.target / "prove.lock")
             self.outer_lock = _outer_lock(self.project, self.target, make=True)
             try:
                 _lock_now(self.lock)
@@ -14758,12 +14855,7 @@ class Prove:
         the next `prove` makes a new one and works in the same folder."""
         if self.lock is None or self.names_unreliable:
             return True
-        held = os.fstat(self.lock.fileno())
-        try:
-            there = os.lstat(self.target / "prove.lock")
-        except OSError:
-            return False
-        return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)
+        return _still_named(self.lock, self.target / "prove.lock")
 
     def check_lock(self):
         """Before and after each step, and before the record. Without its lock a run can't tell whose files its steps
@@ -16790,6 +16882,7 @@ def cmd_run(args):
     program = programs[0]
     shown = os.path.relpath(program) if _same_drive(program) else str(program)
     say("Running", "`%s`" % shown, job.quiet)
+    release_build_lock()  # a program that runs on (a server) must not hold back every build
     try:
         proc = subprocess.Popen([str(program)] + list(args.rest))
     except OSError as e:
@@ -19200,6 +19293,8 @@ def check_once(args, out_name="check"):
         raise
     except Exception as e:  # a fault of this tool must not end a session that someone keeps open all day
         res.problem = "internal error: %s: %s" % (type(e).__name__, e)
+    finally:
+        release_build_lock()  # `watch` holds it for one round only: a `check` beside it waits at most that long
     res.seconds = time.monotonic() - started
     blocks, rest = _blocks_of(text.getvalue())
     for lines in blocks:
@@ -20220,6 +20315,11 @@ def cmd_clean(args):
     held = [] if args.release else _locks_of_a_proof(project, target)
     if not all(map(_lock_alone, held)):
         die("a `cargo rattle prove` is running with %s as its target folder (or another `clean` of it): wait for it, or stop it" % target)
+    build_lock = target / "build.lock"  # taken after prove.lock, as every command that takes both; it stays, so that a
+    keep = set()                         # command that waits for it now meets the next one
+    if target.is_dir() and not is_link(target):
+        hold_build_lock(target, make=False)
+        keep = {build_lock} if os.path.realpath(target) in _BUILD_LOCKS else set()
     if not os.path.lexists(doomed):
         if not args.release:
             _forget_proof_cache(project)
@@ -20234,11 +20334,13 @@ def cmd_clean(args):
     else:
         drop_links_below(doomed)  # a link inside is removed itself, and nothing is read or deleted through it
         for path in doomed.rglob("*"):
-            if path.is_file() and (had_lock or path != lock):
+            if path.is_file() and (had_lock or path != lock) and path not in keep:
                 files += 1
                 size += path.stat().st_size
         if IS_WINDOWS and any(held):
-            _remove_but_the_lock(doomed, lock)
+            _remove_but_the_lock(doomed, {lock} | keep)
+        elif keep and doomed == target:
+            _remove_but_the_lock(doomed, keep)
         else:
             _remove_folder(doomed)
     if not args.release:
@@ -20249,7 +20351,8 @@ def cmd_clean(args):
         try:
             os.chmod(lock, 0o666)  # Windows removes no file that is only to be read
             lock.unlink()
-            doomed.rmdir()
+            if not keep:  # else build.lock stays in it
+                doomed.rmdir()
         except OSError:
             print("note: %s stays: another command works in it by now" % doomed, file=sys.stderr)
     say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
@@ -20262,12 +20365,12 @@ def _remove_folder(folder):
         shutil.rmtree(folder, onerror=_make_writable)
 
 
-def _remove_but_the_lock(folder, lock):
-    """Removes all that is in FOLDER, but not the file LOCK."""
+def _remove_but_the_lock(folder, keep):
+    """Removes all that is in FOLDER, but not the files in the set KEEP."""
     for path in folder.iterdir():
         if path.is_dir() and not is_link(path):
             _remove_folder(path)
-        elif path != lock:
+        elif path not in keep:
             try:
                 path.unlink()
             except PermissionError as e:
@@ -25374,6 +25477,7 @@ def _run_command():
         die(words)
     finally:
         _offline = False
+        release_build_lock()  # the lock is the command's: in one process that runs several (tests), the next one takes it
 
 
 if __name__ == "__main__":

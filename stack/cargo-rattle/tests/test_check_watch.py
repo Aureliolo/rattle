@@ -784,6 +784,98 @@ class WatchTests(Case):
             return cargo_rattle.load_project(self.ns())
 
 
+class BuildLockTests(Case):
+    """target/build.lock (#1417): one command at a time writes into a target folder; the second says so once and waits.
+    `prove` keeps its own lock and refuses (test_prove_two_runs)."""
+
+    def hold(self, seconds):
+        """Holds build.lock as another command would, and lets it go after SECONDS."""
+        lock = self.folder / "target/build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        other = open(lock, "a+b")
+        cargo_rattle._lock_now(other)
+        timer = threading.Timer(seconds, other.close)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.addCleanup(other.close)
+
+    def free(self):
+        """Whether another command could take build.lock now."""
+        with open(self.folder / "target/build.lock", "a+b") as probe:
+            try:
+                cargo_rattle._lock_now(probe)
+            except BlockingIOError:
+                return False
+            return True
+
+    def check(self):
+        return self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+
+    def test_a_check_waits_for_another_command_says_so_once_and_gives_the_lock_back_at_its_end(self):
+        self.hold(0.5)
+        status, _, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertEqual(err.count(cargo_rattle.BUILD_LOCK_WAIT), 1, err)
+        self.assertTrue(self.free())
+
+    def test_a_check_that_nobody_holds_back_says_nothing_of_a_lock(self):
+        status, _, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("waiting", err)
+
+    def test_a_watch_round_ends_when_a_check_beside_it_does_and_then_gives_the_lock_back(self):
+        self.hold(0.5)  # a `check` of an editor holds it when the round begins
+        with _cwd(self.folder):
+            result = cargo_rattle.check_once(self.ns(), "watch")
+        self.assertTrue(result.ok, result.problem)
+        self.assertTrue(self.free(), "so a `check` beside the watch waits for one round at most")
+
+    def test_run_gives_the_lock_back_before_the_program_starts(self):
+        seen = []
+
+        def popen(argv, *rest, **named):
+            seen.append((Path(argv[0]).name, self.free()))
+            raise OSError(errno.ENOENT, "not started in this test")
+
+        with mock.patch.object(cargo_rattle.subprocess, "Popen", popen):
+            status, _, err = self.run_in(self.folder, "run", "--compiler", str(self.compiler))
+        self.assertIn(("rattle", False), seen, err)  # the build itself holds it while the compiler runs
+        self.assertEqual([at for at in seen if at[0] == "hello"], [("hello", True)], err)  # a server would hold back every build
+
+    def test_clean_waits_for_a_build_and_keeps_the_lock_file_for_the_command_that_waits_next(self):
+        self.assertEqual(self.check()[0], 0)
+        self.hold(0.5)
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, err)
+        self.assertEqual(sorted(p.name for p in (self.folder / "target").iterdir()), ["build.lock"])
+
+    def test_clean_of_a_folder_with_no_lock_file_removes_all_of_it(self):
+        write(self.folder / "target/debug/.fingerprint/x", "1")
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertFalse((self.folder / "target").exists())
+
+    def test_the_lock_for_an_unpacking_only_is_given_back_after_it_and_one_held_before_is_kept(self):
+        target = self.folder / "target"
+        with cargo_rattle.build_lock_for(target):  # `prove` and `strength`, whose own lock is prove.lock
+            self.assertFalse(self.free())
+        self.assertTrue(self.free())
+        cargo_rattle.hold_build_lock(target)  # a build, which unpacks and goes on
+        self.addCleanup(cargo_rattle.release_build_lock)
+        with cargo_rattle.build_lock_for(target):
+            pass
+        self.assertFalse(self.free())
+
+    def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
+        mine = self.tmp / "mine"
+        write(mine / "build.lock", "")
+        write(mine / "debug/.fingerprint/x", "1")
+        status, _, err = self.run_in(self.folder, "clean", "--target-dir", str(mine))
+        self.assertEqual(status, 0, err)  # not refused as a folder of somebody else's
+        self.assertEqual(sorted(p.name for p in mine.iterdir()), ["build.lock"])
+
+
 class ScreenTests(Case):
     """What the screen is made of, for a window of any size."""
 
