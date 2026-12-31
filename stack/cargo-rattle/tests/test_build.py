@@ -880,6 +880,28 @@ class Build(Base):
         self.assertTrue((elsewhere / "debug/hello").exists() or not POSIX)
         self.assertFalse((folder / "target").exists())
 
+    def test_a_target_that_is_a_file_is_said_in_one_line_and_no_compiler_runs(self):
+        folder = self.project()
+        write(folder / "target", "mine")
+        for argv in (("check", "--compiler", str(self.compiler)), ("build",), ("check", "--compiler", str(self.compiler), "--target-dir", "target")):
+            with self.subTest(argv):
+                code, _, err = self.build(folder, *argv[1:]) if argv[0] == "build" else self.run_in(folder, *argv)
+                self.assertEqual(code, 1, err)
+                self.assertIn("target is not a folder: move it, or name another folder with --target-dir", err)
+                self.assertNotIn("Traceback", err)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual((folder / "target").read_text(), "mine")
+
+    def test_watch_says_it_too_before_it_makes_the_folder_for_its_lock(self):
+        folder = self.project()
+        write(folder / "target", "mine")
+        code, _, err = self.run_in(folder, "watch", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertIn("target is not a folder: move it, or name another folder with --target-dir", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual((folder / "target").read_text(), "mine")
+
     def test_the_compiler_folder_is_not_written_to(self):
         folder = self.project()
         before = sorted(str(p) for p in self.compiler.rglob("*"))
