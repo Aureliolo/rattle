@@ -199,6 +199,34 @@ class Values(unittest.TestCase):
         for term in ("a ≡ Ok 5 ⊎ a ≡ Err false", "a ≢ Ok 2 → ⊤", "a ≡ Ok types.LIMIT", "a ≡ Err 1"):
             self.assertEqual(inputs(term), self.types.values("Result<u8, bool>"), term)
 
+    def test_exclusions_are_applied_inside_each_result_arm_before_sampling(self):
+        kind = "Result<u8, u8>"
+        f = read_one("""pub fn f(x: &Result<u8, u8>, y: Result<u8, u8>) -> u8
+    requires { Ok 7 ≢ x.now }
+    requires { x.now ≢ Ok 0 }
+    requires { x.now ≢ Ok 1 }
+    requires { x.now ≢ Err 7 }
+{ 0 }""", "f")
+        original = self.types.values(kind).copy()
+        x, y = self.types.inputs(f, [kind, kind])
+        self.assertEqual(x, [("Ok", 2), ("Ok", 6), ("Ok", 8), ("Err", 0), ("Err", 1), ("Err", 2)])
+        self.assertEqual(y, original)
+        self.assertEqual(self.types.values(kind), original)
+
+    def test_excluding_an_inner_payload_keeps_the_next_legal_value(self):
+        f = read_one("""pub fn f(x: &mut Option<Result<u8, u8>>) -> u8
+    requires { x.old ≢ None }
+    requires { x.old ≢ Some (Ok 7) }
+    requires { x.old ≢ Some (Ok 0) }
+    requires { x.old ≢ Some (Ok 1) }
+    requires { x.old ≢ Some (Err 7) }
+    requires { x.old ≢ Some (Err 0) }
+    requires { x.old ≢ Some (Err 1) }
+{ 0 }""", "f")
+        [xs] = self.types.inputs(f, ["Option<Result<u8, u8>>"])
+        self.assertEqual(xs, [("Some", (tag, n)) for tag, n in
+                              [("Ok", 2), ("Ok", 6), ("Ok", 8), ("Err", 2), ("Err", 6)]])
+
     def test_result_payloads_use_only_numbers_that_fit_the_arm(self):
         types = cargo_rattle._StTypes({}, [1, 250, 300])
         values = types.values("Result<i8, u8>")
@@ -246,6 +274,22 @@ pub fn f(x: u32) -> u8
         firsts.update((c, firsts[o[-1]]) for c, o in aliases.items() if o[-1] in firsts)  # as after each file
         cargo_rattle._st_follow_aliases(found, aliases, firsts)
         return [local.values(kind) for local in cargo_rattle._StTypes({}, [], found).turns(f, [kind])]
+
+    def test_a_constant_can_change_only_the_guarded_payloads_of_a_round(self):
+        f = read_one("""pub fn f(x: Result<u8, bool>) -> bool
+    requires { x ≢ Ok 0 }
+    requires { x ≢ Ok 1 }
+    requires { x ≢ Ok 2 }
+    requires { x ≡ Ok types.LIMIT }
+{ false }""", "f")
+        types = cargo_rattle._StTypes({}, [], {"LIMIT": [73, 190]})
+        kind = "Result<u8, bool>"
+        for kinds in ([kind], [kind, "bool"]):
+            with self.subTest(kinds=kinds):
+                rounds = list(types.turns(f, kinds))
+                self.assertEqual(len(rounds), 2)
+                self.assertEqual(rounds[0].values(kind), rounds[1].values(kind))
+                self.assertEqual([r.inputs(f, kinds)[0][0] for r in rounds], [("Ok", 190), ("Ok", 73)])
 
     def test_each_value_of_a_constants_name_has_a_round_of_its_own(self):
         small, large = "pub mod small { pub const LIMIT: u8 = 73; }", "pub mod large { pub const LIMIT: u8 = 17; }"
@@ -901,13 +945,24 @@ def real_compiler():
 
 @unittest.skipUnless(real_compiler(), "no compiler package with a proof kit in $RATTLE_COMPILER")
 class RealCompiler(unittest.TestCase):
-    def test_exact_inputs_survive_the_bounded_product(self):
+    def loose_input(self, source):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
             (package / "src").mkdir()
             shutil.copy(CASES / "Rattle.json", package)
             shutil.copytree(CASES / "proofs", package / "proofs")
-            (package / "src/lib.rt").write_text('''#![targets("x86_64-linux")]
+            (package / "src/lib.rt").write_text(source, encoding="utf-8")
+            run = subprocess.run([sys.executable, str(TOOL), "strength", "--message-format", "json", "--deny-loose",
+                                  "--compiler", real_compiler()], cwd=package, capture_output=True, text=True,
+                                 encoding="utf-8", timeout=1800, check=False)
+            self.assertEqual(run.returncode, 101, run.stderr)
+            [row] = map(json.loads, run.stdout.splitlines())
+            self.assertEqual(row["verdict"], "loose", row)
+            self.assertEqual({row["witness"]["first"], row["witness"]["second"]}, {"result = 0", "result = 1"})
+            return row["witness"]["inputs"]
+
+    def test_exact_inputs_survive_the_bounded_product(self):
+        inputs = self.loose_input('''#![targets("x86_64-linux")]
 
 #[total]
 pub fn retry(a: Result<u8, bool>, b: &Result<u8, u8>, c: Option<bool>) -> u8
@@ -916,15 +971,26 @@ pub fn retry(a: Result<u8, bool>, b: &Result<u8, u8>, c: Option<bool>) -> u8
     requires { Some true ≡ c }
     ensures { result ≤ 1 }
 { 0 }
-''', encoding="utf-8")
-            run = subprocess.run([sys.executable, str(TOOL), "strength", "--message-format", "json", "--deny-loose",
-                                  "--compiler", real_compiler()], cwd=package, capture_output=True, text=True,
-                                 encoding="utf-8", timeout=1800, check=False)
-            self.assertEqual(run.returncode, 101, run.stderr)
-            [row] = map(json.loads, run.stdout.splitlines())
-            self.assertEqual(row["verdict"], "loose", row)
-            self.assertEqual(row["witness"]["inputs"], "a = Err(true), b = Err(73), c = Some(true)")
-            self.assertEqual({row["witness"]["first"], row["witness"]["second"]}, {"result = 0", "result = 1"})
+''')
+        self.assertEqual(inputs, "a = Err(true), b = Err(73), c = Some(true)")
+
+    def test_excluding_the_first_three_numbers_does_not_exhaust_a_result(self):
+        inputs = self.loose_input('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn reserve(x: Result<u8, bool>) -> u8
+    requires { x ≢ Ok 0 }
+    requires { x ≢ Ok 1 }
+    requires { x ≢ Ok 2 }
+    requires { x ≢ Err true }
+    requires { x ≢ Err false }
+    ensures { result ≤ 1 }
+{ 0 }
+''')
+        match = re.fullmatch(r"x = Ok\((\d+)\)", inputs)
+        self.assertIsNotNone(match, inputs)
+        self.assertIn(int(match[1]), range(3, 256))
+
     def test_loose_only_on_a_particular_result_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
