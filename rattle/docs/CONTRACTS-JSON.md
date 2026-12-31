@@ -26,7 +26,7 @@ A **type** is `{"written", "resolved"}`. `written` is the source's text, or `nul
 | `marks`, `unconfined` | The marks of the whole crate, such as `never_panics` or `total(derives)`, and whether its functions may do any IO unless they say otherwise |
 | `files` | Each source file that the compiler read, with its `path` and `module`, those of a `#[path]` too |
 | `included_files` | The files that `include_str!` and `include_bytes!` read |
-| `built_in_reads` | Each call of `include_str!`, `include_bytes!`, `include!`, `file!`, `line!`, `column!`, `module_path!`, `env!` or `option_env!`, with `macro`, `text` and `at`. Such a call can give something else in a copy of the crate. One in the rules of a `macro_rules!` is there once, and `in_rules_of` names that macro. A call that another crate's macro writes isn't there |
+| `built_in_reads` | Each written call of `include_str!`, `include_bytes!`, `include!`, `file!`, `line!`, `column!`, `module_path!`, `env!` or `option_env!`, with `macro`, `text` and `at`. Such a call can give something else in a copy of the crate. One in the rules of a `macro_rules!` is there once, and `in_rules_of` names that macro. A bare name in rules is a possible read: which macro it calls can depend on where the rules are used. A call that another crate's macro writes isn't there |
 | `package`, `package_version`, `kind`, `settings` | Only from `cargo rattle`: `kind` is `lib` or `bin`, and `settings` are the crate's other keys in `Rattle.json`. There, not in a mark, a crate says that it or a module of it is left unproved: `"proved": false` or `"unproved": ["io-error"]` |
 
 ## `function`
