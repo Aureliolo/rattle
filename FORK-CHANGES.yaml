@@ -696,7 +696,7 @@ files:
   - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Passes/Recalling/Renaming.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Fold/Bytes.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Improve/Recall.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
-  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants.antt", "change": "edited", "why": "`look_for_load` is `look_for_same` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants.antt", "change": "edited", "why": "`look_for_load` is `look_for_same`, and `is_tested` has a loop (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants/Improve/Recall.antt", "change": "edited", "why": "`look_for_load` is `look_for_same` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Operating/Overflow.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/specs/Passes/Recalling.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
@@ -704,6 +704,25 @@ files:
   - {"path": "rattle/compiler/backend/codegen/quick/src/fold/bytes.rt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/src/fold/overflow.rt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/src/improve/recall.rt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Advancing.antt", "change": "edited", "why": "What the flags say of a sum's carry is a fact that the next operation may use (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Quiet.antt", "change": "edited", "why": "A branch on a sum's carry needs no comparison (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Turning.antt", "change": "edited", "why": "A branch on a sum's carry needs no comparison (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Values.antt", "change": "edited", "why": "A sum leaves its carry in the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Walking.antt", "change": "edited", "why": "The walk may hold a sum's carry, and a branch may use it (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Lines/Assigning.antt", "change": "edited", "why": "Putting a sum away keeps the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Lines/Performing.antt", "change": "edited", "why": "What an `add` leaves in the flags, and that a store keeps them (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Words.antt", "change": "edited", "why": "List `Words/Summing.antt` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Words/Combining.antt", "change": "edited", "why": "`is_sum` is `pub` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Words/Steps.antt", "change": "edited", "why": "`Agrees`, `agrees` and `agrees_with` are `pub` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/machine/specs/Internal/Shows.antt", "change": "edited", "why": "What waits may also be a sum's carry in the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Emit.antt", "change": "edited", "why": "List `Emit/Carries.antt` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Emit/ImplEmitterATurn.antt", "change": "edited", "why": "The two new ways through `turn`, for a sum that a branch tests and for that branch (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants/Emit.antt", "change": "edited", "why": "List `Emit/Carries.antt` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Writing/Calculated.antt", "change": "edited", "why": "Code that computes a sum and leaves its carry in the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Writing/Effects.antt", "change": "edited", "why": "Code that puts a word away and keeps the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Writing/Emitting.antt", "change": "edited", "why": "A branch that asks for a sum's carry (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/emit.rt", "change": "edited", "why": "Branch on the carry of an `add` without a `cmp` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/emit/products.rt", "change": "edited", "why": "A sum's carry isn't a product's low half (#343)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/common/words/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/lowering/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
