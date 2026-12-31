@@ -7950,6 +7950,16 @@ def _limit(text):
     return number
 
 
+def _jobs(text):
+    try:
+        number = int(text)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError("has to be a whole number of 1 or more")
+    return number
+
+
 def _repo_id_arg(text):
     """Parse a --repository-id value: 1 to 16 ASCII decimal digits, from 1 to MOST_ID."""
     if not re.fullmatch(r"[0-9]{1,16}", text):
@@ -24773,7 +24783,7 @@ def _run_command():
     p.add_argument("-q", "--quiet", action="store_true", help="one mark for each test")
     p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
     p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/`, or its `rattle`")
-    p.add_argument("-j", "--jobs", type=int, metavar="N", help="the compiler's threads, and how many doc "
+    p.add_argument("-j", "--jobs", type=_jobs, metavar="N", help="the compiler's threads, and how many doc "
                    "tests are built at once")
     p.add_argument("--locked", action="store_true",
                    help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
@@ -25015,7 +25025,7 @@ def _run_command():
         p.add_argument("-q", "--quiet", action="store_true", help="print only errors and the "
                        "note that nothing was proved")
         p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
-        p.add_argument("-j", "--jobs", type=int, metavar="N", help="the compiler's threads "
+        p.add_argument("-j", "--jobs", type=_jobs, metavar="N", help="the compiler's threads "
                        "(default: one for each processor, and no more than the CPU quota of a container)")
 
     p = sub.add_parser(
