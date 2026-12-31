@@ -74,7 +74,7 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
     def test_skip_a_scanner_limit_and_spend_the_budget_on_the_real_change(self):
         nested = b'macro_rules! m {' * 12 + b'}' * 12
         old = {'a.rt': nested, 'b.rt': b'fn f() ensures { a } {} fn g() ensures { b } {}'}
-        new = {'a.rt': nested + b' ', 'b.rt': b'fn f() ensures { /* note */ a\n } {} fn g() ensures { c } {}'}
+        new = {'a.rt': nested + b' ', 'b.rt': b'fn f() ensures /* note */ { {- detail -} a\n } {} fn g() ensures { c } {}'}
         report = {'before': {'status': 'proved'}, 'after': {'status': 'open'}}
         callers.restore(report, 1, old, new, lambda *_: {'status': 'open'})
         summary = report['restoration']
@@ -99,6 +99,41 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
                 callers.restore(report, 1, {'price.rt': old.encode()}, {'price.rt': new.encode()}, trial)
                 self.assertEqual(seen, [new.replace("≤ 2", "≡ 2")])
                 self.assertEqual(report['restoration']['omitted'], 0)
+
+    def test_antt_delimiters_in_rattle_comments_cannot_hide_a_weaker_clause(self):
+        for comment in ('/* {- */', '/* -- */', '// {-\n', '/* outer /* {- */ inner */'):
+            with self.subTest(comment=comment):
+                old = 'fn f() -> u8 ensures ' + comment + ' exact { result ≡ 2 } { 2 }'
+                new = old.replace('≡ 2', '≤ 2')
+                (trial, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
+                self.assertEqual((trial['label'], text[:i] + trial['restored'] + text[j:]), ('exact', old))
+
+    def test_comment_gaps_separate_words_but_do_not_start_or_extend_line_comments(self):
+        old = b'ghost post = { f x };'
+        for gap in (b'{- note -}', b' {- -- /* -}', b' -- /*\n'):
+            with self.subTest(gap=gap):
+                new = old.replace(b'f x', b'f' + gap + b'x')
+                self.assertEqual(list(callers.reversions({'m.rt': old}, {'m.rt': new}, [])), [])
+                (trial, _, _, _), = callers.reversions({'m.rt': old.replace(b'f x', b'fx')}, {'m.rt': new}, [])
+                self.assertEqual(trial['restored'], '{ fx }')
+
+    def test_rattle_delimiters_inside_antt_cannot_hide_a_changed_clause(self):
+        for body in ('{- https://e.org -}\n result ≡ 2 {- } -}', '-- as in core/*\n result ≡ 2\n -- and */x'):
+            with self.subTest(body=body):
+                old = 'fn f() -> u8 ensures {\n ' + body + '\n } { 2 }'
+                new = old.replace('≡ 2', '≤ 2')
+                skipped = []
+                (trial, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, skipped)
+                self.assertEqual(skipped, [])
+                self.assertEqual(text[:i] + trial['restored'] + text[j:], old)
+                plain = old.replace(body, 'result ≡ 2')
+                self.assertEqual(list(callers.reversions({'m.rt': old.encode()}, {'m.rt': plain.encode()}, [])), [])
+
+    def test_rattle_delimiters_in_a_ghost_value_are_not_comments(self):
+        old = b'ghost post = { f x };'
+        new = b'ghost post = { f/* -- */ {- note -}\nx };'
+        (trial, text, i, j), = callers.reversions({'m.rt': old}, {'m.rt': new}, [])
+        self.assertEqual(text[:i] + trial['restored'] + text[j:], old.decode())
 
     def test_comment_markers_in_a_ghost_string_still_change_the_trial(self):
         old = b'ghost word = { "-- one" };'
@@ -339,7 +374,8 @@ class PackageReview(unittest.TestCase):
     def test_only_the_lost_equality_restores_the_invoice(self):
         tactic = b'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n'
         for side, price, other in [('old', 'ensures exact { result ≡ p }', '≡'), ('new', '', '≤')]:
-            prices = f'pub fn cost(p: u8) -> u8 {price} {{ p }} pub fn fee(p: u8) -> u8 ensures {{ result {other} p }} {{ p }}'
+            prices = (f'pub fn cost(p: u8) -> u8 {price} {{ p }} '
+                      f'pub fn fee(p: u8) -> u8 ensures /* {{- */ exact {{ result {other} p }} {{ p }}')
             shop = 'pub fn invoice(p: u8) -> u8 ensures { result ≡ p } { ledger::cost(p) }'
             for name, code in [('prices', prices), ('ledger', 'pub use prices::cost;'), ('shop', shop)]:
                 callers.write_tree(self.root / side / name, {'src/lib.rt': code.encode(), 'proofs/Lib.antt': tactic})
