@@ -2676,6 +2676,11 @@ CONTROLS = [
     # A fork's own main is taken for the base's, and its red run is called the base's.
     (CI + "red.py", 'return ((run.get("head_repository") or {}).get("full_name")) == gh.repo', "return True",
      "test_red.Elsewhere.test_a_fork_s_own_main_is_not_the_base", "test_a_fork_s_own_main_is_not_the_base"),
+    # A change to a file in which bugs are planted, or to the tests that catch them, does not run the controls.
+    (CI + "plan.py", 'if path in PLANTED or ', 'if ', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    (CI + "plan.py", ' or path.rpartition("/")[2] in CATCHING:', ':', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "antt/tools/par-tests", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
