@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """stack_scope.py: a pull request runs the stack controls its change can break, and no fewer."""
 import sys

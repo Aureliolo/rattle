@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The group `patterns` of generate.py: enums with payloads of many shapes, and matches over them with nested patterns,
 bindings (`x @ 1..=5`), or-patterns, ranges, guards, tuples of scrutinees and binding by reference.
