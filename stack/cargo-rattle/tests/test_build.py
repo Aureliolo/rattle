@@ -1555,6 +1555,18 @@ class DuplicateKey(Base):
         write(self.work / "Rattle.json", '{"b": 1, "a": 1, "b": 2, "a": 3, "b": 4, "c": 5}')
         self.assertEqual(cargo_rattle.duplicate_keys(self.work / "Rattle.json"), ["b", "a"])
 
+    def test_the_key_is_said_too_when_what_it_loses_stops_the_build(self):
+        folder = self.project()
+        text = (folder / "Rattle.json").read_text(encoding="utf-8")
+        write(folder / "Rattle.json", text.replace('"deps"', '"deps": ["std"], "deps": ["nosuch"], "x"', 1))
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertIn("needs `nosuch`", err)
+        self.assertEqual(err.count('the key "deps" is there twice in Rattle.json'), 1, err)
+        code, _, err = self.run_in(folder, "check", "--quiet", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("is there twice", err)
+
     def test_a_good_manifest_and_quiet_say_nothing_and_the_same_key_in_two_objects_is_no_repeat(self):
         folder = self.project()  # `path` and `deps` of each crate are keys of their own object
         code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
