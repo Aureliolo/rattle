@@ -901,6 +901,8 @@ pub(crate) fn path_to_uri_for(path: &str, windows: bool) -> String {
         // Keep the host (and share name, when present) out of reach of parent segments.
         let after = &path[2..];
         if let Some((host, tail)) = after.split_once('/') {
+            // (more than one separator after the host: the share still comes next)
+            let tail = tail.trim_start_matches('/');
             let (root, rest) = match tail.split_once('/') {
                 Some((share_name, rest)) if !matches!(share_name, "" | "." | "..") => {
                     (format!("{host}/{share_name}/"), rest)

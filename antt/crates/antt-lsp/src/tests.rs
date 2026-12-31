@@ -2040,6 +2040,8 @@ fn leading_double_slash_is_kept() {
             "file://server/share/f.antt",
         ),
         (r"\\server\share\..", "file://server/share/"),
+        (r"\\server\share\..\f.antt", "file://server/share/f.antt"),
+        (r"\\server\\share\..\f.antt", "file://server/share/f.antt"),
         (
             r"\\server\share\a b\c.antt",
             "file://server/share/a%20b/c.antt",
