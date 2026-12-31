@@ -27,6 +27,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -248,6 +249,28 @@ def freeze(root, caller, library, work):
             raise ValueError(f'expected a local path without links inside {root}: {path}')
         return plain
 
+    def take_sources(base):
+        # A glob of just the files loses empty folders called e.g. Missing.antt.
+        # Reject what prove would refuse or report as left out before making the copy.
+        try:
+            mode = base.lstat().st_mode
+        except FileNotFoundError:
+            return
+        if not stat.S_ISDIR(mode):
+            raise ValueError(f'expected a plain folder: {base}')
+        pending = [base]
+        while pending:
+            for path in pending.pop().iterdir():
+                mode = path.lstat().st_mode
+                if stat.S_ISDIR(mode):
+                    if base.name != 'src' and cargo.stray_hint(path.name, is_folder=True):
+                        raise ValueError(f'prove would leave out the folder {path}')
+                    pending.append(path)
+                elif stat.S_ISREG(mode):
+                    files[path.relative_to(root).as_posix()] = path.read_bytes()
+                else:
+                    raise ValueError(f'not a regular input: {path}')
+
     def take(folder):
         file = inside(folder / cargo.MANIFEST)
         data = files[file.relative_to(root).as_posix()] = file.read_bytes()
@@ -259,11 +282,7 @@ def freeze(root, caller, library, work):
                 raise ValueError(f'invalid crate {name} in {file}')
             crate = inside(cargo._crate_path(folder, entry.get('path', '.'), name))
             for part in cargo._input_folders(False):
-                base = crate / part
-                if base.is_symlink():
-                    raise ValueError(f'not a regular input: {base}')
-                for rel, content in snapshot(base, ['**/*']).items():
-                    files[(base / rel).relative_to(root).as_posix()] = content
+                take_sources(crate / part)
         return manifest
 
     folder = inside(root / caller)
@@ -400,7 +419,8 @@ def review_project(args, caller, logs, result):
     if caller.is_absolute() or '..' in caller.parts:
         raise ValueError('expected a relative path to a caller package')
     with tempfile.TemporaryDirectory(prefix='callers-') as tmp:
-        work = [Path(tmp, side, 'tree') for side in ('before', 'after')]
+        base = Path(tmp).resolve()
+        work = [base / side / 'tree' for side in ('before', 'after')]
         old, new = [freeze(root, caller, args.library, folder)
                     for root, folder in zip((args.before, args.after), work)]
         if old.fixed != new.fixed or old.routes != new.routes or old.order != new.order:

@@ -133,6 +133,38 @@ class PackageReview(unittest.TestCase):
         self.assertIn('shop/src/lib.rt:', summary)
         self.assertIn('result ≡ p → result ≤ p', summary)
 
+    def test_the_copy_cannot_hide_a_left_out_or_rejected_input(self):
+        old = self.root / 'old'
+        empty = old / 'shop/proofs/group/Missing.ANTT'
+        empty.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, 'leave out.*Missing.ANTT'):
+            callers.freeze(old, Path('shop'), 'prices', self.root / 'empty')
+        empty.rmdir()
+        (old / 'ledger/proofs').write_text('not a folder')
+        with self.assertRaisesRegex(ValueError, 'plain folder.*proofs'):
+            callers.freeze(old, Path('shop'), 'prices', self.root / 'wrong-kind')
+
+    @unittest.skipUnless(sys.platform == 'linux', 'uses a FIFO')
+    def test_a_pipe_is_not_an_absent_proof(self):
+        old = self.root / 'old'
+        (old / 'shop/specs').mkdir()
+        os.mkfifo(old / 'shop/specs/Pipe.antt')
+        with self.assertRaisesRegex(ValueError, 'regular input.*Pipe.antt'):
+            callers.freeze(old, Path('shop'), 'prices', self.root / 'pipe')
+
+    @unittest.skipUnless(sys.platform == 'linux', 'uses a directory link')
+    def test_a_link_to_the_temporary_folder_preserves_the_comparison(self):
+        real, link = self.root / 'real', self.root / 'link'
+        real.mkdir()
+        link.symlink_to(real, target_is_directory=True)
+        (self.root / 'new/shop/src/lib.rt').write_text('pub fn changed() {}')
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices')
+        for folder in (real, link):
+            with self.subTest(folder=folder), unittest.mock.patch.object(tempfile, 'tempdir', str(folder)):
+                result = {}
+                code = callers.review_project(args, Path('shop'), self.root / 'logs', result)
+                self.assertEqual((code, result), (2, {'status': 'caller changed', 'files': ['shop/src/lib.rt']}))
+
     def test_a_package_must_be_in_the_tree_and_in_the_graph(self):
         old = self.root / 'old'
         manifest = old / 'shop/Rattle.json'
