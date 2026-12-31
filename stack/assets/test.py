@@ -42,6 +42,8 @@ import zlib
 
 HERE = Path(__file__).resolve().parent
 STACK = HERE.parent
+sys.path.insert(0, str(STACK))
+from chrome import stop  # noqa: E402
 
 
 def browser():
@@ -127,8 +129,7 @@ class Chrome:
         raise SystemExit(f"FAIL {what}: {expression} gave {got!r}, wanted {want!r}")
 
     def close(self):
-        self.process.kill()
-        self.process.wait()
+        stop(self.process)
 
 
 class Logged(SimpleHTTPRequestHandler):
