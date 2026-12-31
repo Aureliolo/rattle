@@ -671,6 +671,7 @@ files:
   - {"path": "rattle/compiler/proving/proof-terms/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/proving/proof-terms/README.md", "change": "edited", "why": "Describe giving a loop just its measure (#443)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/flow/loops.rt", "change": "edited", "why": "Use the trivial invariant at the head and both incoming edges when only the measure is given (#443)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/flow/loops.rt", "change": "edited", "why": "The goals of a turn that reaches the end of a `loop` name the line of the `loop`"}
   - {"path": "rattle/compiler/proving/proof-terms/src/flow/loops/invariants.rt", "change": "edited", "why": "Recognize an explicit measure without a matching invariant in a total function (#443)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/terms/text.rt", "change": "edited", "why": "Tell the author how to add a fact to a loop with only a measure (#443)"}
   - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt", "change": "edited", "why": "Give each_index only its measure (#443)"}
@@ -1504,6 +1505,7 @@ files:
   - {"path": "rattle/tests/prover/large.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
   - {"path": "rattle/tests/prover/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
   - {"path": "rattle/tests/prover/refusals.sh", "change": "edited", "why": "Test that the proof of a source with a U+FEFF at its start is current until the file changes (#1710)"}
+  - {"path": "rattle/tests/prover/refusals.sh", "change": "edited", "why": "Test that a goal at the end of a `loop` names the line of the `loop`, and one at a `continue` its own"}
   - {"path": "rattle/tests/prover/steps.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
   - {"path": "rattle/tests/prover/swapped.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
   - {"path": "rattle/tests/prover/axioms/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
