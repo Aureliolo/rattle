@@ -876,6 +876,29 @@ def counts(rows):
 
 # ---------------------------------------------------------------- how often they are called
 
+def call_sites(words):
+    """Yield (name index, owner) at each `(`. Match nested or unfinished ::<...> in one pass."""
+    angles, floors, owners = [], [0], {}
+    for i, word in enumerate(words):
+        if word == "(" and i:
+            at = owners.get(i - 1, i - 1)
+            if is_name(words[at]):
+                if at and words[at - 1] == ".":
+                    yield at, None
+                elif at >= 3 and words[at - 1] == words[at - 2] == ":":
+                    yield at, words[owners.get(at - 3, at - 3)]
+        if word in OPEN:
+            floors.append(len(angles))
+        elif word in CLOSE and len(floors) > 1:
+            del angles[floors.pop():]
+        elif word == "<":
+            angles.append(i)
+        elif word == ">" and len(angles) > floors[-1] and words[i - 1] != "-":
+            start = angles.pop()
+            if start >= 3 and words[start - 1] == words[start - 2] == ":" and is_name(words[start - 3]):
+                owners[i] = start - 3
+
+
 def count_calls(folders):
     """The calls in the folders' .rs and .rt files: after a dot by name, and after `Owner::` by both names."""
     dot, qualified = {}, {}
@@ -885,16 +908,16 @@ def count_calls(folders):
             if not name.endswith((".rs", ".rt")):
                 continue
             try:
-                toks = [t for t, _ in rt_tokens(read_text(os.path.join(where, name)))]
+                words = [t for t, _ in rt_tokens(read_text(os.path.join(where, name)))]
             except (OSError, UnicodeDecodeError):
                 continue
-            for i in range(1, len(toks) - 1):
-                if toks[i + 1] != "(" and toks[i + 1 : i + 4] != [":", ":", "<"] or not is_name(toks[i]):
-                    continue
-                if toks[i - 1] == ".":
-                    dot[toks[i]] = dot.get(toks[i], 0) + 1
-                elif i > 2 and toks[i - 1] == toks[i - 2] == ":":
-                    qualified[toks[i - 3], toks[i]] = qualified.get((toks[i - 3], toks[i]), 0) + 1
+            for at, owner in call_sites(words):
+                if owner is None:
+                    method = words[at]
+                    dot[method] = dot.get(method, 0) + 1
+                else:
+                    key = (owner, words[at])
+                    qualified[key] = qualified.get(key, 0) + 1
     return dot, qualified
 
 
