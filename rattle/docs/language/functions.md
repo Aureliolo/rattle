@@ -34,7 +34,7 @@ A parameter of the form `&mut T` lends the argument for the call, and the functi
 
 ## What `main` returns
 
-A program starts at the `main` of the crate's root. The value that it returns decides the exit status. Four small programs show it: [an `Err`](../../tests/language/reference/functions/main_error/main.rt), [an `ExitCode`](../../tests/language/reference/functions/main_code/main.rt), [a type of its own](../../tests/language/reference/functions/main_own/main.rt) and [a `u8`](../../tests/language/reference/functions/main_byte/main.rt).
+A program starts at the `main` of the crate's root. The value that it returns decides the exit status. Five small programs show it: [an `Err`](../../tests/language/reference/functions/main_error/main.rt), [an `ExitCode`](../../tests/language/reference/functions/main_code/main.rt), [a type of its own](../../tests/language/reference/functions/main_own/main.rt), [a `u8`](../../tests/language/reference/functions/main_byte/main.rt) and [a `u8` as the error](../../tests/language/reference/functions/main_byte_error/main.rt).
 
 r[fn.main-result]
 A `main` that returns `()` or `Ok(())` ends with status 0. When it returns an `Err`, its variables are dropped first. Then the program writes `Error: ` and the error's `Debug` form to standard error, and ends with status 1.

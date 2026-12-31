@@ -1,6 +1,6 @@
 # Floats
 
-`f32` and `f64` are the usual floats of 32 and 64 bits (IEEE 754), and in a module with `#![dialect(Rust)]` they do what Rust's do. The last digits of a function such as `tan` can differ, as they can between two systems with rustc. [One program](../../tests/language/reference/floats/main.rt) shows it, and rustc gives the same output. [A small one](../../tests/language/reference/floats/clamps/main.rt) panics. [A folder of refusals](../../tests/errors/reference) shows what doesn't compile. In any other module an operator on floats needs a proof that its result isn't a NaN, and [the guide](../REFERENCE.md#operators-need-a-proof) has that, with `MaybeNan` for a float that may be one.
+`f32` and `f64` are the usual floats of 32 and 64 bits (IEEE 754), and in a module with `#![dialect(Rust)]` they do what Rust's do. [One program](../../tests/language/reference/floats/main.rt) shows it, and rustc gives the same output. The last digits of a function such as `tan` can differ, as they can between two systems with rustc. [A small one](../../tests/language/reference/floats/clamps/main.rt) panics. [A folder of refusals](../../tests/errors/reference) shows what doesn't compile. In any other module an operator on floats needs a proof that its result isn't a NaN, and [the guide](../REFERENCE.md#operators-need-a-proof) has that, with `MaybeNan` for a float that may be one.
 
 ## Values
 
