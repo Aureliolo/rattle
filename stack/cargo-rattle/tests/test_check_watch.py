@@ -236,10 +236,21 @@ class CheckTests(Case):
             return instead(Path(cwd) / command[command.index("--output") + 1], status)
         self.fake.listed_main = listed_main
 
+    def test_a_main_from_a_truncated_list_is_not_a_successful_check(self):
+        def truncate(out, status):
+            header, main, end = out.read_text(encoding="utf-8").splitlines()
+            out.write_text(header + "\n" + main + "\n", encoding="utf-8")
+            return status, "", ""
+        self.answer(truncate)
+        code, err = self.check()
+        self.assertEqual(code, 1, err)
+        self.assertIn("no complete list", err)
+
     def test_neither_another_function_nor_a_main_in_a_module_is_the_main_of_the_program(self):
         def other(out, status):
-            good, end = out.read_text(encoding="utf-8").splitlines()
-            out.write_text("\n".join([good.replace("::main", "::other"), good.replace("::main", "::inner::main"), end]), encoding="utf-8")
+            header, good, end = out.read_text(encoding="utf-8").splitlines()
+            out.write_text("\n".join([header, good.replace("::main", "::other"),
+                                      good.replace("::main", "::inner::main"), end]), encoding="utf-8")
             return status, "", ""
         self.answer(other)
         code, err = self.check()
