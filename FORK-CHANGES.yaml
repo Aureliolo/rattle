@@ -1177,7 +1177,8 @@ files:
   - {"path": "rattle/library/core/src/num/nonzero/signed.rt", "change": "edited", "why": "adds the signed `NonZero` one-isolation contracts"}
   - {"path": "rattle/library/core/src/num/signed/ones.rt", "change": "edited", "why": "adds the one-isolation contracts for every signed integer"}
   - {"path": "rattle/library/core/src/num/unsigned/ones.rt", "change": "edited", "why": "adds the one-isolation contracts for every unsigned integer"}
-  - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "`break_ok` and `continue_ok` (#881)"}
+  - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "`break_ok` and `continue_ok` (#881); account for the other payload when projecting a `ControlFlow` (#17)"}
+  - {"path": "rattle/library/core/tests/sequences/split/slices/src/lib.rt", "change": "edited", "why": "A loan discarded by a `ControlFlow` projection ends unchanged (#17)"}
   - {"path": "rattle/library/std/src/collections/linked_list.rt", "change": "edited", "why": "`push_front_mut` and `push_back_mut` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/signed/dividing.rt", "change": "edited", "why": "the wrapping, overflowing and strict Euclidean forms (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/signed/powers.rt", "change": "edited", "why": "`ilog`, `ilog2` and `ilog10` panic with Rust's messages (#450)"}
