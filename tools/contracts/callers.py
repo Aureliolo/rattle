@@ -81,7 +81,7 @@ def findings(left, right, prefix='rattle/library/core/'):
 def regions(text):
     """Use the review scanner's exact tokens, never the shortened text of a finding."""
     ranges, offsets = {}, []
-    tokens = contracts.rt_tokens(text, offsets=offsets)
+    tokens = contracts.rt_tokens(text, offsets=offsets, clauses=True)
     contracts.parse_tokens(tokens, ranges=ranges)
     spans = {}
     for key, matches in ranges.items():
@@ -96,22 +96,8 @@ def regions(text):
 
 
 def clause_tokens(text):
-    """Ignore comments in the AnTT of a trial, never in the library that is checked."""
-    if '--' in text or '{-' in text:
-        # Rattle reads the clause first. A /* {- */ before its label must not
-        # start a comment in AnTT. Keep gaps and line ends, not the comments.
-        offsets, pieces = [], []
-        tokens = contracts.rt_tokens(text, offsets=offsets)
-        previous = 0
-        for (token, _), (start, end) in zip(tokens, offsets):
-            if '\n' in text[previous:start]:
-                pieces.append('\n')
-            elif previous < start or text.startswith('{-', start):
-                pieces.append(' ')  # a{- note -}b must not become ab
-            pieces.append(token)
-            previous = end
-        text = '\n'.join(contracts.antt_lines(''.join(pieces)))
-    return [token for token, _ in contracts.rt_tokens(text)]
+    """Compare the actual terms, including bare ghost values without their `ghost name =` prefix."""
+    return [token for token, _ in contracts.rt_tokens(text, clauses=True)]
 
 
 def reversions(before, after, skipped):
