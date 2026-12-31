@@ -136,6 +136,14 @@ class Values(unittest.TestCase):
         with self.assertRaises(cargo_rattle._StNoValues):
             self.types.values("f64")
 
+    def test_some_gives_the_later_numbers_a_turn(self):
+        types = cargo_rattle._StTypes({}, [23, 300, 42, 73])
+        values = types.values("Option< u8 >")
+        self.assertEqual(values[:4], [("None",), ("Some", 23), ("Some", 42), ("Some", 73)])
+        self.assertNotIn(("Some", 300), values)
+        self.assertEqual(len(values), 6)
+        self.assertEqual(types.values("u8")[:3], [0, 1, 2])
+
     def test_result_payloads_use_only_numbers_that_fit_the_arm(self):
         types = cargo_rattle._StTypes({}, [1, 250, 300])
         values = types.values("Result<i8, u8>")
@@ -930,6 +938,14 @@ pub fn second(status: Option<u8>) -> u8
 { 1 }
 
 #[total]
+pub fn later(status: Option<u8>) -> u8
+    requires { status ≢ Some 17 }
+    requires { status ≢ Some 42 }
+    requires { status ≡ Some 73 }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
 pub fn exact(x: u8) -> u8
     requires { x ≡ 86 }
     ensures { result ≡ x }
@@ -944,13 +960,15 @@ pub fn impossible(x: u8) -> u8
 ''', encoding="utf-8")
             run = subprocess.run([sys.executable, str(TOOL), "strength", "--deny-loose", "--message-format", "json",
                                   "--compiler", real_compiler(), "--function", "first", "--function", "second",
-                                  "--function", "exact", "--function", "impossible"], cwd=package, capture_output=True,
+                                  "--function", "later", "--function", "exact", "--function", "impossible"],
+                                 cwd=package, capture_output=True,
                                  text=True, encoding="utf-8", timeout=1800)
             self.assertEqual(run.returncode, 101, run.stderr or run.stdout)
             found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
             self.assertEqual({f: e["verdict"] for f, e in found.items()},
-                             {"first": "loose", "second": "loose", "exact": "fixed", "impossible": "open"}, found)
-            for name, n in (("first", 73), ("second", 90)):
+                             {"first": "loose", "second": "loose", "later": "loose",
+                              "exact": "fixed", "impossible": "open"}, found)
+            for name, n in (("first", 73), ("second", 90), ("later", 73)):
                 w = found[name]["witness"]
                 self.assertEqual(w["inputs"], "status = Some(%d)" % n)
                 self.assertEqual({w["first"], w["second"]}, {"result = 0", "result = 1"})

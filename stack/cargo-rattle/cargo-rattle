@@ -17537,6 +17537,14 @@ class _StTypes:
         local.numbers, local.turn, local.made = numbers, turn, {}
         return local
 
+    def payloads(self, tag, kind, depth, limit):
+        values = self.values(kind, depth + 1)
+        # Keep the arm's usual budget and bounds. Try numbers in this contract
+        # before the defaults, without changing the cached order for bare inputs.
+        if self.numbers and (kind in _ST_UINTS or kind in _ST_SINTS):
+            values = sorted(values, key=lambda n: n not in self.numbers)
+        return [(tag, v) for v in values[:limit]]
+
     def turns(self, f, kinds):
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
         turn of its own for each, so that no value takes the place of another."""
@@ -17657,7 +17665,7 @@ class _StTypes:
             return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return [("None",)] + [("Some", v) for v in self.values(option.group(1), depth + 1)[:5]]
+            return [("None",)] + self.payloads("Some", option.group(1).strip(), depth, 5)
         bracket = _st_bracket(kind)
         if bracket and bracket[1] is not None:
             n = self.length(bracket[1])
@@ -17676,16 +17684,8 @@ class _StTypes:
             return [x for i, x in enumerate(out) if x not in out[:i]]
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result and len(_st_type_args(result.group(1))) == 2:
-            def payloads(tag, payload):
-                values = self.values(payload, depth + 1)
-                # The first three integers are always defaults. Give the numbers in the
-                # contract a turn, but only if they fit this arm's type.
-                if self.numbers and (payload in _ST_UINTS or payload in _ST_SINTS):
-                    values = sorted(values, key=lambda n: n not in self.numbers)
-                return [(tag, v) for v in values[:3]]
-
             ok, err = _st_type_args(result.group(1))
-            return payloads("Ok", ok) + payloads("Err", err)
+            return self.payloads("Ok", ok, depth, 3) + self.payloads("Err", err, depth, 3)
         if kind in self.enums:
             return [("variant", kind, v) for v in self.enums[kind][:6]]
         if kind in self.ctors and (kind in self.closed or kind not in self.structs):
