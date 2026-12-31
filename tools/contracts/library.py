@@ -121,12 +121,15 @@ def starts_clause(toks, i):
     return toks[i][0] in CLAUSES and i + 1 < len(toks) and (toks[i + 1][0] in ("{", "*") or is_name(toks[i + 1][0]))
 
 
+def level_name(toks, i):
+    return (i < len(toks) and is_name(toks[i][0]) and toks[i][0] not in ("where", "for")
+            and not starts_clause(toks, i))
+
+
 def starts_logic(toks, i):
-    """`logic` followed by a level name, not a type itself named `logic`."""
-    if toks[i][0] != "logic" or i + 1 == len(toks):
-        return False
-    name = toks[i + 1][0]
-    return is_name(name) and name not in ("where", "for") and not starts_clause(toks, i + 1)
+    """In `-> logic logic l`, the type precedes the predicate. In `-> u8 logic logic`, the level is named logic."""
+    return (toks[i][0] == "logic" and level_name(toks, i + 1)
+            and not (toks[i + 1][0] == "logic" and level_name(toks, i + 2)))
 
 
 def starts_where(toks, i):

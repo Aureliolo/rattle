@@ -316,6 +316,19 @@ pub fn value() -> logic ensures { result ≡ types.logic } { logic }
         self.assertEqual(outputs, {"clear": {"x": True}, "reset": {"x": False}, "halt": {},
                                    "set": {"x": True}, "value": {"result": True}})
 
+    def test_logic_can_name_the_type_before_a_predicate_or_the_level_in_it(self):
+        source = """
+pub struct logic;
+pub fn value<level l>() -> logic logic l { logic }
+impl<level l> logic logic l { pub fn id(&self) -> u8 { 7 } }
+pub fn stop<level logic>() -> ! logic logic { loop {} }
+pub fn reset<level logic>(n: &mut u8) -> () logic logic ensures { n.new ≡ 0 } { *n = 0; }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(sorted(library.silent_lines(library.survey(root))),
+                             ["core::logic::id: result", "core::value: result"])
+
     def test_level_predicates_do_not_expose_private_owners_or_fields(self):
         source = """
 mod inner {
