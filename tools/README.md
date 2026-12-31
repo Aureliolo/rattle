@@ -50,6 +50,21 @@ python3 -B tools/contracts/callers.py ../before ../after --library prices \
     --caller shop --caller audit --package "$RATTLE_COMPILER" --out review --format markdown
 ```
 
+If you don't know the callers, start with a list. It needs neither a kit nor a network connection:
+
+```sh
+python3 -B tools/contracts/callers.py ../before ../after --library prices \
+    --list-callers --out plan --format markdown
+```
+
+This walks both local trees (excluding `.git`) and uses `cargo-rattle`'s crate graph for each `Rattle.json`.
+A manifest listing a package isn't enough: a proof target must depend on the library. The list includes
+callers present on only one side. Exit 0 with `status: listed` means **no proofs were run**. Use `--discover`
+instead of the `--caller` arguments in the first command to check the union. A missing caller or a lost
+dependency makes that comparison incomplete. Use small, stable trees of local packages without links.
+Discovery stops on an unreadable graph, two different library paths under the same name, or no callers.
+For a mixed checkout, name the callers explicitly.
+
 Each caller gets a fresh `cargo rattle prove --offline --no-cache` on each side, in separate copies. Name the
 root packages, not every dependency. All packages must be local, with relative paths inside the tree. The manifests,
 other crates and their proofs must stay the same. The tool uses the checkout's `cargo-rattle` and the same kit

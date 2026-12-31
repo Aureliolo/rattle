@@ -9,13 +9,16 @@ r"""Which goals of unchanged callers opened after a library change? (#924)
     python3 -B tools/contracts/callers.py OLD NEW --library prices --caller shop \
         --caller audit --package /path/to/rattle-x86_64-linux --out review --format markdown
 
+    python3 -B tools/contracts/callers.py OLD NEW --library prices --list-callers --out plan
+
 Use two trusted local trees and one checked Linux release kit. Without --library, name
 one simple core-only rattle_library. Rebuild core's interface, bodies and contracts,
 not core's proofs. No Bazel evaluation. With --library, name the crate being changed
 and the folders of Rattle.json packages using it, directly or through local path
 dependencies. Each package gets a fresh offline prove on both sides. Only that
 library's inputs may differ. See report.json and the raw logs in --out.
-Exit 0: proved on both sides; 1: open goals on either side; 2: incomplete comparison.
+Use --list-callers for a dependency plan without a kit, --discover to prove that set.
+Exit 0: list produced or proved on both sides; 1: open goals on either side; 2: incomplete.
 """
 import argparse
 from collections import namedtuple
@@ -238,8 +241,8 @@ def review(args, report):
 Inputs = namedtuple('Inputs', 'fixed library routes order')
 
 
-def freeze(root, caller, library, work):
-    """Copy the local inputs first. Only the copies are passed to cargo-rattle."""
+def load_graph(root, caller, work, *, planning=False):
+    """Only pass private copies to cargo-rattle. Planning needs manifests and crate roots, not proofs."""
     root = root.resolve(strict=True)
     files = {}
 
@@ -273,6 +276,8 @@ def freeze(root, caller, library, work):
 
     def take(folder):
         file = inside(folder / cargo.MANIFEST)
+        if not file.is_file():
+            raise ValueError(f'not a regular input: {file}')
         data = files[file.relative_to(root).as_posix()] = file.read_bytes()
         manifest = cargo._manifest_json(data.decode())
         if not isinstance(manifest, dict) or not isinstance(manifest.get('crates'), dict):
@@ -281,8 +286,16 @@ def freeze(root, caller, library, work):
             if not isinstance(entry, dict):
                 raise ValueError(f'invalid crate {name} in {file}')
             crate = inside(cargo._crate_path(folder, entry.get('path', '.'), name))
-            for part in cargo._input_folders(False):
-                take_sources(crate / part)
+            if planning:
+                # Let cargo decide whether this is a bin, a lib, or both.
+                for stem in ('main', 'lib'):
+                    for ext in ('rt', 'rs'):
+                        entrypoint = crate / 'src' / f'{stem}.{ext}'
+                        if entrypoint.is_file():
+                            files[inside(entrypoint).relative_to(root).as_posix()] = entrypoint.read_bytes()
+            else:
+                for part in cargo._input_folders(False):
+                    take_sources(crate / part)
         return manifest
 
     folder = inside(root / caller)
@@ -299,9 +312,12 @@ def freeze(root, caller, library, work):
     args = SimpleNamespace(manifest_path=work / caller / cargo.MANIFEST, offline=True)
     project = cargo.load_project(args)
     wanted = cargo.pick_targets(project, args, 'prove')
-    order = cargo.crate_order(project, wanted)
+    return project, wanted, cargo.crate_order(project, wanted), files
+
+
+def caller_routes(project, wanted, order, library):
     if library not in order or project.crates[library].kind != 'lib':
-        raise ValueError(f'{caller} does not use library {library}')
+        return {}
 
     # One shortest route per affected crate. A route is evidence of a dependency, not of
     # which clause a proof used. Only cargo-rattle decides what is in the build.
@@ -312,8 +328,14 @@ def freeze(root, caller, library, work):
             if below:
                 routes[name] = [name, *min(below, key=len)]
     del routes[library]
-    if not any(name in routes for name in wanted):
-        raise ValueError(f'no caller of {library} in {caller}')
+    return routes if any(name in routes for name in wanted) else {}
+
+
+def freeze(root, caller, library, work):
+    project, wanted, order, files = load_graph(root, caller, work)
+    routes = caller_routes(project, wanted, order, library)
+    if not routes:
+        raise ValueError(f'{caller} does not use library {library}')
 
     # A library and its package's binary may share src/. Shared files cannot be
     # changed on the library side without changing the caller too.
@@ -455,6 +477,51 @@ def review_project(args, caller, logs, result):
         return code
 
 
+def package_roots(root):
+    """All physical packages below root, including those nested in another package."""
+    pending = [root]
+    while pending:
+        folder = pending.pop()
+        for path in folder.iterdir():
+            if path.name == '.git':
+                continue
+            mode = path.lstat().st_mode
+            if stat.S_ISLNK(mode):
+                raise ValueError(f'cannot discover through a link: {path}')
+            if path.name == cargo.MANIFEST:
+                yield folder.relative_to(root)
+            elif stat.S_ISDIR(mode):
+                pending.append(path)
+
+
+def discover(args, report):
+    """Union, not intersection: a deleted caller or a lost edge must stay visible."""
+    report.update(library=args.library, scope='local crate graphs only; no proofs run')
+    selected = {}
+    library_paths = set()
+    for side, root in (('before', args.before), ('after', args.after)):
+        root = root.resolve(strict=True)
+        for caller in sorted(package_roots(root)):
+            with tempfile.TemporaryDirectory(prefix='caller-graph-') as tmp:
+                work = Path(tmp).resolve()
+                try:
+                    project, wanted, order, _ = load_graph(root, caller, work, planning=True)
+                except (OSError, ValueError, SystemExit) as exc:
+                    raise ValueError(f'{side} {caller}: cannot determine dependencies: {exc}') from exc
+                routes = caller_routes(project, wanted, order, args.library)
+                if routes:
+                    library_paths.add(project.crates[args.library].folder.relative_to(work))
+                    selected.setdefault(caller, {})[side] = [routes[n] for n in wanted if n in routes]
+    if not selected:
+        raise ValueError(f'no local caller of library {args.library} in either tree')
+    if len(library_paths) != 1:
+        raise ValueError(f'{args.library} refers to different libraries: ' + ', '.join(map(str, sorted(library_paths))))
+    report['library_path'] = library_paths.pop().as_posix()
+    callers = sorted(selected)
+    report['selection'] = [{'caller': path.as_posix(), **selected[path]} for path in callers]
+    return callers
+
+
 def review_packages(args, report):
     kit = cargo.Kit.load(SimpleNamespace(exe=args.package.resolve() / 'rattle'), sealed=False)
     report.update(library=args.library, projects=[], kit=kit.json_sha, compiler=kit.data['compiler_sha256'],
@@ -484,7 +551,12 @@ def markdown(report):
 
     if report.get('error'):
         show(report['error'])
-    for project in report.get('projects', [report]):
+    for pick in report.get('selection', []):
+        show(pick['caller'])
+        for side in ('before', 'after'):
+            routes = [' → '.join(route) for route in pick.get(side, [])]
+            show(f"  {side}: " + ('; '.join(routes) or 'not a caller'))
+    for project in report.get('projects', [] if 'selection' in report else [report]):
         show(f"{project.get('caller', 'caller')}: {project['status']}")
         for change in project.get('changed_contracts', []):
             show(f"  {change['side']} {change['file']}:{change['line']}  {change['subject']}  {change['what']}")
@@ -529,14 +601,21 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ['before', 'after']:
         p.add_argument(name, type=Path)
-    for name in ['package', 'out']:
-        p.add_argument('--' + name, type=Path, required=True)
-    p.add_argument('--caller', type=Path, required=True, action='append', help='relative path; repeat for packages')
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--package', type=Path, help='Linux kit; required unless listing callers')
+    select = p.add_mutually_exclusive_group(required=True)
+    select.add_argument('--caller', type=Path, action='append', help='relative path; repeat for packages')
+    select.add_argument('--discover', action='store_true', help='prove the callers found in either local tree')
+    select.add_argument('--list-callers', action='store_true', help='list dependency routes without running proofs')
     p.add_argument('--library', help='compare local Rattle.json projects, changing only this library crate')
     p.add_argument('--format', choices=['json', 'markdown'], default='json')
     p.add_argument('--timeout', type=int, default=300, help='seconds per package run, or per compiler step for core')
     args = p.parse_args()
-    if len(set(args.caller)) != len(args.caller):
+    if not args.package and not args.list_callers:
+        p.error('proving callers needs --package')
+    if not args.caller and not args.library:
+        p.error('finding callers needs --library')
+    if args.caller and len(set(args.caller)) != len(args.caller):
         p.error('name each caller only once')
     if not args.library and len(args.caller) != 1:
         p.error('more than one --caller needs --library')
@@ -546,7 +625,13 @@ def main():
     report = {'status': 'incomplete', 'scope': 'caller theorem and typing only; core contracts assumed'}
     try:
         if args.library:
-            code = review_packages(args, report)
+            if args.discover or args.list_callers:
+                args.caller = discover(args, report)
+            if args.list_callers:
+                report['status'] = 'listed'
+                code = 0
+            else:
+                code = review_packages(args, report)
         else:
             args.caller, = args.caller
             code = review(args, report)

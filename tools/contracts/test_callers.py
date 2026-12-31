@@ -97,6 +97,74 @@ class PackageReview(unittest.TestCase):
                                                             'src/lib.rt': b'pub fn count() {}'})
         self.routes = {'shop': ['shop', 'ledger', 'prices'], 'ledger': ['ledger', 'prices']}
 
+    def selection(self):
+        report = {}
+        args = SimpleNamespace(before=self.root / 'old', after=self.root / 'new', library='prices')
+        names = callers.discover(args, report)
+        return names, report
+
+    def test_find_both_directions_of_a_changed_dependency(self):
+        for side in ('old', 'new'):
+            with self.subTest(side=side):
+                path = self.root / side / 'shop/Rattle.json'
+                saved = path.read_text()
+                data = json.loads(saved)
+                data['crates']['shop']['deps'] = []  # prices still in packages, but not used
+                path.write_text(json.dumps(data))
+                names, report = self.selection()
+                self.assertEqual(names, [Path('ledger'), Path('shop')])
+                self.assertEqual(report['library_path'], 'prices')
+                self.assertEqual(report['selection'], [
+                    {'caller': 'ledger', 'before': [['ledger', 'prices']], 'after': [['ledger', 'prices']]},
+                    {'caller': 'shop', ('after' if side == 'old' else 'before'): [['shop', 'ledger', 'prices']]}])
+                self.assertIn('not a caller', callers.markdown(dict(report, status='listed')))
+                path.write_text(saved)
+
+    def test_disappearing_caller_and_unreadable_graph(self):
+        path = self.root / 'new/shop/Rattle.json'
+        path.unlink()
+        names, report = self.selection()
+        self.assertIn(Path('shop'), names)
+        self.assertNotIn('after', report['selection'][-1])
+        path.write_text('{')
+        with self.assertRaisesRegex(ValueError, 'after shop'):
+            self.selection()
+
+    def test_one_package_can_contain_a_library_and_its_own_program(self):
+        for side in ('old', 'new'):
+            (self.root / side / 'prices/src/main.rt').write_text('fn main() {}')
+        names, report = self.selection()
+        self.assertIn(Path('prices'), names)
+        own = next(row for row in report['selection'] if row['caller'] == 'prices')
+        self.assertEqual(own['before'], [['prices_main', 'prices']])
+
+    def test_discovery_refuses_to_pool_different_libraries_with_the_same_name(self):
+        import shutil
+        shutil.copytree(self.root / 'new', self.root / 'old/unrelated')
+        with self.assertRaisesRegex(ValueError, 'different libraries'):
+            self.selection()
+
+    def test_discovery_never_loads_an_archive_or_follows_a_package_link(self):
+        path = self.root / 'old/shop/Rattle.json'
+        saved = path.read_text()
+        data = json.loads(saved)
+        data['packages']['prices'] = {'url': 'https://example.org/prices.zip', 'version': '1.0.0', 'sha256': 'a' * 64}
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'relative path'):
+            self.selection()
+        path.write_text(saved)
+        if sys.platform == 'linux':
+            (self.root / 'new/extra').symlink_to(self.root / 'old', target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, 'link'):
+                self.selection()
+
+    def test_no_caller_is_not_a_successful_proof(self):
+        for side in ('old', 'new'):
+            for name in ('ledger', 'shop'):
+                (self.root / side / name / 'Rattle.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'no local caller'):
+            self.selection()
+
     def test_only_the_library_can_differ_even_when_a_caller_is_indirect(self):
         old, new = self.root / 'old', self.root / 'new'
         callers.write_tree(new / 'prices', {'specs/Lib.antt': b'changed'})
