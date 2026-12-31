@@ -1204,7 +1204,8 @@ stdout in place of the one in Rattle.json, and the build needs no network
   `sha256` (a mismatch is refused, and so is a wrong archive in `--archives`, which is not
   replaced by a download), and it must pass the rules `publish` applies: one top folder
   `NAME-VERSION`, names that no system reads differently, no link, a manifest with that name
-  and version. All packages are checked and unpacked in a scratch folder first, and the
+  and version. The folder of a `path` entry that has a `Rattle.json` must hold the package of that
+  name and version, also if the entry is `optional`: a build that uses it would refuse it. All packages are checked and unpacked in a scratch folder first, and the
   command lists every package that failed. If one did, the vendor folder is not touched.
 - **Where an archive comes from.** A `file:///` url; else `NAME-VERSION.zip` in `--archives
   DIR`; else a download from the `https://` url, as `add` does. `--offline` allows no

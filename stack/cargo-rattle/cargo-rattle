@@ -2518,6 +2518,10 @@ def cmd_vendor(args):
             refuse_network_path(entry["path"])
             folder = (root / str(entry["path"])).resolve()
             kept.append((name, entry, folder))
+            if os.path.lexists(folder / MANIFEST):  # one that is not checked out says nothing, as for `update`
+                found_here = []
+                _load_dependency(name, entry, root, None, found_here)
+                problems += [(name, p["message"]) for p in found_here]
         elif type(entry.get("url")) is str and type(entry.get("sha256")) is str:
             todo.append((name, entry))
         else:

@@ -10,6 +10,7 @@ import json
 import unittest
 
 from test_build import Base, cargo_rattle, write
+from test_vendor import make_archive
 
 NOW = "its manifest says util 0.2.0, but the entry names util 0.1.0"
 ADVICE = "; `cargo rattle add --path FOLDER`, with that folder again, takes the version that is there now"
@@ -43,6 +44,33 @@ class PathVersion(Base):
         code, out, _ = self.run_in(self.app, "tree")
         self.assertEqual(code, 0)
         self.assertIn("util v0.1.0 (manifest not available: %s%s)" % (NOW, ADVICE), out)
+
+    def test_vendor_says_it_too_and_writes_nothing(self):
+        file = self.app / "Rattle.json"
+        manifest = json.loads(file.read_text(encoding="utf-8"))
+        archive, digest = make_archive(self.work, "tiny", "0.1.0")
+        manifest["packages"]["tiny"] = {"version": "0.1.0", "url": archive.as_uri(), "sha256": digest}
+        write(file, json.dumps(manifest))
+        other = "its manifest says other 0.1.0, but the entry names util 0.1.0"
+        for keys, words in (({"version": "0.2.0"}, NOW + ADVICE), ({"version": "0.1.0", "name": "other"}, other)):
+            self.util(**keys)
+            code, out, err = self.run_in(self.app, "vendor")
+            self.assertEqual((code, out), (1, ""), err)
+            self.assertIn("nothing was vendored; 1 of 2 package(s) could not be:\n  util: %s\n" % words, err)
+            self.assertFalse((self.app / "vendor").exists())
+        # From a workspace's root the path is another one.
+        write(self.work / "Rattle.json", '{"workspace": {"members": ["app"]}}')
+        self.assertIn(other, self.run_in(self.work, "vendor")[2])
+        (self.work / "Rattle.json").unlink()
+        # What a build takes, it takes. And a folder that is not checked out says nothing.
+        self.util(name="util")
+        for _ in range(2):
+            code, out, err = self.run_in(self.app, "vendor")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["packages"], {"util": {"version": "0.1.0", "path": "../util"},
+                                                           "tiny": {"version": "0.1.0", "path": "vendor/tiny"}})
+            self.assertTrue((self.app / "vendor" / "tiny" / "src" / "lib.rt").is_file())
+            (self.work / "util" / "Rattle.json").unlink(missing_ok=True)
 
     def test_each_of_two_packages_has_its_own_words(self):
         self.assertEqual(self.run_in(self.work, "new", "--lib", "aside")[0], 0)
