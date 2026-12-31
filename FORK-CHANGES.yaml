@@ -2318,3 +2318,5 @@ files:
   - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "A second separator after the host of a UNC path no longer drops the share from the URI"}
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a UNC path with one and with two separators after the host"}
+  - {"path": "antt/fixtures/native/accept/Lib.antt", "change": "edited", "why": "Mod lines for new fixtures at the edges of a machine word"}
+  - {"path": "antt/fixtures/native/reject/Lib.antt", "change": "edited", "why": "Mod lines for new fixtures at the edges of a machine word"}
