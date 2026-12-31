@@ -1496,6 +1496,7 @@ class VersionWarning(Base):
         self.assertEqual(code, 0, err)
         self.assertIn(self.BAD, err)
 
+    @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")
     def test_run_and_test_say_it_too(self):
         for command in ("run", "test"):
             with self.subTest(command=command):
@@ -1539,6 +1540,7 @@ class DuplicateKey(Base):
             for key in ("deps", "version"):
                 self.assertEqual(err.count('warning: the key "%s" is there twice in Rattle.json: only the last one is taken' % key), 1, err)
 
+    @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")
     def test_run_and_test_say_it_too(self):
         for command in ("run", "test"):
             with self.subTest(command=command):
