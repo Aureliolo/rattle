@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Darwin.TinyImage
 
-open A64 Darwin.TinyImage
+open A64 Darwin.TinyImage Darwin.Stream
 
 /-- Give this probe the unmodified 2 + 1 executable from either layout.
     All controls change the model input in memory only. -/
@@ -20,9 +20,16 @@ def main (args : List String) : IO Unit := do
     throw (IO.userError "wrong layout or swapped operands accepted")
   let dup := b.extract 0 40 ++ b.extract 112 128 ++ b.extract 56 b.size
   unless (reach l dup 2 1).isNone do throw (IO.userError "duplicate __TEXT")
+  if l == .withConst then
+    let m := entry l b
+    unless (initial b).mem (base+0x18004) == some 32 &&
+        m.mem (base+0x18004) == some 0 && m.mem (base+0x24004) == some 32 do
+      throw (IO.userError "expected separate BSS and link bytes")
   let extra := match l with
     | .textOnly => []
-    | .withConst => [176,488,568].flatMap (fun a => [a+32,a+40,a+48,a+64])
+    | .withConst =>
+        [24,32,40,48].map (l.linkCmd + ·) ++
+        [176,488,568].flatMap (fun a => [a+32,a+40,a+48,a+64])
   let fields := [20,0xa8,l.mainCmd+8,l.dataCmd+32,l.dataCmd+64,l.linkCmd+84,
                  0x10080,0x1800c,0x18010] ++ extra
   for i in fields do

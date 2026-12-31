@@ -48,8 +48,8 @@ theorem walked {l : Layout} {b : ByteArray} (ok : l.commands b = true) :
   simp only [commands,Bool.and_eq_true] at ok
   exact follows_sound ok.1.1.1
 
-/-- File and virtual locations in this compiler's two fixtures. The BSS
-    descriptor is checked but the model does not simulate loader zero-fill. -/
+/-- Check selected section fields in the two fixtures. The newer layout
+    names a __bss section. The entry model handles memory separately. -/
 def located (b : ByteArray) (a : Nat) (seg : String) (addr size off kind : Nat) : Bool :=
   matchesBytes b (a+16) seg &&
   decide (field b (a+32) 8 = base+addr ∧ field b (a+40) 8 = size ∧
@@ -136,6 +136,46 @@ def initial (b : ByteArray) : State :=
   { init b with pc := BitVec.ofNat 64 (base+0xc038), code := fun a =>
       if a + 4 ≤ base + 0x10000 then (init b).code a else none }
 
+/-- In the newer layout, virtual offset 0x18000 starts zero-filled __bss.
+    File offset 0x18000 starts __LINKEDIT, mapped at virtual offset 0x24000.
+    The older fixture retains its previous memory convention. -/
+def placement (l : Layout) (b : ByteArray) : Bool :=
+  match l with
+  | .textOnly => true
+  | .withConst =>
+    let p := Layout.withConst.linkCmd
+    decide (field b (p+24) 8 = base+0x24000 ∧ field b (p+32) 8 = 0x4000 ∧
+      field b (p+40) 8 = 0x18000 ∧ field b (p+48) 8 ≤ 0x4000 ∧
+      0x18000 + field b (p+48) 8 = b.size)
+
+def mappedMem (b : ByteArray) (prior : Nat → Option (BitVec 8)) (a : Nat) :=
+  if base+0x18000 ≤ a ∧ a < base+0x24000 then some 0
+  else if base+0x24000 ≤ a ∧ a < base+0x28000 then
+    some ((b[0x18000+(a-(base+0x24000))]?).getD 0).toBitVec
+  else prior a
+
+def entry (l : Layout) (b : ByteArray) : State :=
+  match l with
+  | .textOnly => initial b
+  | .withConst =>
+    { initial b with mem := mappedMem b (initial b).mem }
+
+theorem bssZero (b : ByteArray) (prior : Nat → Option (BitVec 8)) (i : Nat) (h : i < 0xc000) :
+    mappedMem b prior (base+0x18000+i) = some 0 := by
+  unfold mappedMem
+  rw [if_pos (by omega)]
+
+theorem linkBytes (b : ByteArray) (prior : Nat → Option (BitVec 8)) (i : Nat) (h : i < 0x4000) :
+    mappedMem b prior (base+0x24000+i) = some ((b[0x18000+i]?).getD 0).toBitVec := by
+  unfold mappedMem
+  rw [if_neg (by omega),if_pos (by omega),Nat.add_sub_cancel_left]
+
+theorem importBytes (b : ByteArray) (prior : Nat → Option (BitVec 8))
+    (i : Nat) (h : i < 123) (j : Nat) (k : j < 8) :
+    mappedMem b prior (Layout.slotAddr i+j) = prior (Layout.slotAddr i+j) := by
+  unfold mappedMem Layout.slotAddr
+  rw [if_neg (by omega),if_neg (by omega)]
+
 def prefixOK (b : ByteArray) : Bool :=
   let x := BitVec.ofNat 32 (field b 0xc03c 4)
   let y := BitVec.ofNat 32 (field b 0xc040 4)
@@ -150,9 +190,9 @@ def legacy (b : ByteArray) (l : Layout) : Bool :=
         Darwin.FixtureImports.dataOff b = 0x10000)
 
 def reach (l : Layout) (b : ByteArray) (x y : Nat) : Option State := do
-  guard (selectLayout b = some l ∧ l.valid b = true ∧ prefixOK b = true ∧ legacy b l = true)
+  guard (selectLayout b = some l ∧ l.valid b = true ∧ prefixOK b = true ∧ placement l b = true ∧ legacy b l = true)
   let p ← operands? b x y
-  let m ← viaAt b (Layout.slotAddr 6) 0x8010000000000006 71 (initial b)
+  let m ← viaAt b (Layout.slotAddr 6) 0x8010000000000006 71 (entry l b)
   guard (accepts m (.mapping 44 0x220000000))
   let sig ← viaAt b (Layout.slotAddr 94) 0x801000000000005e 70 (reply m 0x220000000)
   guard (accepts sig .signal)
@@ -162,18 +202,18 @@ def reach (l : Layout) (b : ByteArray) (x y : Nat) : Option State := do
 
 theorem linked {b : ByteArray} {x y : Nat} {l : Layout} {s : State}
     (pass : reach l b x y = some s) :
-    selectLayout b = some l ∧ l.valid b = true ∧ prefixOK b = true ∧
+    selectLayout b = some l ∧ l.valid b = true ∧ prefixOK b = true ∧ placement l b = true ∧
     Walk b l.endCmd 32 l.positions.length l.positions ∧ x + y < 256 ∧
     l.Bound b 0 exitTarget "_exit" ∧ l.Bound b 6 0x8010000000000006 "_mmap" ∧
     l.Bound b 94 0x801000000000005e "_signal" ∧
-    ∃ m sig t, ViaAt b (Layout.slotAddr 6) 0x8010000000000006 71 (initial b) m ∧
+    ∃ m sig t, ViaAt b (Layout.slotAddr 6) 0x8010000000000006 71 (entry l b) m ∧
       accepts m (.mapping 44 0x220000000) = true ∧
       ViaAt b (Layout.slotAddr 94) 0x801000000000005e 70 (reply m 0x220000000) sig ∧
       accepts sig .signal = true ∧ run 14 (reply sig 0) = some s ∧
       run 12 s = some t ∧ t.pc = exitTarget ∧ (t.regs 0).toNat = x + y ∧
       ∀ status, service ((t.regs 0).extractLsb' 0 32) (.normal status) → status.toNat = x + y := by
   simp [reach,guard,Option.bind_eq_some_iff] at pass
-  obtain ⟨⟨sel,v,pre,_⟩,p,pair,m,r1,a1,sig,r2,a2,r3,ok⟩ := pass
+  obtain ⟨⟨sel,v,pre,pl,_⟩,p,pair,m,r1,a1,sig,r2,a2,r3,ok⟩ := pass
   have walk := v
   simp only [Layout.valid,Bool.and_eq_true] at walk
   obtain ⟨t,tail,pc,result,normal⟩ := p.toExit s ok
@@ -181,7 +221,7 @@ theorem linked {b : ByteArray} {x y : Nat} {l : Layout} {s : State}
   split at pair
   · rename_i h
     cases pair
-    refine ⟨sel,v,pre,Layout.walked walk.1.1.1.1.1,h.2.2,
+    refine ⟨sel,v,pre,pl,Layout.walked walk.1.1.1.1.1,h.2.2,
       Layout.bound walk.1.1.2,Layout.bound walk.1.2,Layout.bound walk.2,m,sig,t,viaAt_sound r1,a1,
       viaAt_sound r2,a2,r3,tail,pc,?_,?_⟩
     · rw [result]
@@ -190,6 +230,23 @@ theorem linked {b : ByteArray} {x y : Nat} {l : Layout} {s : State}
       rw [normal status done]
       exact Nat.mod_eq_of_lt h.2.2
   · cases pair
+
+/-- On an accepted image the zero default can never substitute for a
+    missing byte inside the declared file-backed part of __LINKEDIT. -/
+theorem fileBacked {b : ByteArray} {x y : Nat} {s : State}
+    (pass : reach .withConst b x y = some s) (i : Nat)
+    (h : i < field b (Layout.withConst.linkCmd+48) 8) :
+    ∃ byte, b[0x18000+i]? = some byte ∧
+      (entry .withConst b).mem (base+0x24000+i) = some byte.toBitVec := by
+  have pl := (linked pass).2.2.2.1
+  simp only [placement,decide_eq_true_eq] at pl
+  obtain ⟨_,_,_,bound,size⟩ := pl
+  have index : 0x18000+i < b.size := by omega
+  have eq : b[0x18000+i]? = some b[0x18000+i] := getElem?_pos b _ index
+  refine ⟨_,eq,?_⟩
+  change mappedMem b (initial b).mem (base+0x24000+i) = _
+  rw [linkBytes b _ i (by omega),eq]
+  rfl
 
 /-- Even without the header selector, both validations cannot succeed. -/
 theorem uniqueLayout {b : ByteArray} {l k : Layout}
@@ -205,7 +262,7 @@ theorem uniqueLayout {b : ByteArray} {l k : Layout}
 theorem preserves {b : ByteArray} {x y : Nat} {s : State}
     (one : reach .textOnly b x y = some s) : Darwin.TinyReturn.reachSum b x y = some s := by
   simp [reach,guard,Option.bind_eq_some_iff] at one
-  obtain ⟨⟨_,_,_,old⟩,p,pair,m,r1,a1,sig,r2,a2,r3,ok⟩ := one
+  obtain ⟨⟨_,_,_,_,old⟩,p,pair,m,r1,a1,sig,r2,a2,r3,ok⟩ := one
   simp only [legacy,Bool.and_eq_true,decide_eq_true_eq] at old
   obtain ⟨⟨⟨hd,pr⟩,sh⟩,off,dat⟩ := old
   have initEq : Darwin.TinyReturn.initial b = initial b := by
