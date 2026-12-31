@@ -293,6 +293,20 @@ class UnprovedTests(unittest.TestCase):
                 self.assertIn("cannot read below", text)
                 with open(lock, encoding="utf-8") as f:
                     self.assertEqual(f.read(), before)
+
+    def test_a_missing_build_file_with_other_rules_left_is_not_a_removal(self):
+        tmp, root, lock = self.build_fixture()
+        self.addCleanup(tmp.cleanup)
+        with open(lock, encoding="utf-8") as f:
+            before = f.read()
+        os.remove(os.path.join(root, "gpu/BUILD.bazel"))
+        for flag in ("--write", "--check"):
+            code, text = self.run_cli(root, lock, flag)
+            self.assertEqual(code, 1)
+            self.assertIn("BUILD.bazel", text)
+            with open(lock, encoding="utf-8") as f:
+                self.assertEqual(f.read(), before)
+
     def test_incomplete_input_cannot_shrink_the_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "library")
@@ -313,6 +327,7 @@ class UnprovedTests(unittest.TestCase):
             make_files(root, {"gpu/src/lib.rt": "pub struct Token;"})
             self.assertEqual(self.run_cli(root, lockfile, "--write")[0], 0)
             self.assertEqual(unproved.read_lockfile(lockfile), ([], []))
+
     def test_write_never_adds_entries_or_raises_counts(self) -> None:
         tmp, root, lockfile = self.build_fixture()
         try:

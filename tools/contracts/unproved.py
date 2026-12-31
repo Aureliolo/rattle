@@ -156,7 +156,11 @@ def read_library_rules(root: str = LIBRARY) -> list[LibraryRule]:
             continue
         crate_dir = os.path.join(root, entry)
         build_path = os.path.join(crate_dir, "BUILD.bazel")
-        if not os.path.isdir(crate_dir) or not os.path.isfile(build_path):
+        if not os.path.isdir(crate_dir):
+            continue
+        if not os.path.isfile(build_path):
+            if os.path.isdir(os.path.join(crate_dir, "src")):
+                raise ValueError(f"{build_path}: missing build file for library sources")
             continue
         try:
             tree = ast.parse(read_text(build_path), filename=build_path)
