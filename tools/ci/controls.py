@@ -2550,6 +2550,9 @@ CONTROLS = [
     ('tools/sync/sync.py', 'tree_of_head, tree, "--"', 'tree_of_head, tree_of_head, "--"', 'test_sync.Shown', 'test_their_change_that_follows_our_move_into_tools_is_listed'),
     ('tools/contracts/library.py', 'len(self.modules) > MOST_MODULES or ', '', 'test_library.Expansion', 'test_modules_that_double_on_each_level_are_refused'),
     ('tools/contracts/library.py', 'if self.chars > MOST_CHARS:', 'if False:', 'test_library.Expansion', 'test_modules_that_double_on_each_level_are_refused'),
+    # --- a --root with no library in it (a typo, or a library that moved) passes --check empty, and --write empties the list
+    ('tools/contracts/library.py', '    if not rows:  # a typo', '    if False:  # a typo', 'test_library',
+     'test_a_root_that_is_not_a_folder_or_has_no_function_is_refused_and_nothing_is_written'),
     # --- the plan and what a run selects
     ('tools/ci/plan.py', '    if graph is None:\n        # Without', '    if False:\n        # Without', 'test_plan.NoGraph', 'test_a_graph_that_cannot_be_read_makes_no_plan'),
     ('tools/ci/stack_scope.py', 'len(node.targets) == 1 and getattr(node.targets[0], "id", None) == "CONTROLS"', 'any(getattr(t, "id", None) == "CONTROLS" for t in node.targets)', 'test_stack_scope.ChainedTargets', 'test_a_second_target_runs_everything'),
