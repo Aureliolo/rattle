@@ -492,6 +492,39 @@ fn f(x: [u8; { const fn a_size() -> usize { 4 } a_size() }]) -> [u8; { fn b_size
                 self.assertEqual(self.run_cli(root, lock, "--write")[0], 0)
                 self.assertEqual(unproved.read_lockfile(lock), ([], []))
 
+    def test_each_cfg_path_and_each_whole_crate_child_needs_a_source(self):
+        for build, region, source in [
+            ('rattle_library(name="gpu", unproved=["x"])', 'x',
+             '#[cfg(unix)] #[path = "l.rt"] mod x;\n#[cfg(windows)] #[path = "w.rt"] mod x;'),
+            (GPU_BUILD, 'proved = False', 'mod l;\nmod w;'),
+        ]:
+            with self.subTest(region=region), tempfile.TemporaryDirectory() as tmp:
+                root = os.path.join(tmp, "library")
+                lock = os.path.join(tmp, "lock")
+                original = "".join(f"gpu | {region} | {file}.rt | leaf | 1 | keep\n" for file in ("l", "w"))
+                make_files(tmp, {"lock": original})
+                make_files(root, {"gpu/BUILD.bazel": build, "gpu/src/lib.rt": source,
+                                  "gpu/src/l.rt": "fn leaf() {}"})
+                for flag in ("--write", "--check"):
+                    code, text = self.run_cli(root, lock, flag)
+                    self.assertEqual(code, 1)
+                    self.assertIn("missing source", text)
+                    with open(lock, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), original)
+                make_files(root, {"gpu/src/w.rt": "fn leaf() {}"})
+                self.assertEqual(self.run_cli(root, lock, "--check")[0], 0)
+
+    def test_aliases_in_a_whole_crate_do_not_double_count_a_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD,
+                              "gpu/src/lib.rt": 'mod leaf; #[path = "leaf.rt"] mod alias;',
+                              "gpu/src/leaf.rt": "fn f() {}",
+                              "gpu/src/extra.rs": "fn other() {}"})
+            self.assertEqual(unproved.scan_library(root), {
+                ("gpu", "proved = False", "leaf.rt", "f"): 1,
+                ("gpu", "proved = False", "extra.rs", "other"): 1,
+            })
+
     def test_nested_submodule_inside_unproved_module_is_covered(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "library")
