@@ -373,6 +373,17 @@ def read_text(path):
     return text
 
 
+def module_path(marks, base):
+    """A literal #[path], relative to the file or the enclosing inline module."""
+    for mark in marks:
+        if mark.startswith('path = "') and mark.endswith('"'):
+            return os.path.normpath(os.path.join(base, mark[8:-1]))
+        raw = re.fullmatch(r'path = r(#*)"(.*)"\1', mark)
+        if raw:
+            return os.path.normpath(os.path.join(base, raw[2]))
+    return None
+
+
 class Library:
     """The module trees of the library's crates, with what each path leads to."""
 
@@ -421,13 +432,14 @@ class Library:
     def fill_child(self, module, item, path, folder, path_base):
         # Outside an inline module a #[path] starts beside the source file,
         # even when ordinary children would go under the file's stem.
-        given = next((m.split('"')[1] for m in item.marks if m.startswith('path = "')), None)
+        given = module_path(item.marks, path_base)
         name = module.path + (item.name,)
-        inner = os.path.join(path_base, given) if given else os.path.join(folder, item.name)
+        inner = given or os.path.join(folder, item.name)
         if item.is_inline:
             child = self.fill(Module(name, module), item.items, path, inner, inline=True)
         else:
-            places = [inner] if given else [inner + ".rt", os.path.join(inner, "mod.rt")]
+            places = [inner] if given else [inner + ".rt", inner + ".rs", os.path.join(inner, "mod.rs"),
+                                             os.path.join(inner, "mod.rt")]
             found = next((p for p in places if os.path.isfile(p)), None)
             if found is None:
                 return

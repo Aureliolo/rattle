@@ -373,6 +373,22 @@ impl Read for Specified {
             })
             self.assertEqual(sorted(r.file for r in library.survey(folder)),
                              ["core/src/v2/raw.rt", "core/src/v2/read.rt"])
+
+    def test_named_modules_and_paths_in_the_rust_dialect(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {
+                "core/src/lib.rt": "pub mod a; pub mod front;",
+                "core/src/a.rt": "pub mod b;",
+                "core/src/a/b.rt": "pub fn sibling() -> u8 { 1 }",
+                "core/src/b.rt": "pub fn unrelated() -> u8 { 2 }",
+                "core/src/front.rs": '#[path = r#"v2/entry.rs"#] pub mod api;',
+                "core/src/v2/entry.rs": 'pub mod helpers; #[path = r"inline"] pub mod nested { pub mod leaf; }',
+                "core/src/v2/helpers/mod.rs": "pub fn helper() -> u8 { 1 }",
+                "core/src/v2/inline/leaf.rs": "pub fn leaf() -> u8 { 2 }",
+            })
+            self.assertEqual(sorted(r.file for r in library.survey(folder)),
+                             ["core/src/a/b.rt", "core/src/v2/helpers/mod.rs", "core/src/v2/inline/leaf.rs"])
+
     def test_a_link_that_is_kept_as_text_is_followed(self):
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": "pub mod a;", "core/src/a.rt": "../../other/a.rt", "other/a.rt": "pub fn one() -> u8 { 1 }"})

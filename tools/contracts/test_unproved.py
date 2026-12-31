@@ -367,6 +367,20 @@ class UnprovedTests(unittest.TestCase):
                 },
             )
 
+    def test_inline_path_attribute_selects_its_own_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {
+                "demo/BUILD.bazel": 'rattle_library(name="demo", unproved=["outer"])',
+                "demo/src/lib.rt": "mod outer;",
+                "demo/src/outer.rs": '#[path = "v2"] mod api { mod raw; #[path = r"read.rs"] mod reader; }',
+                "demo/src/v2/raw.rs": "fn raw() {}",
+                "demo/src/v2/read.rs": "fn read() {}",
+                "demo/src/read.rs": "fn unrelated() {}",
+            })
+            self.assertEqual(unproved.scan_library(root), {
+                ("demo", "outer", "v2/read.rs", "read"): 1,
+                ("demo", "outer", "v2/raw.rs", "raw"): 1,
+            })
     def test_edge_cases_from_review_hardening(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             # Missing --root fails rather than erasing the lockfile on --write.
