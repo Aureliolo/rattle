@@ -1089,6 +1089,13 @@ CONTROLS = [
     (CI + "lean.py", "    if want != have:", "    if False:", "test_lean", "test_another_installed_version_stops_before_lake_runs"),
     (CI + "lean.py", '    if status or model != "arm64-model":', '    if True:', "test_lean",
      "test_arm64_runs_the_byte_load_probe_only_after_a_successful_build"),
+    # --- stack_rows.py: a row of stack/controls.py that no longer fits is named before its bugs are planted
+    (".github/scripts/stack_rows.py", "        elif texts[path].count(old) != 1:", "        elif not texts[path].count(old):",
+     "test_stack_rows", "test_a_text_that_is_there_twice_is_named"),
+    (".github/scripts/stack_rows.py", '            elif name.split("::")[-1] not in functions[crate]:', "            elif not functions[crate]:",
+     "test_stack_rows", "test_a_test_that_is_not_in_the_crate_is_named"),
+    (".github/scripts/stack_rows.py", '            if "tests::" in name:', "            if False:",
+     "test_stack_rows", "test_a_name_with_its_module_of_tests_is_named"),
     # --- workflow_rules.py: the new rules
     (CI + "workflow_rules.py", "            if writes and not (cond and guarded(cond.group(1))):", "            if False:",
      "test_workflow_rules", ("test_a_write_job_that_a_pull_request_can_start_is_refused", "test_a_guard_that_only_looks_like_one_is_refused",
