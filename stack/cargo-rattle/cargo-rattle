@@ -9330,6 +9330,13 @@ def target_dir(project, args, check=True):
     return target
 
 
+def writable_target(target):
+    """TARGET, for a command that is about to make folders in it: a person's own file of that name is not one."""
+    if os.path.lexists(target) and not os.path.isdir(target):
+        die("%s is not a folder: move it, or name another folder with --target-dir" % target)
+    return target
+
+
 # What `cargo rattle` makes at the top of a target folder, and in `target/prove`. A folder that the person named
 # with --target-dir is theirs until it holds only these, and each folder of ours holds what we always write into it
 # (preview 1 to 3 alike): `.fingerprint` for a build or a check, `record.json`, `crates`, `in` or `recheck` for a proof.
@@ -9802,7 +9809,7 @@ class Build:
                 die("--release for Windows needs the optimized library, %s, and this compiler's "
                     "folder has none: use a package that has std\\*.rtb" % (self.compiler.std / "core.rtb"))
         self.profile = "release" if self.release else "debug"
-        self.target = target_dir(self.project, args)
+        self.target = writable_target(target_dir(self.project, args))
         self.out = self.target / ("check" if mode == "check" else self.profile)
         guard(self.project, self.out / ".fingerprint")  # the folders that a build writes in, each part of the path
         if mode != "check":  # a check gives the compiler no such word; a build says now what it could not take
@@ -13598,7 +13605,7 @@ class Prove:
         self.kit = Kit.load(self.compiler, project=self.project,
                             sealed=not (getattr(args, "no_cache", False) or getattr(args, "recheck", False)
                                         or getattr(args, "keep_proved", None) is not None))
-        self.target = getattr(args, "editor_target", None) or target_dir(self.project, args)
+        self.target = writable_target(getattr(args, "editor_target", None) or target_dir(self.project, args))
         self.out = self.target / "prove"
         guard(self.project, self.out)
         self.threads = getattr(args, "jobs", None) or _default_threads()
