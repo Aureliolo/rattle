@@ -44,11 +44,13 @@ from library import (  # noqa: E402
     MOST_DEPTH,
     MOST_MODULES,
     OPEN,
+    after_attributes,
     angle_end,
     flat_template,
     is_name,
     over,
     read_text,
+    split,
     starts_clause,
     until,
 )
@@ -218,6 +220,27 @@ def _parse_body_items(toks: Sequence[Token]) -> list[ParsedItem]:
     return parse_items(toks, in_body=True)
 
 
+def _field_items(fields: Sequence[Token], variants: bool) -> list[ParsedItem]:
+    """A cfg on one field or variant must not hide the next one or expose a test-only block."""
+    found = []
+    for field in split(fields):
+        first = after_attributes(field)
+        i = 0
+        marks = []
+        while i < first:
+            end = over(field, i + 1)
+            marks.append(" ".join(t for t, _ in field[i + 2 : end - 1]))
+            i = end
+        if _is_test_marked(marks):
+            continue
+        if variants and first + 1 < len(field) and field[first + 1][0] in ("(", "{"):
+            end = over(field, first + 1)
+            found.extend(_field_items(field[first + 2 : end - 1], False))
+            first = end
+        found.extend(_parse_body_items(field[first:]))
+    return found
+
+
 def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedItem]:
     """Parse items needed to walk modules and count named `fn` declarations."""
     out: list[ParsedItem] = []
@@ -332,7 +355,19 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
             # Discriminants, array lengths and const arguments may contain
             # blocks with local functions. A bare fn pointer has no name.
             if not _is_test_marked(marks):
-                out.extend(_parse_body_items(toks[i + 2 : end]))
+                start = i + 2
+                if t != "type":
+                    if start < end and toks[start][0] == "<":
+                        start = angle_end(toks, start)
+                    while start < end and toks[start][0] not in ("(", "{"):
+                        start = over(toks, start)
+                if t != "type" and start < end:
+                    close = over(toks, start)
+                    out.extend(_parse_body_items(toks[i + 2 : start]))
+                    out.extend(_field_items(toks[start + 1 : close - 1], t == "enum"))
+                    out.extend(_parse_body_items(toks[close:end]))
+                else:
+                    out.extend(_parse_body_items(toks[i + 2 : end]))
             marks = set()
             i = end if end > 0 and toks[end - 1][0] == "}" and t in ("struct", "enum", "union") else end + 1
             continue

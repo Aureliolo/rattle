@@ -227,8 +227,16 @@ class UnprovedTests(unittest.TestCase):
     def test_local_functions_in_type_level_const_blocks(self) -> None:
         source = """
 type Buffer = [u8; { const fn size() -> usize { 4 } size() }];
-struct Block { data: [u8; { fn align() {} 8 }], callback: fn(u8) -> u8 }
-enum Kind { One = { const fn tag() -> u8 { 1 } tag() } }
+struct Block {
+    #[cfg(test)] scratch: [u8; { fn scratch() {} 4 }],
+    data: [u8; { fn align() {} 8 }], callback: fn(u8) -> u8,
+}
+enum Kind {
+    #[cfg(test)] Hidden = { fn hidden() {} 3 },
+    One = { const fn tag() -> u8 { 1 } tag() },
+}
+enum State { Named { #[cfg(test)] field: [u8; { fn local() {} 1 }] } }
+struct Pair(#[cfg(test)] [u8; { fn test_pair() {} 1 }], [u8; { fn pair_size() {} 3 }]);
 #[cfg(test)] struct Example([u8; { fn test_only() {} 2 }]);
 type Other = [u8; make!({ fn in_tokens() {} })];
 """
@@ -239,7 +247,7 @@ type Other = [u8; make!({ fn in_tokens() {} })];
             self.assertEqual(unproved.scan_library(root), {
                 (crate, region, file, name): 1
                 for crate, region, file in [("gpu", "proved = False", "lib.rt"), ("core", "raw", "raw.rt")]
-                for name in ("size", "align", "tag")
+                for name in ("size", "align", "tag", "pair_size")
             })
     def test_same_count_name_swap_fails(self) -> None:
         tmp, root, lockfile = self.build_fixture()
