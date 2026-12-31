@@ -186,6 +186,7 @@ class LibraryTests(unittest.TestCase):
 pub trait Run {
     fn poll(&pin mut self, cx: &mut Context);
     fn other<'a>(self: Pin<&'a mut Self>);
+    fn explicit(self: core::pin::Pin::<&mut Self>);
     fn shared(self: Pin<&Wrap<&mut Self>>);
 }
 pub fn apply<'a>(dst: &'a pin mut [u8], src: &pin const [u8], #[cfg(unix)] raw: (&mut u8)) {}
@@ -195,7 +196,7 @@ pub fn pair(parts: (&mut u8, &u8)) {}
             make(folder, {"core/src/lib.rt": source})
             missing = {row.name: row.lacks for row in library.survey(folder)}
         self.assertEqual(missing, {"poll": ["self", "cx"], "other": ["self"], "shared": [],
-                                   "apply": ["dst", "raw"], "pair": []})
+                                   "explicit": ["self"], "apply": ["dst", "raw"], "pair": []})
     def test_what_a_parameter_was_is_no_output(self):
         self.assertEqual(self.lacks_of("old_only"), ["result", "self"])
 

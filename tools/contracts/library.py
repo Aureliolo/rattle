@@ -668,7 +668,8 @@ def outputs_of(fn):
         # Pin<&mut Self> as a receiver, but not Pin<&Wrapper<&mut T>>.
         if name == ["self"] and "<" in of and of[0] != "&":
             opening = of.index("<")
-            if opening and of[opening - 1] == "Pin" and of[-1] == ">":
+            end = opening - 2 if of[opening - 2 : opening] == [":", ":"] else opening
+            if end > 0 and of[end - 1] == "Pin" and of[-1] == ">":
                 of = strip_parens(of[opening + 1 : -1])
         if len(name) != 1 or of[:1] != ["&"]:
             continue
