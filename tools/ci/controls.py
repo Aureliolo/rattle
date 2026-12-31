@@ -2684,8 +2684,8 @@ CONTROLS = [
     (CI + "step_memory.py", "math.ceil(peak) * percent", "peak * percent",
      "test_step_memory.Judging", "test_the_same_peak_passes_with_the_suggested_reservation"),
     # A miss is said again at the end, where the log of CI still shows it.
-    (CI + "controls.py", "    for line in missed:\n        print(line)\n", "",
-     "test_controls_choice", "test_a_miss_is_named_again_at_the_end"),
+    (CI + "controls.py", "    for line in said + missed:\n        print(line)\n", "",
+     "test_controls_choice", ("test_a_miss_is_named_again_at_the_end", "test_a_miss_by_another_failing_test_shows_what_it_said")),
     # A step above its figure does not fail the run.
     (CI + "step_memory.py", "1 if wrong else 0", "0",
      "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
