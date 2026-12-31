@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import unproved  # noqa: E402
@@ -274,6 +275,24 @@ class UnprovedTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_an_unreadable_subdirectory_is_not_a_removal(self):
+        tmp, root, lock = self.build_fixture()
+        self.addCleanup(tmp.cleanup)
+        with open(lock, encoding="utf-8") as f:
+            before = f.read()
+
+        def partial(folder, *, onerror=None):
+            yield folder, ["below"], ["lib.rt"]
+            if onerror:
+                onerror(PermissionError("cannot read below"))
+
+        with mock.patch.object(os, "walk", partial):
+            for flag in ("--write", "--check"):
+                code, text = self.run_cli(root, lock, flag)
+                self.assertEqual(code, 1)
+                self.assertIn("cannot read below", text)
+                with open(lock, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), before)
     def test_incomplete_input_cannot_shrink_the_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "library")
