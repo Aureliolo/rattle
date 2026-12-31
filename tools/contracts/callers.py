@@ -18,6 +18,7 @@ and the folders of Rattle.json packages using it, directly or through local path
 dependencies. Each package gets a fresh offline prove on both sides. Only that
 library's inputs may differ. See report.json and the raw logs in --out.
 Use --list-callers for a dependency plan without a kit, --discover to prove that set.
+--restore N tries at most N one-clause reversions per failing caller, each in a new copy.
 Exit 0: list produced or proved on both sides; 1: open goals on either side; 2: incomplete.
 """
 import argparse
@@ -75,6 +76,104 @@ def findings(left, right, prefix='rattle/library/core/'):
         return contracts.snapshot(entries, rows, old)
     contracts.diff_snapshots(side(left, True), side(right, False), rows)
     return [row.as_json(i) for i, row in enumerate(rows, 1)]
+
+
+def regions(text):
+    """Use the review scanner's exact tokens, never the shortened text of a finding."""
+    ranges, offsets = {}, []
+    tokens = contracts.rt_tokens(text, offsets=offsets, clauses=True)
+    contracts.parse_tokens(tokens, ranges=ranges)
+    spans = {}
+    for key, matches in ranges.items():
+        if len(matches) != 1 or matches[0] is None:
+            spans[key] = None
+            continue
+        (start, stop), = matches
+        first = offsets[start][0]
+        last = first if start == stop else offsets[stop - 1][1]
+        spans[key] = (first, last, tokens[start][1])
+    return spans
+
+
+def clause_tokens(text):
+    """Compare the actual terms, including bare ghost values without their `ghost name =` prefix."""
+    return [token for token, _ in contracts.rt_tokens(text, clauses=True)]
+
+
+def reversions(before, after, skipped):
+    """One old postcondition or ghost value at a time. Never undo a whole line or function."""
+    for path in sorted(before):
+        if not path.endswith('.rt') or before[path] == after.get(path):
+            continue
+        if path not in after:
+            skipped.append({'file': path, 'reason': 'file removed or moved; not matching across paths'})
+            continue
+        try:
+            old, new = before[path].decode(), after[path].decode()
+            left, right = regions(old), regions(new)
+        except ValueError as exc:
+            skipped.append({'file': path, 'reason': str(exc)})
+            continue
+        for key, previous in left.items():
+            owner, kind, label = key
+            if kind == 'end':
+                continue
+            end = (owner, 'end', '')
+            current = right.get(key)
+            insert = key not in right and kind == 'ensures'
+            if insert:
+                current = right.get(end)
+            if not previous or not current or (kind == 'ensures' and not (left.get(end) and right.get(end))):
+                skipped.append({'file': path, 'owner': owner, 'clause': kind, 'label': label,
+                                'reason': 'missing or ambiguous source range'})
+                continue
+            a, b, line = previous
+            i, j, at = current
+            original = old[a:b]
+            replaced = new[i:j]
+            if original == replaced or clause_tokens(original) == clause_tokens(replaced):
+                continue
+            info = dict(file=path, owner=owner, clause=kind, label=label, before_line=line, after_line=at,
+                        restored=original, replaced=replaced)
+            yield info, new, i, j
+
+
+def restore(report, limit, before, after, run):
+    """A successful intervention is evidence of sufficiency for this run, never a unique cause."""
+    if not limit or report['before']['status'] != 'proved' or report['after']['status'] not in ('open', 'refused'):
+        return
+    trials, skipped = [], []
+    summary = report['restoration'] = dict(trials=trials, skipped=skipped, omitted=0)
+    # A finding can describe one atom of a larger clause. Count findings of
+    # other kinds, not a difference between the number of findings and trials.
+    summary['outside_scope'] = [row['id'] for row in report.get('changed_contracts', [])
+                                if row['clause'] != 'ensures' and row['rule'] != 'ghost-changed']
+    for info, text, start, stop in reversions(before, after, skipped):
+        if len(trials) >= limit:
+            summary['omitted'] += 1
+            continue
+        trial = dict(info, status='incomplete')
+        trials.append(trial)
+        replacement = info['restored'] if start != stop else ' ' + info['restored'] + ' '
+        library = after.copy()
+        library[info['file']] = (text[:start] + replacement + text[stop:]).encode()
+        trial['library_digest'] = digest(library)
+        try:
+            with tempfile.TemporaryDirectory(prefix='restore-') as tmp:
+                result = run(library, Path(tmp).resolve(), f'restore-{len(trials)}')
+        except (OSError, ValueError, SystemExit) as exc:
+            trial['error'] = str(exc)
+            continue
+        trial['status'] = result['status']
+        for key in ('error', 'steps', 'log', 'not_reached', 'crate', 'location'):
+            if key in result:
+                trial[key] = result[key]
+        if result['status'] == 'proved':
+            trial['recovered'] = [row['goal'] for row in report.get('observations', [])
+                                  if row['before'] == 'proved' and row['after'] == 'open'
+                                  and ('checked' not in result or row['goal'].rsplit('::', 1)[0] in result['checked'])]
+        elif result.get('goals'):
+            trial['open'] = sorted(result['goals'])
 
 
 def refusal(text):
@@ -231,14 +330,22 @@ def review(args, report):
     for side, core in zip(('before', 'after'), cores):
         with tempfile.TemporaryDirectory(prefix='callers-') as work:
             report[side] = check(kit, core, caller, args.caller.name, args.out / side, Path(work), args.timeout)
-    if not kit.still_whole():
-        raise ValueError('the proof kit or compiler changed during the comparison')
     comparison, code = compare(report['before'], report['after'])
     report.update(comparison)
+
+    def rerun(library, work, name):
+        return check(kit, library, caller, args.caller.name, args.out / name, work, args.timeout)
+
+    restore(report, getattr(args, 'restore', 0), *cores, rerun)
+    if not kit.still_whole():
+        report.pop('restoration', None)
+        report.pop('observations', None)
+        report['status'] = 'incomplete'
+        raise ValueError('the proof kit or compiler changed during the comparison')
     return code
 
 
-Inputs = namedtuple('Inputs', 'fixed library routes order')
+Inputs = namedtuple('Inputs', 'fixed library routes order library_path revision')
 
 
 def load_graph(root, caller, work, *, planning=False):
@@ -343,12 +450,17 @@ def freeze(root, caller, library, work):
         return {p.relative_to(work).as_posix() for p in
                 cargo._proof_input_files(crate.name, crate.folder, bool(crate.program_of)).values()}
 
-    allowed = inputs(project.crates[library])
+    crate = project.crates[library]
+    allowed = inputs(crate)
+    # Identify the library before removing shared files: its own program
+    # shares src/ but an external caller of the same revision need not.
+    manifest = (crate.package.folder / cargo.MANIFEST).relative_to(work).as_posix()
+    revision = digest({p: files[p] for p in allowed | {manifest}})
     for name in order:
         if name != library:
             allowed.difference_update(inputs(project.crates[name]))
     variable = {p: files.pop(p) for p in allowed}
-    return Inputs(files, variable, routes, order)
+    return Inputs(files, variable, routes, order, crate.folder.relative_to(work).as_posix(), revision)
 
 
 def proof_result(lines, exit_code, routes, order):
@@ -361,9 +473,12 @@ def proof_result(lines, exit_code, routes, order):
             row = cargo.loads_strict(line.rstrip('\r\n'))
         except cargo.Refusal as exc:
             raise ValueError(str(exc)) from exc
-        if not isinstance(row, dict) or row.get('version') != cargo.PROVE_JSON_VERSION or finish is not None:
+        if (not isinstance(row, dict) or type(row.get('version')) is not int or
+                row['version'] != cargo.PROVE_JSON_VERSION or finish is not None):
             raise ValueError('unknown proof format or output after prove-finished')
         reason = row.get('reason')
+        if not isinstance(reason, str) or not reason:
+            raise ValueError('missing proof record reason')
         if reason == 'prove-finished':
             finish = row
         elif reason == 'goal':
@@ -374,6 +489,8 @@ def proof_result(lines, exit_code, routes, order):
             if key in goals:
                 raise ValueError(f'ambiguous goal: {key}')
             goals[key] = row['message']
+            if row['crate'] not in order:
+                raise ValueError('goal outside the proof graph: ' + key)
             places[key] = {k: row.get(k) for k in ('file', 'line', 'column', 'status')}
         elif reason == 'error' and row.get('severity') != 'warning':
             errors += 1
@@ -381,8 +498,9 @@ def proof_result(lines, exit_code, routes, order):
                 error = row
         elif reason == 'left-out':
             return {'status': 'incomplete', 'error': 'prove left files out'}
-    if not finish or finish.get('exit_status') != exit_code or finish.get('target') != cargo.PROOF_TARGET \
-            or finish.get('goals') != len(goals) or finish.get('errors') != errors:
+    expected = dict(exit_status=exit_code, goals=len(goals), errors=errors)
+    if not finish or finish.get('target') != cargo.PROOF_TARGET or any(
+            type(finish.get(k)) is not int or finish[k] != v for k, v in expected.items()):
         raise ValueError('missing or inconsistent prove-finished')
     verdict = finish.get('verdict')
     result = {'status': 'incomplete', 'goals': goals, 'places': places}
@@ -401,7 +519,8 @@ def proof_result(lines, exit_code, routes, order):
     elif verdict == 'proved' and exit_code == 0 and not goals:
         checked = finish.get('checked', [])
         if not isinstance(checked, list) or any(
-                not isinstance(c, dict) or not all(isinstance(c.get(k), str) for k in ('crate', 'declaration'))
+                not isinstance(c, dict) or c.get('crate') not in order or
+                not isinstance(c.get('declaration'), str) or not c['declaration'].strip()
                 for c in checked):
             raise ValueError('invalid checked list')
         result.update(status='proved', checked=[f"{c['crate']}::{c['declaration']}" for c in checked])
@@ -452,7 +571,7 @@ def prove_package(args, caller, work, log, inputs):
     return result
 
 
-def review_project(args, caller, logs, result):
+def review_project(args, caller, logs, result, *, batch=None):
     if caller.is_absolute() or '..' in caller.parts:
         raise ValueError('expected a relative path to a caller package')
     with tempfile.TemporaryDirectory(prefix='callers-') as tmp:
@@ -460,10 +579,21 @@ def review_project(args, caller, logs, result):
         work = [base / side / 'tree' for side in ('before', 'after')]
         old, new = [freeze(root, caller, args.library, folder)
                     for root, folder in zip((args.before, args.after), work)]
+        if old.library_path != new.library_path:
+            raise ValueError(f'{args.library} refers to different libraries: {old.library_path}, {new.library_path}')
         if old.fixed != new.fixed or old.routes != new.routes or old.order != new.order:
             result.update(status='caller changed', files=sorted(
                 p for p in old.fixed.keys() | new.fixed.keys() if old.fixed.get(p) != new.fixed.get(p)))
             return 2
+        # Explicit callers need the same identity check as discovery. Also pin
+        # the bytes: we copy each caller separately, not at the same instant.
+        if batch is not None:
+            revisions = {'before': old.revision, 'after': new.revision}
+            if batch.setdefault('library_path', old.library_path) != old.library_path:
+                raise ValueError(f'{args.library} refers to different libraries: '
+                                 f"{batch['library_path']}, {old.library_path}")
+            if batch.setdefault('library_digests', revisions) != revisions:
+                raise ValueError(f'{args.library} changed between callers')
         result.update(caller_digest=digest(old.fixed), routes=old.routes, order=old.order,
                       changed_contracts=findings(old.library, new.library, ''),
                       changed_files=sorted(p for p in old.library.keys() | new.library.keys()
@@ -474,6 +604,16 @@ def review_project(args, caller, logs, result):
             result[side].update(library_digest=digest(inputs.library), log=f'{logs.name}/{side}.log')
         comparison, code = compare(result['before'], result['after'])
         result.update(comparison)
+
+        def rerun(library, folder, name):
+            tree = folder / 'tree'
+            write_tree(tree, new.fixed)
+            write_tree(tree, library)
+            run = prove_package(args, caller, tree, logs / name, new)
+            run['log'] = f'{logs.name}/{name}.log'
+            return run
+
+        restore(result, getattr(args, 'restore', 0), old.library, new.library, rerun)
         return code
 
 
@@ -531,7 +671,7 @@ def review_packages(args, report):
         result = {'caller': caller.as_posix(), 'status': 'incomplete'}
         report['projects'].append(result)
         try:
-            code = max(code, review_project(args, caller, args.out / str(i), result))
+            code = max(code, review_project(args, caller, args.out / str(i), result, batch=report))
         except (OSError, ValueError, SystemExit) as exc:
             result['error'] = str(exc)
             code = 2
@@ -589,6 +729,22 @@ def markdown(report):
                 if run['status'] == 'blocked':
                     for goal in run['goals']:
                         show('    stopped at: ' + goal)
+        if 'restoration' in project:
+            summary = project['restoration']
+            show('  One change put back at a time (not a unique cause):')
+            for trial in summary['trials']:
+                show(f"    {trial['file']}:{trial['before_line']} {trial['owner']}  {trial['status']}")
+                show(f"      {trial['replaced'] or '∅'} → {trial['restored']}")
+                for goal in trial.get('recovered', []):
+                    show(f"      proved again: {goal}")
+                for goal in trial.get('open', []):
+                    show(f"      still open: {goal}")
+                if trial.get('error'):
+                    show(f"      {trial['error']}")
+            show(f"    skipped: {len(summary['skipped'])}, over budget: {summary['omitted']}")
+            if summary.get('outside_scope'):
+                show(f"    outside restoration scope: {len(summary['outside_scope'])} findings"
+                     " (only plain ensures and changed ghost values are tried)")
         if project is not report and project.get('error'):
             show(project['error'])
         for path in project.get('files', []):
@@ -609,8 +765,11 @@ def main():
     select.add_argument('--list-callers', action='store_true', help='list dependency routes without running proofs')
     p.add_argument('--library', help='compare local Rattle.json projects, changing only this library crate')
     p.add_argument('--format', choices=['json', 'markdown'], default='json')
+    p.add_argument('--restore', type=int, metavar='N', help='try up to N single restorations per failing caller')
     p.add_argument('--timeout', type=int, default=300, help='seconds per package run, or per compiler step for core')
     args = p.parse_args()
+    if args.restore is not None and (args.restore < 1 or args.list_callers):
+        p.error('--restore needs a positive budget and a proof run')
     if not args.package and not args.list_callers:
         p.error('proving callers needs --package')
     if not args.caller and not args.library:

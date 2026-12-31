@@ -151,6 +151,12 @@ pub fn shared(p: fn()) -> impl Future<Output = ()> { take(p) }
 pub fn unique(p: fn(u8) -> u8) -> impl Future<Output = ()> { take_mut(p) }
 pub fn once(p: fn(u8, u8)) -> impl Future<Output = ()> { take_once(p) }
 
+// No lifetime varies inside a pointer's type in the logic. So the future's type keeps it (#1379).
+async fn store<T: Drop>(t: T) { let _ = t; }
+pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
+pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a { store(stored(p)) }
+pub fn stored_together<'a, 'b>(p: fn(&'a u8), q: fn(&'b mut u8)) -> impl Future<Output = ()> { store((p, q)) }
+
 // The signature binds a lifetime, which the witness mentions too.
 async fn test<F: Fn(&u8) -> bool + Drop>(f: F) { let _ = f; }
 async fn change<F: FnMut(&mut u8, &str) + Drop>(f: F) { let _ = f; }
@@ -158,10 +164,58 @@ async fn give<F: FnOnce(&u8) + Drop>(f: F) { let _ = f; }
 pub fn tested(p: fn(&u8) -> bool) -> impl Future<Output = ()> { test(p) }
 pub fn changed(p: fn(&mut u8, &str)) -> impl Future<Output = ()> { change(p) }
 pub fn given(p: fn(&u8)) -> impl Future<Output = ()> { give(p) }
+
+// An argument lives as long as each lifetime and type variable in it, however often it has them (#1379).
+async fn keep<T: Drop>(t: T) { let _ = t; }
+pub fn takes<T: Drop>(p: fn(T)) -> impl Future<Output = ()> { keep(p) }
+pub fn gives<T: Drop, U: Drop>(p: fn(&T) -> Option<U>) -> impl Future<Output = ()> { keep(p) }
+pub fn object<'a, T: Drop>(f: &'a dyn Fn(T)) -> impl Future<Output = ()> + 'a where T: 'a { keep(f) }
+pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { keep((t, u)) }
+pub fn longer<'a>(t: &'a u8, u: &'static u8) -> impl Future<Output = ()> + 'a { keep((t, u)) }
+
+// The bound's `Output` is an argument too, and has the lifetime that the pointer binds.
+async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
+async fn swap<F: for<'a, 'b> FnOnce(&'a u8, &'b u8) -> (&'b u8, &'a u8) + Drop>(f: F) { let _ = f; }
+async fn hold<T, F: Fn(&T) -> &T + Drop>(f: F) { let _ = f; }
+pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> { part(p) }
+pub fn swapped(p: for<'a, 'b> fn(&'a u8, &'b u8) -> (&'b u8, &'a u8)) -> impl Future<Output = ()> { swap(p) }
+pub fn held<T: Drop>(p: fn(&T) -> &T) -> impl Future<Output = ()> { hold(p) }
+
+// The function has a lifetime of its own, which its other arguments may have too.
+async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+async fn drain<'a, I: Iterator<Item = &'a u8> + Drop>(i: I, u: &'a u8) { let _ = i; let _ = u; }
+pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { join(t, u) }
+pub fn drained<'a>(i: core::slice::Iter<'a, u8>, u: &'a u8) -> impl Future<Output = ()> + 'a { drain(i, u) }
+
+// The impl that an argument is passed with has the argument's lifetimes, and so has each type that it gives (#1379).
+async fn list<I: Iterator + Drop>(i: I) { let _ = i; }
+async fn last<I: DoubleEndedIterator + Drop>(i: I) -> Option<I::Item> where I::Item: Drop { let _ = i; None }
+async fn wait<F: Future + Drop>(f: F) where F::Output: Drop { let _ = f; }
+pub fn listed<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { list(i) }
+pub fn counted<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { list(i.enumerate()) }
+pub fn ended<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = Option<&'a u8>> + 'a { last(i) }
+pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { wait(last(i)) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
 proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
+
+# With a false promise, these are refused for that and nothing else.
+cat > "$work/app.rt" << 'END'
+use core::future::Future;
+async fn keep<T: Drop>(t: T) { let _ = t; }
+async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
+async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
+pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
+pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
+END
+proving_step contracts app "${source[@]}"
+fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
+if [ "$(grep -c 'error: ' "$work/errors")" != 3 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 3 ]; then
+  cat "$work/errors"
+  exit 1
+fi
 
 echo 'use core::future::Future;
 pub trait Pairs<B: Future>: Future { fn pair(self, other: B) -> (Self, B) { (self, other) } }' > "$work/app.rt"

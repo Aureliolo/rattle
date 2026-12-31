@@ -12278,9 +12278,40 @@ def _contract_lines(text):
     """The objects of a list. A line ends at a newline only: a text in it may hold any other separator."""
     lines = [json.loads(line) for line in text.split("\n") if line]
     for line in lines:
+        if not isinstance(line, dict) or not isinstance(line.get("reason"), str):
+            raise ValueError("expected a contract record with a reason")
         if line.get("version") != CONTRACTS_VERSION:
             die("the compiler writes version %s of its list of contracts, and this knows only version %d: use the "
                 "cargo-rattle of the same package" % (line.get("version"), CONTRACTS_VERSION))
+    return lines
+
+
+def _crate_contracts(text, name):
+    """Only the compiler's single-crate stream, not the library catalog or the driver's own JSON."""
+    lines = _contract_lines(text)
+    if (not lines or lines[0]["reason"] != "crate" or lines[0].get("crate") != name
+            or lines[-1]["reason"] != "contracts-finished" or lines[-1].get("crate") != name):
+        raise ValueError("no complete list of contracts")
+    types = functions = clauses = 0
+    for i, row in enumerate(lines):
+        reason = row["reason"]
+        if reason == "type":
+            types += 1
+        elif reason == "function":
+            functions += 1
+            if not isinstance(row.get("clauses"), list):
+                raise ValueError("missing function clauses")
+            for clause in row["clauses"]:
+                if not isinstance(clause, dict) or type(clause.get("inherited")) is not bool:
+                    raise ValueError("invalid clause in a function")
+                if not clause["inherited"]:
+                    clauses += 1
+        elif reason == "error" or (0 < i < len(lines) - 1 and reason in ("crate", "contracts-finished")):
+            raise ValueError("unexpected %s in a crate's list of contracts" % reason)
+    for key, count in (("types", types), ("functions", functions), ("clauses", clauses)):
+        total = lines[-1].get(key)
+        if type(total) is not int or total != count:
+            raise ValueError("expected %s %s in the list of contracts, got %d" % (total, key, count))
     return lines
 
 
@@ -12308,7 +12339,10 @@ def _contract_list(job, name, tests):
         if status != 0:
             job.fail(crate)
             return None
-        return _contract_lines(out.read_text(encoding="utf-8"))
+        try:
+            return _crate_contracts(out.read_text(encoding="utf-8"), name)
+        except (OSError, ValueError) as exc:
+            die("cannot read the list of contracts of `%s`: %s" % (name, exc))
     finally:  # also after an error or a Ctrl+C: no later run writes to this name again
         out.unlink(missing_ok=True)
 
@@ -12320,11 +12354,15 @@ def _trait_methods(lines):
 
 def _library_traits(compiler):
     """The methods of the standard library's traits, by path, if the compiler package has their contracts."""
+    path = compiler.std / _LIBRARY_CONTRACTS
     try:
-        text = (compiler.std / _LIBRARY_CONTRACTS).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        text = path.read_text(encoding="utf-8")
+        methods = _trait_methods(_contract_lines(text))
+    except FileNotFoundError:
         return {}
-    methods = _trait_methods(_contract_lines(text))
+    except (OSError, ValueError) as exc:
+        print("warning: cannot read %s; inherited clauses may be missing: %s" % (path, exc), file=sys.stderr)
+        return {}
     for line in methods.values():
         for clause in line["clauses"]:
             clause["at"] = None  # it is in a file of the library's source, which the package does not have
@@ -14725,9 +14763,9 @@ class Prove:
                     out.unlink()
                 status = _prove_exec([str(self.compiler.exe)] + [str(a) for a in argv], self.project.folder,
                                      self.env(), "list of the foreign functions of `%s`" % name)[0]
-                lines = _contract_lines(out.read_text(encoding="utf-8")) if status == 0 else []
-                if not lines or lines[-1]["reason"] != "contracts-finished":
-                    raise ValueError("no whole list")
+                if status != 0:
+                    raise ValueError("compiler refused the list")
+                lines = _crate_contracts(out.read_text(encoding="utf-8"), name)
                 read = self.files_read(lines, root) if self.takes_other_names() else []
                 more = [line["path"] for line in lines if line["reason"] == "function"
                         and line["implementation"] == "foreign"]
@@ -17508,15 +17546,60 @@ def _st_numbers(f, consts, turn=0):
     return numbers
 
 
+def _st_bounds(kind):
+    if kind in _ST_SINTS:
+        half = 2 ** (_ST_SINTS[kind] - 1)
+        return -half, half - 1
+    return 0, 2 ** _ST_UINTS[kind] - 1
+
+
 def _st_integers(kind, numbers):
-    signed = kind in _ST_SINTS
-    bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
-    low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
-    wanted = [0, 1] + ([-1] if signed else []) + [2] + numbers
+    low, high = _st_bounds(kind)
+    wanted = [0, 1] + ([-1] if low < 0 else []) + [2] + numbers
     for n in numbers:
         wanted += [n - 1, n + 1]
     wanted += [high, low]
     return list(dict.fromkeys(v for v in wanted if low <= v <= high))[:10]
+
+
+def _st_input_literal(kind, text):
+    """One ground value of this type, or None for a term we can't interpret."""
+    # Each constructor application can itself be the argument of another:
+    # Ok (Some (negsuc 4)). Still require a whole literal at every level.
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    if kind == "bool" and text in ("true", "false"):
+        return text == "true"
+    if kind == "()" and text == "tt":
+        return ()
+    if kind in _ST_UINTS or kind in _ST_SINTS:
+        if re.fullmatch(_ST_NUMBER, text):
+            n = _st_number(text)
+        elif kind in _ST_SINTS and (m := re.fullmatch(r"(pos|negsuc)\s+(%s)" % _ST_NUMBER, text)):
+            n = _st_number(m[2])
+            if m[1] == "negsuc":
+                n = -n - 1
+        else:
+            return None
+        low, high = _st_bounds(kind)
+        return n if low <= n <= high else _ST_OUTSIDE
+    option = re.fullmatch(r"Option\s*<(.+)>", kind)
+    result = re.fullmatch(r"Result\s*<(.+)>", kind)
+    if option and text == "None":
+        return ("None",)
+    if option or result:
+        tags = ["Some"] if option else ["Ok", "Err"]
+        arms = _st_type_args((option or result)[1])
+        parts = text.split(None, 1)
+        if len(arms) == len(tags) and len(parts) == 2 and parts[0] in tags:
+            value = _st_input_literal(arms[tags.index(parts[0])], parts[1])
+            if value is None or value is _ST_OUTSIDE:
+                return value
+            return (parts[0], value)
+    return None
+
+
+_ST_OUTSIDE = object()
 
 
 class _StTypes:
@@ -17536,6 +17619,43 @@ class _StTypes:
         local = copy_module.copy(self)
         local.numbers, local.turn, local.made = numbers, turn, {}
         return local
+
+    def inputs(self, f, kinds):
+        """Use literal requirements before the bounded product, never on final values."""
+        guards = {}
+        for text in f.texts("requires"):
+            body = re.sub(r"--[^\n]*", "", text[text.index("{") + 1:text.rindex("}")]).strip()
+            sides = re.split(r"\s*([≡≢])\s*", body)
+            if len(sides) == 3:
+                left, op, right = sides
+                guards.setdefault(left, []).append((op, right))
+                guards.setdefault(right, []).append((op, left))
+        domains = []
+        for (name, _, how), kind in zip(f.params, kinds):
+            param = name + {"own": "", "ref": ".now", "mut": ".old"}[how]
+            choices = self.values(kind)
+            option = re.fullmatch(r"Option\s*<(.+)>", kind)
+            inner = option and option[1].strip()
+            if inner in _ST_UINTS or inner in _ST_SINTS:
+                # Filter before truncation so excluding a common value still
+                # leaves five payloads to try, in their usual order.
+                choices = [("None",)] + [("Some", v) for v in self.values(inner, 1)]
+            required, excluded = [], []
+            for op, text in guards.get(param, ()):
+                literal = _st_input_literal(kind, text)
+                if literal is not None:
+                    (required if op == "≡" else excluded).append(literal)
+            # An exact requirement may lie outside the sample, but not outside
+            # the type. Intersect, rather than overwriting an earlier guard.
+            if required:
+                choices = [required[0]] if required[0] is not _ST_OUTSIDE and all(
+                    v == required[0] for v in required) else []
+            if excluded:
+                choices = [v for v in choices if v not in excluded]
+            if option:
+                choices = choices[:6] if choices[:1] == [("None",)] else choices[:5]
+            domains.append(choices)
+        return domains
 
     def turns(self, f, kinds):
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
@@ -17657,7 +17777,7 @@ class _StTypes:
             return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return [("None",)] + [("Some", v) for v in self.values(option.group(1), depth + 1)[:5]]
+            return [("None",)] + [("Some", v) for v in self.values(option.group(1).strip(), depth + 1)[:5]]
         bracket = _st_bracket(kind)
         if bracket and bracket[1] is not None:
             n = self.length(bracket[1])
@@ -17756,7 +17876,7 @@ class _StTypes:
             return "(%s)" % "".join(self.code(t, v) + "," for t, v in zip(_st_type_args(kind[1:-1]), value))
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return "None" if value == ("None",) else "Some(%s)" % self.code(option.group(1), value[1])
+            return "None" if value == ("None",) else "Some(%s)" % self.code(option.group(1).strip(), value[1])
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result:
             return "%s(%s)" % (value[0], self.code(_st_type_args(result.group(1))[value[0] == "Err"], value[1]))
@@ -18363,7 +18483,9 @@ def _st_one_crate(job, name, functions, types, examples=False):
     def round_of(f, counter, local):
         helpers = made[f]
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
-        domains = [local.values(k) for k in kinds]
+        domains = local.inputs(f, kinds)
+        if not all(domains):
+            return []
         result_kind = helpers.concrete(f.returns)
         mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
@@ -18392,7 +18514,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
                 returns += [v + d for v in own for d in (1, -1) if min(every) <= v + d <= max(every)]
             # Match each slice to its own input before the bounded product: a different
             # length is not an outcome and must not use up a place in the search.
-            finals = [[v for v in domains[i] if len(v) == len(values[i])] if slice_ else domains[i]
+            finals = [[v for v in domains[i] if len(v) == len(values[i])] if slice_ else local.values(kinds[i])
                       for i, slice_ in mutable]
             outcomes, seen = [], set()
             for both in _StTypes.product([returns] + finals, most=60) if finals else [(r,) for r in returns]:
@@ -18434,7 +18556,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
             helpers = made[f]
             kinds, asked[f] = [helpers.concrete(k) for _, k, _ in f.params], []
             for local in types.turns(f, kinds):
-                domains = [local.values(k) for k in kinds]
+                domains = local.inputs(f, kinds)
                 asked[f] += [v for v in _StTypes.product(domains, most=200)
                              if v not in asked[f] and not _st_hopeless(f, "requires", _st_env(f, v))][:8]
             for n, values in enumerate(asked[f]):

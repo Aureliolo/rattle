@@ -136,13 +136,76 @@ class Values(unittest.TestCase):
         with self.assertRaises(cargo_rattle._StNoValues):
             self.types.values("f64")
 
+    def test_option_requirements_choose_inputs_without_mutating_the_payload_domain(self):
+        f = read_one("""pub fn f(a: Option<u8>, b: &Option<u8>, c: &mut Option<u8>) -> u8
+    requires { a ≢ None }
+    requires { a ≢ Some 17 -- reserved
+    }
+    requires { b.now ≡ Some 73 }
+    requires { c.old ≡ None }
+{ 0 }""", "f")
+        types = cargo_rattle._StTypes({}, [17, 42, 50, 73])
+        a, b, c = types.inputs(f, ["Option< u8 >"] * 3)
+        self.assertEqual(a[0], ("Some", 0))
+        self.assertNotIn(("Some", 17), a)
+        self.assertEqual(b, [("Some", 73)])
+        self.assertEqual(c, [("None",)])
+        self.assertEqual(types.code("Option< u8 >", b[0]), "Some(73u8)")
+        self.assertEqual(types.values("u8", 1)[:3], [0, 1, 2])
+        self.assertIn(("Some", 0), types.values("Option<u8>"))
+
+    def test_a_disjunction_is_not_an_exclusion_and_out_of_range_is_not_a_witness(self):
+        types = cargo_rattle._StTypes({}, [0, 300])
+        src = "pub fn f(a: Option<u8>) -> u8 requires { %s } { 0 }"
+        f = read_one(src % "a ≢ Some 0 ⊎ a ≡ Some 0", "f")
+        self.assertIn(("Some", 0), types.inputs(f, ["Option<u8>"])[0])
+        f = read_one(src % "a ≡ Some 300", "f")
+        self.assertEqual(types.inputs(f, ["Option<u8>"]), [[]])
+
+    def test_required_arms_are_not_lost_to_the_product_or_the_literal_budget(self):
+        f = read_one("""pub fn f(a: Result<u8, bool>, b: &Result<(), i8>, c: &mut Option<bool>, d: u8) -> u8
+    requires { Ok 0x_49 ≡ a }
+    requires { b.now ≡ Err (negsuc 127) }
+    requires { Some false ≡ c.old }
+    requires { 190 ≡ d }
+{ 0 }""", "f")
+        kinds = ["Result<u8, bool>", "Result<(), i8>", "Option<bool>", "u8"]
+        types = cargo_rattle._StTypes({}, list(range(20, 30)))
+        self.assertEqual(types.inputs(f, kinds), [[("Ok", 73)], [("Err", -128)], [("Some", False)], [190]])
+        self.assertIn(("Some", True), types.values("Option<bool>"))
+        self.assertIn(("None",), types.values("Option<bool>"))
+
+    def test_ground_constructor_arguments_can_be_grouped(self):
+        src = "pub fn f(a: Result<Option<i8>, u8>) -> u8 requires { %s } { 0 }"
+        kind = "Result<Option<i8>, u8>"
+
+        def inputs(term):
+            return self.types.inputs(read_one(src % term, "f"), [kind])[0]
+
+        self.assertEqual(inputs("a ≡ Ok (Some (negsuc 4))"), [("Ok", ("Some", -5))])
+        self.assertEqual(inputs("Ok (Some (pos 127)) ≡ a"), [("Ok", ("Some", 127))])
+        self.assertEqual(inputs("a ≡ Ok (Some (pos 128))"), [])
+        self.assertEqual(inputs("a ≡ Ok (Some (pos 1)) × (a ≡ Err 2)"), self.types.values(kind))
+
+    def test_literal_guards_intersect_and_do_not_guess_at_a_branch(self):
+        src = "pub fn f(a: Result<u8, bool>) -> u8 requires { %s } { 0 }"
+        def inputs(term):
+            return self.types.inputs(read_one(src % term, "f"), ["Result<u8, bool>"])[0]
+
+        self.assertEqual(inputs("a ≡ Ok 256"), [])
+        self.assertEqual(inputs("a ≡ Ok 0 } requires { Ok 0 ≢ a"), [])
+        self.assertEqual(inputs("a ≡ Ok 0 } requires { a ≡ Err false"), [])
+        self.assertNotIn(("Err", False), inputs("Err false ≢ a"))
+        for term in ("a ≡ Ok 5 ⊎ a ≡ Err false", "a ≢ Ok 2 → ⊤", "a ≡ Ok types.LIMIT", "a ≡ Err 1"):
+            self.assertEqual(inputs(term), self.types.values("Result<u8, bool>"), term)
+
     def test_result_payloads_use_only_numbers_that_fit_the_arm(self):
         types = cargo_rattle._StTypes({}, [1, 250, 300])
         values = types.values("Result<i8, u8>")
         self.assertIn(("Err", 250), values)
         self.assertNotIn(("Ok", 250), values)
         self.assertNotIn(("Err", 300), values)
-        self.assertEqual(types.values("i8")[:3], [0, 1, -1])
+        self.assertEqual(types.values("i8", 1)[:3], [0, 1, -1])
         self.assertIn(("Err", True), types.values("Result<i8, bool>"))
 
     def test_the_numbers_that_a_contract_is_tried_with(self):
@@ -838,6 +901,30 @@ def real_compiler():
 
 @unittest.skipUnless(real_compiler(), "no compiler package with a proof kit in $RATTLE_COMPILER")
 class RealCompiler(unittest.TestCase):
+    def test_exact_inputs_survive_the_bounded_product(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            (package / "src").mkdir()
+            shutil.copy(CASES / "Rattle.json", package)
+            shutil.copytree(CASES / "proofs", package / "proofs")
+            (package / "src/lib.rt").write_text('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn retry(a: Result<u8, bool>, b: &Result<u8, u8>, c: Option<bool>) -> u8
+    requires { Err true ≡ a }
+    requires { b.now ≡ Err 73 }
+    requires { Some true ≡ c }
+    ensures { result ≤ 1 }
+{ 0 }
+''', encoding="utf-8")
+            run = subprocess.run([sys.executable, str(TOOL), "strength", "--message-format", "json", "--deny-loose",
+                                  "--compiler", real_compiler()], cwd=package, capture_output=True, text=True,
+                                 encoding="utf-8", timeout=1800, check=False)
+            self.assertEqual(run.returncode, 101, run.stderr)
+            [row] = map(json.loads, run.stdout.splitlines())
+            self.assertEqual(row["verdict"], "loose", row)
+            self.assertEqual(row["witness"]["inputs"], "a = Err(true), b = Err(73), c = Some(true)")
+            self.assertEqual({row["witness"]["first"], row["witness"]["second"]}, {"result = 0", "result = 1"})
     def test_loose_only_on_a_particular_result_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
@@ -930,6 +1017,38 @@ pub fn second(status: Option<u8>) -> u8
 { 1 }
 
 #[total]
+pub fn one_out(status: Option<u8>, retries: u8) -> u8
+    requires { status ≢ None }
+    requires { status ≢ Some 17 }
+    ensures { result ≤ 99 }
+{ 0 }
+
+#[total]
+pub fn one_in(status: Option<u8>, retries: u8) -> u8
+    requires { status ≡ Some 17 }
+    ensures { result ≤ 99 }
+{ 0 }
+
+#[total]
+pub fn reserved(status: Option<u8>) -> u8
+    requires { status ≢ None }
+    requires { status ≢ Some 10 }
+    requires { status ≢ Some 20 }
+    requires { status ≢ Some 30 }
+    requires { status ≢ Some 40 }
+    requires { status ≢ Some 50 }
+    ensures { result ≤ 99 }
+{ 0 }
+
+#[total]
+pub fn later(status: Option<u8>) -> u8
+    requires { status ≢ Some 17 }
+    requires { status ≢ Some 42 }
+    requires { status ≡ Some 73 }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
 pub fn exact(x: u8) -> u8
     requires { x ≡ 86 }
     ensures { result ≡ x }
@@ -944,13 +1063,19 @@ pub fn impossible(x: u8) -> u8
 ''', encoding="utf-8")
             run = subprocess.run([sys.executable, str(TOOL), "strength", "--deny-loose", "--message-format", "json",
                                   "--compiler", real_compiler(), "--function", "first", "--function", "second",
-                                  "--function", "exact", "--function", "impossible"], cwd=package, capture_output=True,
+                                  "--function", "later", "--function", "exact", "--function", "impossible",
+                                  "--function", "one_in", "--function", "one_out", "--function", "reserved"],
+                                 cwd=package, capture_output=True,
                                  text=True, encoding="utf-8", timeout=1800)
             self.assertEqual(run.returncode, 101, run.stderr or run.stdout)
             found = {e["function"]: e for e in map(json.loads, run.stdout.splitlines())}
             self.assertEqual({f: e["verdict"] for f, e in found.items()},
-                             {"first": "loose", "second": "loose", "exact": "fixed", "impossible": "open"}, found)
-            for name, n in (("first", 73), ("second", 90)):
+                             {"first": "loose", "second": "loose", "later": "loose",
+                              "one_in": "loose", "one_out": "loose", "reserved": "loose",
+                              "exact": "fixed", "impossible": "open"}, found)
+            for name, n in (("one_in", 17), ("one_out", 0), ("reserved", 0)):
+                self.assertIn("status = Some(%d)" % n, found[name]["witness"]["inputs"])
+            for name, n in (("first", 73), ("second", 90), ("later", 73)):
                 w = found[name]["witness"]
                 self.assertEqual(w["inputs"], "status = Some(%d)" % n)
                 self.assertEqual({w["first"], w["second"]}, {"result = 0", "result = 1"})

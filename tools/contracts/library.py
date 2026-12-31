@@ -11,8 +11,9 @@
     python3 -B tools/contracts/library.py --check         # fail if a function is silent and not on the list
     python3 -B tools/contracts/library.py --write         # take off the list what is no longer true
 
-A function gives back its result, and the new value of each `&mut` parameter. For each of these the
-question is whether an `ensures` or a `spec` speaks of it. A function that gives back nothing isn't asked.
+A function gives back its result, and the new value of each `&mut` parameter or tuple field (`pair.0`,
+`pair.1`, ...). For each of these the question is whether an `ensures` or a `spec` speaks of it.
+A function that gives back nothing isn't asked.
 
 The files are parsed, and names are resolved through modules and `use`, so a function counts as public
 only if a path from outside the crate leads to it, or to its type. What a macro writes is read
@@ -373,6 +374,17 @@ def read_text(path):
     return text
 
 
+def module_path(marks, base):
+    """A literal #[path], relative to the file or the enclosing inline module."""
+    for mark in marks:
+        if mark.startswith('path = "') and mark.endswith('"'):
+            return os.path.normpath(os.path.join(base, mark[8:-1]))
+        raw = re.fullmatch(r'path = r(#*)"(.*)"\1', mark)
+        if raw:
+            return os.path.normpath(os.path.join(base, raw[2]))
+    return None
+
+
 class Library:
     """The module trees of the library's crates, with what each path leads to."""
 
@@ -384,6 +396,9 @@ class Library:
             if os.path.isfile(os.path.join(source, "lib.rt")):
                 self.crates[name] = self.load(os.path.join(source, "lib.rt"), source, (name,), None)
         self.reachable, self.seen = set(), set()
+        self.resolving = set()
+        self.import_cache = {}
+        self.cycles = 0
         for crate in self.crates.values():
             self.reach_module(crate)
         self.reach_signatures()
@@ -395,7 +410,7 @@ class Library:
             raise ValueError("the library's modules hold more than %d characters together" % MOST_CHARS)
         return self.fill(Module(name, parent), read_items(rt_tokens(text)), path, folder)
 
-    def fill(self, module, items, path, folder):
+    def fill(self, module, items, path, folder, *, inline=False):
         self.modules.append(module)
         if len(self.modules) > MOST_MODULES or len(module.path) > MOST_DEPTH:
             raise ValueError("%s: more than %d modules, or modules %d deep" % ("::".join(module.path), MOST_MODULES, MOST_DEPTH))
@@ -406,7 +421,7 @@ class Library:
                 for deeper in inner.items:
                     deeper.module, deeper.file = module, item.file
             if item.kind == "mod":
-                self.fill_child(module, item, path, folder)
+                self.fill_child(module, item, path, folder, folder if inline else os.path.dirname(path))
             elif item.kind == "use":
                 module.uses.append(item)
             elif item.kind == "extern":
@@ -418,17 +433,23 @@ class Library:
                     module.names.setdefault(item.name, item)
         return module
 
-    def fill_child(self, module, item, path, folder):
-        name, inner = module.path + (item.name,), os.path.join(folder, item.name)
+    def fill_child(self, module, item, path, folder, path_base):
+        # Outside an inline module a #[path] starts beside the source file,
+        # even when ordinary children would go under the file's stem.
+        given = module_path(item.marks, path_base)
+        name = module.path + (item.name,)
+        inner = given or os.path.join(folder, item.name)
         if item.is_inline:
-            child = self.fill(Module(name, module), item.items, path, inner)
+            child = self.fill(Module(name, module), item.items, path, inner, inline=True)
         else:
-            given = [m.split('"')[1] for m in item.marks if m.startswith('path = "')]
-            places = [os.path.join(os.path.dirname(path), given[0])] if given else [inner + ".rt", os.path.join(inner, "mod.rt")]
+            places = [inner] if given else [inner + ".rt", inner + ".rs", os.path.join(inner, "mod.rs"),
+                                             os.path.join(inner, "mod.rt")]
             found = next((p for p in places if os.path.isfile(p)), None)
             if found is None:
                 return
-            child = self.load(found, inner, name, module)
+            # A #[path] module owns the directory containing the chosen file,
+            # just as mod.rt does, not a directory named after its binding.
+            child = self.load(found, os.path.dirname(found) if given else inner, name, module)
         child.vis = item.vis
         module.children[item.name] = child
 
@@ -436,10 +457,32 @@ class Library:
 
     def lookup(self, module, name, depth=0):
         """What a name means in a module: a Module, an Item or None."""
-        if depth > 12:
-            return None
         if name in module.children or name in module.names:
             return module.children.get(name) or module.names[name]
+        key = (module, name)
+        if key in self.import_cache:
+            return self.import_cache[key]
+        if key in self.resolving:
+            self.cycles += 1
+            return None
+        if not self.resolving:
+            self.lookups = 0
+        self.lookups += 1
+        if self.lookups > MOST_MODULES:
+            raise ValueError("too many import lookups while resolving %s" % name)
+        self.resolving.add(key)
+        cycles = self.cycles
+        try:
+            found = self.imported(module, name, depth)
+        finally:
+            self.resolving.remove(key)
+        # A result obtained by skipping an ancestor may depend on the route.
+        # Other results, including misses in a diamond, are reusable.
+        if cycles == self.cycles:
+            self.import_cache[key] = found
+        return found
+
+    def imported(self, module, name, depth):
         leaves = [leaf for use in module.uses for leaf in use.leaves]
         for bound, target in leaves:
             if bound == name:
@@ -455,20 +498,30 @@ class Library:
 
     def resolve(self, module, path, depth=0):
         """What a path leads to from a module."""
+        rooted = len(path) > 1 and path[0] == ""
         path = [p for p in path if p]
         path = path[:-1] if path[-1:] == ["self"] else path
         place = module
         for n, part in enumerate(path):
-            if depth > 12 or place is None or not isinstance(place, Module):
+            if depth > MOST_DEPTH * 2:
+                raise ValueError("too many imports while resolving %s" % "::".join(path))
+            if not isinstance(place, Module):
                 return None
             if part in ("crate", "$crate"):
                 place = self.crates.get(module.path[0])
             elif part == "super":
                 place = place.parent
+            elif rooted and n == 0:
+                place = self.crates.get(part)
             elif part != "self":
                 found = self.lookup(place, part, depth + 1)
-                if found is None and n == 0:
-                    found = self.crates.get(part) or self.of_prelude(module, part, depth)
+                if n == 0:
+                    # A value reached through a glob (alloc::alloc::alloc, for
+                    # instance) cannot be the module prefix of another import.
+                    if len(path) > 1 and not isinstance(found, Module) and part in self.crates:
+                        found = self.crates[part]
+                    elif found is None:
+                        found = self.crates.get(part) or self.of_prelude(module, part, depth)
                 place = found
         return place
 
@@ -644,26 +697,60 @@ def is_vacuous(value):
     )
 
 
+def ungroup_type(ty):
+    """Remove grouping parentheses, not tuples, even one-tuples."""
+    while ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
+        inner = ty[1:-1]
+        if not inner or inner[-1][0] == "," or len(split(inner)) != 1:
+            break
+        ty = inner
+    return ty
+
+
+def loan_outputs(name, ty):
+    """Project tuples passed by value. A reference or a named type stops the walk."""
+    pending = [(name, ty)]
+    while pending:
+        name, ty = pending.pop()
+        ty = ungroup_type(ty)
+        if ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
+            fields = split(ty[1:-1])
+            for index in reversed(range(len(fields))):
+                pending.append((f"{name}.{index}", fields[index]))
+            continue
+        # Pin<&mut T> can name any parameter, not just the receiver.
+        for i, (token, _) in enumerate(ty):
+            if token == "<":
+                end = i - 2 if i >= 2 and ty[i - 2][0] == ty[i - 1][0] == ":" else i
+                if end and ty[end - 1][0] == "Pin" and ty[-1][0] == ">" and angle_end(ty, i) == len(ty):
+                    ty = ungroup_type(ty[i + 1 : -1])
+                break
+            if token != ":" and not is_name(token):
+                break
+        of = [t for t, _ in ty]
+        if of[:1] != ["&"]:
+            continue
+        start = 3 if of[1:2] == ["'"] else 1
+        if of[start : start + 1] == ["mut"] or of[start : start + 2] == ["pin", "mut"]:
+            yield name
+
+
 def outputs_of(fn):
-    """What the function gives back: `result`, and each `&mut` parameter by its name."""
+    """What the function gives back: `result`, and each mutable loan by its path."""
     returns = [t for t, _ in fn.returns]
     out = [] if returns in ([], ["(", ")"], ["!"]) else ["result"]
     for parameter in fn.parameters:
+        parameter = parameter[after_attributes(parameter):]
         words = [t for t, _ in parameter]
         if ":" in words:
             cut = words.index(":")
-            name, of = [w for w in words[:cut] if w not in ("mut", "ref")], words[cut + 1 :]
+            name, ty = [w for w in words[:cut] if w not in ("mut", "ref")], parameter[cut + 1 :]
         elif "self" in words:
-            name, of = ["self"], words[: words.index("self")]
+            name, ty = ["self"], parameter[: words.index("self")]
         else:
             continue
-        while of[:1] == ["("]:
-            of = of[1:]
-        if of[1:2] == ["'"]:
-            of = of[:1] + of[3:]
-        is_pinned = name == ["self"] and "Pin" in of and any(of[i : i + 2] == ["&", "mut"] or of[i] == "&" and of[i + 3 : i + 4] == ["mut"] for i in range(len(of)))
-        if len(name) == 1 and (of[:2] == ["&", "mut"] or is_pinned):
-            out += name
+        if len(name) == 1:
+            out.extend(loan_outputs(name[0], ty))
     return out
 
 
@@ -691,12 +778,36 @@ def ends_lambda(toks, i):
 def speaks_of(toks, name):
     """Whether the text names an output, or a part of its raw form, as in `result-model`. A `x.old` is what the
     parameter was, so it doesn't count."""
+    root, *fields = name.split(".")
     for i, t in enumerate(toks):
-        before, after = toks[i - 1] if i else "", toks[i + 1 : i + 3]
-        if t.strip("«»") != name or before == "-" or before == "." and not ends_lambda(toks, i - 1):
+        if t.strip("«»") != root:
             continue
-        if name == "result" or after[:1] != ["-"] and after != [".", "old"] or after in (["-", "model"], ["-", "source"]):
-            return True
+        before = toks[i - 1] if i else ""
+        if before == "-" or before == "." and not ends_lambda(toks, i - 1):
+            continue
+        # Passing the whole tuple to a predicate names all its loans. A
+        # projection names only that branch, and `pair.0.old` names no output.
+        # Only peel parentheses opened directly around this path. In
+        # `(predicate p).0` the projection belongs to the predicate's result.
+        left, j = i, i + 1
+        for field in [*fields, None]:
+            while left and toks[left - 1] == "(" and j < len(toks) and toks[j] == ")":
+                left -= 1
+                j += 1
+            after = toks[j : j + 2]
+            if name == "result" or after in (["-", "model"], ["-", "source"]):
+                return True
+            if after[:1] != ["."]:
+                if after[:1] != ["-"]:
+                    return True
+                break
+            if field is None:
+                if after != [".", "old"]:
+                    return True
+                break
+            if after != [".", field]:
+                break
+            j += 2
     return False
 
 
@@ -838,6 +949,29 @@ def counts(rows):
 
 # ---------------------------------------------------------------- how often they are called
 
+def call_sites(words):
+    """Yield (name index, owner) at each `(`. Match nested or unfinished ::<...> in one pass."""
+    angles, floors, owners = [], [0], {}
+    for i, word in enumerate(words):
+        if word == "(" and i:
+            at = owners.get(i - 1, i - 1)
+            if is_name(words[at]):
+                if at and words[at - 1] == ".":
+                    yield at, None
+                elif at >= 3 and words[at - 1] == words[at - 2] == ":":
+                    yield at, words[owners.get(at - 3, at - 3)]
+        if word in OPEN:
+            floors.append(len(angles))
+        elif word in CLOSE and len(floors) > 1:
+            del angles[floors.pop():]
+        elif word == "<":
+            angles.append(i)
+        elif word == ">" and len(angles) > floors[-1] and words[i - 1] != "-":
+            start = angles.pop()
+            if start >= 3 and words[start - 1] == words[start - 2] == ":" and is_name(words[start - 3]):
+                owners[i] = start - 3
+
+
 def count_calls(folders):
     """The calls in the folders' .rs and .rt files: after a dot by name, and after `Owner::` by both names."""
     dot, qualified = {}, {}
@@ -847,16 +981,16 @@ def count_calls(folders):
             if not name.endswith((".rs", ".rt")):
                 continue
             try:
-                toks = [t for t, _ in rt_tokens(read_text(os.path.join(where, name)))]
+                words = [t for t, _ in rt_tokens(read_text(os.path.join(where, name)))]
             except (OSError, UnicodeDecodeError):
                 continue
-            for i in range(1, len(toks) - 1):
-                if toks[i + 1] != "(" and toks[i + 1 : i + 4] != [":", ":", "<"] or not is_name(toks[i]):
-                    continue
-                if toks[i - 1] == ".":
-                    dot[toks[i]] = dot.get(toks[i], 0) + 1
-                elif i > 2 and toks[i - 1] == toks[i - 2] == ":":
-                    qualified[toks[i - 3], toks[i]] = qualified.get((toks[i - 3], toks[i]), 0) + 1
+            for at, owner in call_sites(words):
+                if owner is None:
+                    method = words[at]
+                    dot[method] = dot.get(method, 0) + 1
+                else:
+                    key = (owner, words[at])
+                    qualified[key] = qualified.get(key, 0) + 1
     return dot, qualified
 
 
@@ -889,7 +1023,11 @@ def main(argv):
     ap.add_argument("--check", action="store_true", help="compare with silent.txt")
     ap.add_argument("--write", action="store_true", help="shorten silent.txt and write LIBRARY.md")
     args = ap.parse_args(argv)
-    rows = survey(args.root) if os.path.isdir(args.root) else []
+    try:
+        rows = survey(args.root) if os.path.isdir(args.root) else []
+    except (ValueError, OSError) as err:
+        print(f"error: {err}")
+        return 1
     if not rows:  # a typo, or a library that moved: no survey passes empty, and --write must not empty the list
         print(f"error: {args.root}: " + ("no public function found there" if os.path.isdir(args.root)
                                          else "library folder does not exist"))
