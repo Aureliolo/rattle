@@ -329,6 +329,10 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
                 end = over(toks, end) if toks[end][0] in OPEN else end + 1
                 if has_ended:
                     break
+            # Discriminants, array lengths and const arguments may contain
+            # blocks with local functions. A bare fn pointer has no name.
+            if not _is_test_marked(marks):
+                out.extend(_parse_body_items(toks[i + 2 : end]))
             marks = set()
             i = end if end > 0 and toks[end - 1][0] == "}" and t in ("struct", "enum", "union") else end + 1
             continue

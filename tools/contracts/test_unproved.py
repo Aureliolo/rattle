@@ -224,6 +224,23 @@ class UnprovedTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_local_functions_in_type_level_const_blocks(self) -> None:
+        source = """
+type Buffer = [u8; { const fn size() -> usize { 4 } size() }];
+struct Block { data: [u8; { fn align() {} 8 }], callback: fn(u8) -> u8 }
+enum Kind { One = { const fn tag() -> u8 { 1 } tag() } }
+#[cfg(test)] struct Example([u8; { fn test_only() {} 2 }]);
+type Other = [u8; make!({ fn in_tokens() {} })];
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD, "gpu/src/lib.rt": source,
+                              "core/BUILD.bazel": 'rattle_library(name="core", unproved=["raw"])',
+                              "core/src/lib.rt": "mod raw;", "core/src/raw.rt": source})
+            self.assertEqual(unproved.scan_library(root), {
+                (crate, region, file, name): 1
+                for crate, region, file in [("gpu", "proved = False", "lib.rt"), ("core", "raw", "raw.rt")]
+                for name in ("size", "align", "tag")
+            })
     def test_same_count_name_swap_fails(self) -> None:
         tmp, root, lockfile = self.build_fixture()
         try:
