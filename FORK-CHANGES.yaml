@@ -2301,16 +2301,16 @@ files:
   - {"path": "rattle/compiler/resolve/src/macros/helpers.rt", "change": "edited", "why": "The resolver says the attribute macro's sentence for a name that is a path (#6)"}
   - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Tests for the attribute macro's sentence on a name that is a path (#6)"}
   - {"path": "rattle/compiler/syntax/expand/src/erase/attribute.rt", "change": "edited", "why": "In a `.rt` file an `X::skip` that is not a formatter's is kept, so the resolver refuses the name instead of the eraser dropping it without a word (#6)"}
-  - {"path": "rattle/library/alloc/proofs/Alloc/Global.antt", "change": "edited", "why": "A block that `Global` shrinks to no bytes is given back (from Open Rattle)"}
-  - {"path": "rattle/compiler/proving/proof-terms/tests/unsupported/borrows/src/lib.rt", "change": "edited", "why": "The test of the limit on a kept `&pin mut` parameter (from Open Rattle)"}
-  - {"path": "antt/crates/antt-refiner/src/matches/again.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-refiner/src/matches/drive.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-matches/src/model/mod.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-matches/src/rec.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-matches/src/state.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-matches/src/text.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-matches/src/tree.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-matches/src/tree/leaf.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-values/src/term.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/names.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
-  - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (from Open Rattle)"}
+  - {"path": "rattle/library/alloc/proofs/Alloc/Global.antt", "change": "edited", "why": "A block that `Global` shrinks to no bytes is given back (Rishi Jindal; the commit names its origin)"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/unsupported/borrows/src/lib.rt", "change": "edited", "why": "The test of the limit on a kept `&pin mut` parameter (Farouk Umar; the commit names its origin)"}
+  - {"path": "antt/crates/antt-refiner/src/matches/again.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-refiner/src/matches/drive.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-matches/src/model/mod.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-matches/src/rec.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-matches/src/state.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-matches/src/text.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-matches/src/tree.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-matches/src/tree/leaf.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-values/src/term.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/names.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
