@@ -1096,6 +1096,9 @@ CONTROLS = [
      "test_stack_rows", "test_a_test_that_is_not_in_the_crate_is_named"),
     (".github/scripts/stack_rows.py", '            if "tests::" in name:', "            if False:",
      "test_stack_rows", "test_a_name_with_its_module_of_tests_is_named"),
+    # --- the compiler build must not wait for the script tests again
+    (WF, "    needs: [plan, rattle-stamp, stage1-repo, stage1-workflows, stage1-rust,", "    needs: [plan, rattle-stamp, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust,",
+     "test_plan", "test_the_compiler_build_does_not_wait_for_the_script_tests_and_a_red_one_still_blocks_the_merge"),
     # --- workflow_rules.py: the new rules
     (CI + "workflow_rules.py", "            if writes and not (cond and guarded(cond.group(1))):", "            if False:",
      "test_workflow_rules", ("test_a_write_job_that_a_pull_request_can_start_is_refused", "test_a_guard_that_only_looks_like_one_is_refused",
