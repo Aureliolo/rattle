@@ -1969,8 +1969,8 @@ files:
   - {"path": "rattle/library/std/src/lang/rust/lists.rt", "change": "edited", "why": "The same for the Rust dialect's `sort`, `sort_by_key`, `sort_by_cached_key` and the `binary_search` of `VecDeque` (#235)"}
   - {"path": "rattle/library/std/specs/Collections/RawMap.antt", "change": "edited", "why": "Words for a change of a hash table whose keys have no laws: `Has`, `Reorders`, `Replaces`, `Adds`, `Loses` (#235); `LendsValue` for an entry of that table (#17)"}
   - {"path": "rattle/library/std/src/lang/rust/collections.rt", "change": "edited", "why": "Describe the slot guarantee for the dialect's hash map entries (#17)"}
-  - {"path": "rattle/library/std/tests/collections/hash_entries/src/lib.rt", "change": "edited", "why": "Callers of the dialect's entry methods, including modify then insert (#17)"}
-  - {"path": "rattle/library/std/tests/collections/hash_entries/proofs/Lib.antt", "change": "edited", "why": "Prove the two callers that follow a write at the same slot (#17)"}
+  - {"path": "rattle/library/std/tests/collections/hash_entries/src/lib.rt", "change": "edited", "why": "Callers of the dialect's entry methods, including a write through the loan after modify or insert (#17)"}
+  - {"path": "rattle/library/std/tests/collections/hash_entries/proofs/Lib.antt", "change": "edited", "why": "Follow the slot and its key through the write on either branch (#17)"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/sync/errors.rt", "change": "edited", "why": "Contracts for the Rust dialect's `PoisonError`: it holds the guard that it was made with (#235)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/btree_map/raw_entry.rt", "change": "edited", "why": "Contracts for the entries of the Rust dialect's `BTreeMap`: which key and value they give, and that a new value goes to the same place (#235)"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/sync/mutex.rt", "change": "edited", "why": "Contracts for the Rust dialect's `Mutex`: a lock is never poisoned, and `try_lock` fails only because it is taken (#235)"}
