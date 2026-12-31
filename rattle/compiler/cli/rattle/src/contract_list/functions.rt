@@ -70,22 +70,13 @@ pub fn line<'a>(
         .list("clauses", &clauses)
         .text_or_null("contract_from", declared.map(|it| it.item().path().as_str()))
         .flag("clauses_complete", !matches!(contract, Some(None)));
-    if let Some(lifetime) = borrow_of(result) {
+    if let Some(lifetime) = names::borrow_of(result) {
         line = line.json("borrow_lifetimes", &borrow_lifetimes(function, lifetime));
     }
     let antt = Object::new()
         .text("module", &module_of(function))
         .text("name", &statements::name_of(function.item().path()));
     Some((line.json("antt", &antt.end()).end(), count))
-}
-
-/// Only the outer borrow. A lifetime inside a function pointer can belong to another binder.
-#[never_panics]
-fn borrow_of(ty: TypeRef<'_>) -> Option<Lifetime> {
-    match (names::mode_of(ty), ty.lifetimes()) {
-        ("shared" | "mutable" | "pinned", [lifetime]) => Some(*lifetime),
-        _ => None,
-    }
 }
 
 #[never_panics]
@@ -102,7 +93,7 @@ fn lifetime_json(lifetime: Lifetime) -> String {
 fn borrow_lifetimes(function: FunctionRef<'_>, result: Lifetime) -> String {
     let (mut inputs, mut bounds) = (Vec::new(), Vec::new());
     for ty in function.signature().parameters() {
-        inputs.push(match borrow_of(ty) {
+        inputs.push(match names::borrow_of(ty) {
             Some(lifetime) => lifetime_json(lifetime),
             None => String::from("null"),
         });

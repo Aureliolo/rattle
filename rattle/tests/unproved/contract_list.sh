@@ -110,6 +110,9 @@ pub fn both<'a>(x: &'a u16, y: &'a u16) -> &'a u16 { x }
 pub fn shorten<'a, 'b: 'a>(x: &'b str) -> &'a str { x }
 pub fn keep(f: fn(&u16) -> &u16, x: &mut u16) -> &mut u16 { x }
 pub fn wrap(x: &u16) -> Option<&u16> { Some(x) }
+pub fn pinned<'a>(x: &'a pin const u16) -> &'a pin const u16 { x }
+pub fn slices<'a, 'b>(x: &'a pin const [u16], y: &'b pin mut [u16]) -> &'b pin mut [u16] { y }
+pub fn shared_slice(x: &pin const [u16]) -> &pin const [u16] { x }
 pub struct Row(u16);
 impl Row {
     pub fn item(&self, y: &u16) -> &u16 { &self.0 }
@@ -125,8 +128,12 @@ loan both '"parameters":[0,0],"result":0,"outlives":[]'
 loan shorten '"parameters":[1],"result":0,"outlives":[{"longer":1,"shorter":0}]'
 loan keep '"parameters":[null,0],"result":0,"outlives":[]'
 loan impl-Row::item '"parameters":[0,1],"result":0,"outlives":[]'
-! grep -F '"path":"one_of_each::marks::wrap"' loans.jsonl | grep -qF '"borrow_lifetimes"' ||
-    fail "a reference inside an Option is not an outer borrow"
+loan pinned '"parameters":[0],"result":0,"outlives":[]'
+loan slices '"parameters":[0,1],"result":1,"outlives":[]'
+loan shared_slice '"parameters":[0],"result":0,"outlives":[]'
+wrap=$(grep -F '"path":"one_of_each::marks::wrap"' loans.jsonl)
+[[ $wrap != *$'\n'* && $wrap != *'"borrow_lifetimes"'* ]] ||
+    fail "expected one wrap without an outer borrow"
 
 # With its tests, the list has two functions more, and says that only the tests have them.
 contracts whole tests.jsonl --tests
