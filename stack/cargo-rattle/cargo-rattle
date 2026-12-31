@@ -16921,28 +16921,26 @@ def _st_number(text):
     return int(text.replace("_", ""), 16 if text.startswith("0x") else 10)
 
 
-def _st_constants(text, items, consts, aliases):
-    """`consts` gets {name: [values]} of the constants that are written as a plain number, and `aliases` {name: [the other
-    ones' names]} of those that name another. Two modules may each have a constant of one name, and both count. ITEMS are
-    the file's, so a comment or a string has none."""
+def _st_constants(text, items, consts, aliases, firsts):
+    """`consts` gets {name: [values]} of the constants that are written as a plain number, `firsts` {name: the last one},
+    and `aliases` {name: [the other ones' names]} of those that name another. Two modules may each have a constant of one
+    name, and both count, up to the number of rounds. ITEMS are the file's, so a comment or a string has none."""
     for it in items:
         if it.group("{"):
-            _st_constants(text, it.items, consts, aliases)
+            _st_constants(text, it.items, consts, aliases, firsts)
         elif it.is_("const"):
-            for found, kept, read in ((_ST_CONST, consts, _st_number), (_ST_ALIAS, aliases, str)):
-                if m := found.match(text, it.start):
-                    kept[m[1]] = [v for v in kept.get(m[1], []) if v != read(m[2])] + [read(m[2])]
+            if m := _ST_CONST.match(text, it.start):
+                value = firsts[m[1]] = _st_number(m[2])
+                consts[m[1]] = ([v for v in consts.get(m[1], []) if v != value] + [value])[-_ST_TURNS:]
+            elif m := _ST_ALIAS.match(text, it.start):
+                aliases[m[1]] = [v for v in aliases.get(m[1], []) if v != m[2]] + [m[2]]
 
 
-def _st_follow_aliases(consts, aliases):
-    """Give each constant that names another the values of that one, also over several steps. What the last such line gives
-    is the last one read, and the rest go before what is there: the last value is the one that is tried first. Only the
-    values that a round can try are kept, or a file with thousands of one name would take minutes."""
-    for name, others in aliases.items():
-        if values := consts.get(others[-1]):
-            consts[name] = [v for v in consts.get(name, []) if v != values[-1]] + [values[-1]]
-    for name, values in consts.items():
-        consts[name] = values[-_ST_TURNS:]
+def _st_follow_aliases(consts, aliases, firsts):
+    """Give each constant that names another the values of that one, also over several steps. The one of `firsts` stays the
+    last, which is tried first, and the rest go before what is there. Only the values that a round can try are kept."""
+    for name, first in firsts.items():
+        consts[name] = ([v for v in consts.get(name, []) if v != first] + [first])[-_ST_TURNS:]
     grew = True
     while grew:
         grew = False
@@ -17997,8 +17995,8 @@ def _st_examples(job, name, canary, made, out, fixed_inputs):
             allowed = []
         verdict.examples = {"inputs": _st_inputs(f, values), "allowed": allowed, "excluded": None}
         trials[f] = []
-        numbers = [n for turn in range(_ST_TURNS) for n in _st_numbers(f, make.types.consts, turn)]
-        for n, x in enumerate(_st_integers(f.returns, numbers)):
+        rounds = [_st_integers(f.returns, _st_numbers(f, make.types.consts, turn)) for turn in range(_ST_TURNS)]
+        for n, x in enumerate(dict.fromkeys(x for one in rounds for x in one)):
             if x in allowed:
                 continue
             yes, no = (f"strength_{f.number}_{tag}{n}" for tag in ("allow", "exclude"))
@@ -18071,7 +18069,7 @@ def _st_run(args, work):
         job.prepare(job.project.crates[name])
     found, passed_over, number = {}, 0, 0
     defs, models = {}, set()  # of every package, as one crate's function may take another's type
-    consts, aliases, enums = {}, {}, {}
+    consts, aliases, firsts, enums = {}, {}, {}, {}
     for name in order:
         crate = job.items[name]["crate"]
         functions, structs, closed, own = [], {}, set(), {}
@@ -18082,8 +18080,8 @@ def _st_run(args, work):
             job.pristine[name, path] = text
             try:
                 items = _st_read(text)
-                _st_constants(text, items, consts, aliases)
-                _st_follow_aliases(consts, aliases)
+                _st_constants(text, items, consts, aliases, firsts)
+                firsts.update((c, firsts[others[-1]]) for c, others in aliases.items() if others[-1] in firsts)
                 _st_enums(text, items, found=own)
                 _st_definitions(text, items, defs=defs, models=models)
             except _StUnreadable as why:
@@ -18116,6 +18114,7 @@ def _st_run(args, work):
             if twins.count((f.prefix, f.name)) > 1:
                 f.unsupported = f.unsupported or "two functions have this name (`cfg`?): which one a call means isn't read"
         found[name] = (functions, _StTypes(structs, [], consts, closed, defs, models, _st_merge_enums(enums, own), ctors))
+    _st_follow_aliases(consts, aliases, firsts)
     if args.list:
         for name, (functions, _) in found.items():
             for f in functions:
