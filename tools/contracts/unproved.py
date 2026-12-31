@@ -157,9 +157,16 @@ def read_library_rules(root: str = LIBRARY) -> list[LibraryRule]:
             continue
         crate_dir = os.path.join(root, entry)
         build_path = os.path.join(crate_dir, "BUILD.bazel")
-        if not os.path.isdir(crate_dir) or not os.path.isfile(build_path):
+        if not os.path.isdir(crate_dir):
             continue
-        tree = ast.parse(read_text(build_path), filename=build_path)
+        if not os.path.isfile(build_path):
+            if os.path.isdir(os.path.join(crate_dir, "src")):
+                raise ValueError(f"{build_path}: missing build file for library sources")
+            continue
+        try:
+            tree = ast.parse(read_text(build_path), filename=build_path)
+        except SyntaxError as exc:
+            raise ValueError(f"{build_path}:{exc.lineno}: {exc.msg}") from exc
         rule_names: set[str] = {"rattle_library"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load":
@@ -458,20 +465,25 @@ class _CrateScanner:
         return os.path.relpath(path, self.src_dir).replace(os.sep, "/")
 
     def _scan_whole_crate(self) -> None:
-        if not os.path.isdir(self.src_dir):
-            return
-        for dirpath, dirnames, filenames in os.walk(self.src_dir):
+        def failed(error):
+            raise error
+
+        found = False
+        for dirpath, dirnames, filenames in os.walk(self.src_dir, onerror=failed):
             dirnames.sort()
             for filename in sorted(filenames):
                 if not filename.endswith(SOURCE_EXTS):
                     continue
                 path = os.path.join(dirpath, filename)
+                found = True
                 items = parse_items(rt_tokens(self._read(path)))
                 names: list[str] = []
                 _collect_fn_names(items, names, descend_mods=True)
                 rel = self._rel_file(path)
                 for fn_name in names:
                     self.counts[(self.rule.crate, WHOLE_CRATE_REGION, rel, fn_name)] += 1
+        if not found:
+            raise ValueError(f"{self.src_dir}: no source files in an unproved crate")
 
     def _load_file(self, path: str, folder: str, mod_path: tuple[str, ...]) -> None:
         norm = os.path.normpath(path)
@@ -527,8 +539,14 @@ class _CrateScanner:
 
 def scan_library(root: str = LIBRARY) -> dict[EntryKey, int]:
     """Count all named `fn` declarations covered by `unproved` or `proved = False` under `root`."""
+    return _scan_rules(root, read_library_rules(root))
+
+
+def _scan_rules(root: str, rules: Sequence[LibraryRule]) -> dict[EntryKey, int]:
     total: Counter[EntryKey] = Counter()
-    for rule in read_library_rules(root):
+    if not rules:
+        raise ValueError(f"{root}: no rattle_library rules found")
+    for rule in rules:
         scanner = _CrateScanner(rule)
         scanner.scan()
         total.update(scanner.counts)
@@ -683,8 +701,9 @@ def main(argv: Sequence[str]) -> int:
     args = ap.parse_args(argv)
 
     try:
-        actual = scan_library(args.root)
-    except ValueError as err:
+        rules = read_library_rules(args.root)
+        actual = _scan_rules(args.root, rules)
+    except (OSError, ValueError) as err:
         print(f"error: {err}")
         return 1
 
@@ -697,6 +716,13 @@ def main(argv: Sequence[str]) -> int:
         if parse_errors:
             for parse_err in parse_errors:
                 print(f"error: {parse_err}")
+            return 1
+        # No rule for an entire crate can mean a sparse checkout. A rule with
+        # no exceptions, on the other hand, can legitimately shed its last row.
+        missing = {row.crate for row in rows} - {rule.crate for rule in rules}
+        if missing:
+            print("error: no library rule for locked crate(s): " + ", ".join(sorted(missing))
+                  + "; check the source tree or remove retired crates from the lock by hand")
             return 1
         shrunk = shrink_rows(actual, rows)
         write_text(args.lockfile, format_lockfile(shrunk))

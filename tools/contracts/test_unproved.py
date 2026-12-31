@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import unproved  # noqa: E402
@@ -273,6 +274,79 @@ class UnprovedTests(unittest.TestCase):
             self.assertEqual(by_key[("core", "ptr-unproved", "ptr/unproved.rt", "read_volatile")].reason, "existing exception")
         finally:
             tmp.cleanup()
+
+    def test_an_unreadable_subdirectory_is_not_a_removal(self):
+        tmp, root, lock = self.build_fixture()
+        self.addCleanup(tmp.cleanup)
+        with open(lock, encoding="utf-8") as f:
+            before = f.read()
+
+        def partial(folder, *, onerror=None):
+            yield folder, ["below"], ["lib.rt"]
+            if onerror:
+                onerror(PermissionError("cannot read below"))
+
+        with mock.patch.object(os, "walk", partial):
+            for flag in ("--write", "--check"):
+                code, text = self.run_cli(root, lock, flag)
+                self.assertEqual(code, 1)
+                self.assertIn("cannot read below", text)
+                with open(lock, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), before)
+
+    def test_a_missing_build_file_with_other_rules_left_is_not_a_removal(self):
+        tmp, root, lock = self.build_fixture()
+        self.addCleanup(tmp.cleanup)
+        with open(lock, encoding="utf-8") as f:
+            before = f.read()
+        os.remove(os.path.join(root, "gpu/BUILD.bazel"))
+        for flag in ("--write", "--check"):
+            code, text = self.run_cli(root, lock, flag)
+            self.assertEqual(code, 1)
+            self.assertIn("BUILD.bazel", text)
+            with open(lock, encoding="utf-8") as f:
+                self.assertEqual(f.read(), before)
+
+    def test_a_missing_locked_crate_needs_an_explicit_removal(self):
+        tmp, root, lock = self.build_fixture()
+        self.addCleanup(tmp.cleanup)
+        with open(lock, "rb") as f:
+            before = f.read()
+        make_files(root, {"gpu/BUILD.bazel": ""})
+        for damage in ("empty rule", "missing crate"):
+            with self.subTest(damage=damage):
+                if damage == "missing crate":
+                    os.rename(os.path.join(root, "gpu"), os.path.join(tmp.name, "elsewhere"))
+                code, text = self.run_cli(root, lock, "--write")
+                self.assertEqual(code, 1)
+                self.assertIn("locked crate(s): gpu", text)
+                with open(lock, "rb") as f:
+                    self.assertEqual(f.read(), before)
+        make_files(root, {"gpu/BUILD.bazel": 'rattle_library(name="gpu")', "gpu/src/lib.rt": "pub fn checked() {}"})
+        self.assertEqual(self.run_cli(root, lock, "--write")[0], 0)
+        rows, errors = unproved.read_lockfile(lock)
+        self.assertFalse(errors)
+        self.assertEqual({row.crate for row in rows}, {"core", "std"})
+    def test_incomplete_input_cannot_shrink_the_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "library")
+            os.mkdir(root)
+            lockfile = os.path.join(tmp, "lock")
+            original = "gpu | proved = False | lib.rt | f | 1 | keep\n"
+            make_files(tmp, {"lock": original})
+            for files, message in [({}, "no rattle_library"), ({"gpu/BUILD.bazel": "bad("}, "BUILD.bazel:1"),
+                                   ({"gpu/BUILD.bazel": GPU_BUILD}, "src"), ({"gpu/src/notes": "x"}, "no source")]:
+                make_files(root, files)
+                for flag in ("--check", "--write"):
+                    code, text = self.run_cli(root, lockfile, flag)
+                    self.assertEqual(code, 1)
+                    self.assertIn(message, text)
+                    with open(lockfile, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), original)
+            # An actual library with no remaining exceptions is different.
+            make_files(root, {"gpu/src/lib.rt": "pub struct Token;"})
+            self.assertEqual(self.run_cli(root, lockfile, "--write")[0], 0)
+            self.assertEqual(unproved.read_lockfile(lockfile), ([], []))
 
     def test_write_never_adds_entries_or_raises_counts(self) -> None:
         tmp, root, lockfile = self.build_fixture()
