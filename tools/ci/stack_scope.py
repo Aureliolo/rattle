@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Rattle Foundation contributors
+# Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Which stack/ crates a pull request's negative controls cover, and on how many runners.
 
