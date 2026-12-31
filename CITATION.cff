@@ -7,8 +7,10 @@ type: software
 authors:
   - name: "Rattle Foundation contributors"
     website: "https://github.com/rattle-foundation/rattle/graphs/contributors"
+  - name: "Open Rattle contributors"
+    website: "https://github.com/openrattleorg/rattle"
   - name: "Anthropic PBC"
 repository-code: "https://github.com/rattle-foundation/rattle"
 url: "https://rattlefoundation.org/"
 license: Apache-2.0
-abstract: "Rattle is a programming language that proves your code does what you say it does. This is a modified version of Anthropic's Rattle, maintained by volunteers."
+abstract: "Rattle is a programming language that proves your code does what you say it does. This is a modified version of Anthropic's Rattle and of Open Rattle, maintained by volunteers."
