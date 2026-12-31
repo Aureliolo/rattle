@@ -24,9 +24,9 @@ The Rattle Foundation has no token.
 Apache 2.0 asks for four things when you pass it on:
 
 - Give a copy of the [license](../LICENSE) with it.
-- Keep the copyright, patent, trademark and attribution notices in the files.
+- In source you distribute, keep the copyright, patent, trademark and attribution notices that apply to the parts you took.
 - Carry over the parts of [NOTICE](../NOTICE) that belong to what you took.
-- Mark the files that you changed.
+- Put a prominent notice in each modified file saying that you changed it.
 
 A link to the pull request that you took it from is not required, but it helps your readers, and the people who wrote it.
 
