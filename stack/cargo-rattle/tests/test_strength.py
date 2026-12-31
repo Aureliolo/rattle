@@ -17,6 +17,7 @@ Run: python3 -m unittest discover -s tests -p test_strength.py -v
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -164,12 +165,112 @@ pub fn f(x: u32) -> u8
 """
         [f], _ = cargo_rattle._st_functions(source, Path("lib.rt"))
         constants, aliases = {}, {}
-        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), constants, aliases)
-        self.assertEqual(constants, {"LIMIT": 73, "MOST": 16, "MASK": 15})
-        self.assertEqual(aliases, {"SIZE": "MOST"})
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), constants, aliases, {})
+        self.assertEqual(constants, {"LIMIT": [73], "MOST": [16], "MASK": [15]})
+        self.assertEqual(aliases, {"SIZE": ["MOST"]})
         types = cargo_rattle._StTypes({}, [], constants).for_function(f)
         self.assertEqual(types.numbers, [1000, 256, 73, 1])
+        self.assertEqual(cargo_rattle._st_numbers(f, {"LIMIT": [17, 73]}), [1000, 256, 73, 1])  # the last one that was read
+        self.assertEqual(cargo_rattle._st_numbers(f, {}), [1000, 256, 1])
         self.assertIn((73,), types.product([types.values("u32")], most=60))
+
+    def turns_of(self, constants, kind, clause):
+        """The values of KIND that a contract with CLAUSE is tried with, round by round, in a crate with CONSTANTS."""
+        source = constants + "\npub fn f(x: %s) -> u8\n    requires { %s }\n{ 1 }\n" % (kind, clause)
+        [f], _ = cargo_rattle._st_functions(source, Path("lib.rt"))
+        found, aliases, firsts = {}, {}, {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), found, aliases, firsts)
+        firsts.update((c, firsts[o[-1]]) for c, o in aliases.items() if o[-1] in firsts)  # as after each file
+        cargo_rattle._st_follow_aliases(found, aliases, firsts)
+        return [local.values(kind) for local in cargo_rattle._StTypes({}, [], found).turns(f, [kind])]
+
+    def test_each_value_of_a_constants_name_has_a_round_of_its_own(self):
+        small, large = "pub mod small { pub const LIMIT: u8 = 73; }", "pub mod large { pub const LIMIT: u8 = 17; }"
+        with_17, with_73 = [0, 1, -1, 2, 17, 16, 18, 127, -128], [0, 1, -1, 2, 73, 72, 74, 127, -128]
+        for source, wanted in ((small + large, [with_17, with_73]), (large + small, [with_73, with_17]),
+                               (small + small, [with_73]), (small + large + small, [with_73, with_17]),
+                               (large + small * 3, [with_73, with_17]),  # one value three times is one of the three
+                               (small + "// const LIMIT: u8 = 17;", [with_73])):
+            self.assertEqual(self.turns_of(source, "i8", "x ≡ types.small-LIMIT"), wanted, source)
+        self.assertEqual(len(self.turns_of(small + large, "i8", "x ≡ 5")), 1)  # nothing here changes with them
+        many = "".join("mod m%d { pub const LIMIT: u8 = %d; }" % (n, n) for n in range(10, 20))
+        self.assertEqual([values[3] for values in self.turns_of(many, "u8", "x ≢ types.m10-LIMIT")], [19, 18, 17])
+
+    def constants_of(self, **files):
+        """The values of the constants of a crate with these files, as its functions get them."""
+        class Stop(Exception):
+            pass
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "src"
+            source.mkdir()
+            for name, text in files.items():
+                (source / (name + ".rt")).write_text(text, encoding="utf-8")
+            job = mock.MagicMock(items={"app": {"crate": mock.Mock(folder=Path(tmp))}}, pristine={})
+            with mock.patch.multiple(cargo_rattle, _Strength=lambda *_: job, pick_targets=lambda *_: ["app"],
+                                     crate_order=lambda *_: ["app"], _st_one_crate=mock.Mock(side_effect=Stop)):
+                with self.assertRaises(Stop):
+                    cargo_rattle._st_run(mock.Mock(function=None, list=False, each=False), Path(tmp))
+                return cargo_rattle._st_one_crate.call_args[0][3].consts
+
+    def test_a_constant_has_the_values_of_one_in_another_file(self):
+        found = self.constants_of(lib="mod b;\npub const A: usize = b::B;\npub fn f(x: u8) -> u8 { x }\n",
+                                  b="pub const B: usize = 70;\n")
+        self.assertEqual(found, {"A": [70], "B": [70]})
+
+    def test_the_last_value_that_was_read_stays_the_first_one_that_is_tried(self):
+        """Not one that comes over the names of other files, or a length that is too large ends the search."""
+        found = self.constants_of(a="pub const A: usize = crate::c::C;\n", b="pub const A: usize = crate::c::B;\n",
+                                  c="pub const C: usize = 70;\npub const B: usize = crate::a::A;\n",
+                                  lib="mod a; mod b; mod c; mod z;\n",
+                                  z="pub const A: usize = 3;\npub fn f(x: u8) -> u8 { x }\n")
+        self.assertEqual(found, {"A": [70, 3], "B": [70, 3], "C": [70]})
+
+    def test_only_the_values_that_a_round_can_try_are_kept(self):
+        """Or a file with thousands of one name, and of others that name it, would take minutes."""
+        source = "".join("mod m%d { pub const LIMIT: u8 = %d; }" % (n, n) for n in (1, 2, 3, 4, 2, 5, 5))
+        found, firsts = {}, {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), found, {}, firsts)
+        self.assertEqual((found, firsts), ({"LIMIT": [4, 2, 5]}, {"LIMIT": 5}))
+        found["FEW"] = [90]
+        cargo_rattle._st_follow_aliases(found, {"A": ["LIMIT"], "B": ["A", "FEW"]}, {"LIMIT": 7, "B": 90})
+        self.assertEqual(found, {"LIMIT": [2, 5, 7], "FEW": [90], "A": [2, 5, 7], "B": [5, 7, 90]})
+
+    def test_a_constant_that_names_another_has_each_of_its_values(self):
+        source = ("mod a { pub const SIZE: usize = super::b::MOST; } mod b { pub const MOST: usize = super::c::ALL; }"
+                  "mod c { pub const ALL: usize = 70; } mod d { pub const ALL: usize = 80; pub const SIZE: usize = 90; }"
+                  "mod e { pub const SIZE: usize = super::d::SIZE; }")
+        self.assertEqual([v[3] for v in self.turns_of(source, "u8", "x ≡ types.a-SIZE")], [90, 80, 70])
+        self.assertEqual([v[3] for v in self.turns_of(source, "u8", "x ≡ types.b-MOST")], [80, 70])
+
+    def test_the_last_line_that_was_read_comes_first_also_if_it_names_another(self):
+        source = "mod a { pub const B: usize = 30; } mod b { pub const B: usize = 5; pub const A: usize = 40; }"
+        self.assertEqual([v[3] for v in self.turns_of(source + "mod c { pub const A: usize = super::a::B; }", "u8", "x ≡ types.c-A")],
+                         [5, 40, 30])
+
+    def test_two_aliases_of_one_name_count_the_last_first_and_one_value_once(self):
+        source = ("mod a { pub const X: usize = 30; } mod b { pub const Y: usize = %d; } mod e { pub const S: usize = 60; }"
+                  "mod c { pub const S: usize = super::a::X; } mod d { pub const S: usize = super::b::Y; }")
+        for y, wanted in ((40, [40, 60, 30]), (30, [30, 60])):
+            self.assertEqual([v[3] for v in self.turns_of(source % y, "u8", "x ≡ types.c-S")], wanted)
+        source = ("mod a { pub const X: usize = 30; } mod b { pub const Y: usize = 30; } mod f { pub const Z: usize = 50; }"
+                  "mod g { pub const V: usize = 9; } mod c { pub const S: usize = super::g::V; }"
+                  "mod d { pub const S: usize = super::a::X; } mod e { pub const S: usize = super::b::Y; }"
+                  "mod h { pub const S: usize = super::f::Z; }")
+        self.assertEqual([v[3] for v in self.turns_of(source, "u8", "x ≡ types.c-S")], [50, 30, 9])
+
+    def test_a_contract_that_names_two_constants_of_one_name_has_a_round_with_both(self):
+        two = "mod small { pub const LIMIT: u8 = 73; } mod large { pub const LIMIT: u8 = 17; }"
+        clause = "x ≢ types.small-LIMIT → x ≡ types.large-LIMIT"
+        self.assertEqual([v[3:5] for v in self.turns_of(two, "u8", clause)], [[17, 16], [73, 17]])
+
+    def test_an_array_is_tried_with_each_length(self):
+        two = "mod a { pub const N: usize = %d; } mod b { pub const N: usize = %d; }"
+        self.assertEqual([[len(v) for v in values] for values in self.turns_of(two % (3, 4), "[u8; N]", "x ≡ x")],
+                         [[4, 4, 4], [3, 3, 3]])
+        self.assertEqual(len(self.turns_of(two % (3, 3), "[u8; N]", "x ≡ x")), 1)
+        self.assertEqual(len(self.turns_of(two % (65, 4), "[u8; N]", "x ≡ x")), 1)  # 65 is too long to write out
+        with self.assertRaises(cargo_rattle._StNoValues):
+            self.turns_of(two % (4, 65), "[u8; N]", "x ≡ x")
 
     def test_the_numbers_come_before_their_neighbours(self):
         types = cargo_rattle._StTypes({}, [10, 20, 30, 40, 50, 60])
@@ -329,14 +430,34 @@ LAX = "#![targets(\"x86_64-linux\")]\n\npub fn f(a: u32) -> u32\n    ensures { a
 class Verdicts(unittest.TestCase):
     """Which answers of the compiler count, through `_st_one_crate` with the stand-in."""
 
-    def ask(self, checker, source=LAX):
+    def ask(self, checker, source=LAX, consts=None, examples=False):
         job, root = job_for(source)
         self.addCleanup(shutil.rmtree, root.parent, True)
         functions, _ = cargo_rattle._st_functions(source, root)
         for n, f in enumerate(functions):
             f.number = n
         with mock.patch.object(cargo_rattle._Strength, "check_crate", checker):
-            return cargo_rattle._st_one_crate(job, "c", functions, cargo_rattle._StTypes({}, []))
+            return cargo_rattle._st_one_crate(job, "c", functions, cargo_rattle._StTypes({}, [], consts), examples)
+
+    def tried(self, checker, source, consts):
+        """({function: verdict}, {function: [(its first argument, [the results tried with it])]})."""
+        bodies = {}
+
+        def check(job, crate, theorem, only=()):
+            text = job.items[crate]["crate"].root.read_text(encoding="utf-8")
+            for helper in text.split("\npub fn strength_")[1:]:
+                name = helper[:helper.index("(")]
+                if not name.endswith("_c"):  # the control of a helper
+                    bodies[name] = helper.split("\n{\n")[1].split("\n}")[0].strip()
+            return checker(job, crate, theorem, only)
+        verdicts, tried = self.ask(check, source, consts), {}
+        for v in verdicts:
+            tried[v.f.name] = []
+            for n in itertools.takewhile(lambda n: "%d_in%d" % (v.f.number, n) in bodies, itertools.count()):
+                value = re.match(r"let a0: \w+ = (.+?);", bodies["%d_in%d" % (v.f.number, n)])[1]
+                results = [body for name, body in bodies.items() if name.startswith("%d_w%d_" % (v.f.number, n))]
+                tried[v.f.name].append((value, results))
+        return {v.f.name: v.verdict for v in verdicts}, tried
 
     CANARY = "strength_canary_det"
 
@@ -362,6 +483,100 @@ pub fn second(x: u8) -> u8
         with self.subTest("an input for `fixed`"):
             found = {v.f.name: v.verdict for v in self.ask(fake_checker(refused=("canary_det", "_no")), source)}
             self.assertEqual(found, {"codes": "fixed", "first": "fixed", "second": "fixed"})
+
+    def test_a_contract_is_tried_with_both_constants_of_one_name(self):
+        source = """#![targets("x86_64-linux")]
+pub mod small { pub const LIMIT: u8 = 73; }
+pub mod large { pub const LIMIT: u8 = 17; }
+pub fn first(x: u8) -> u8
+    ensures { x < types.small-LIMIT → result ≡ 0 }
+{ 0 }
+pub fn second(x: u8) -> u8
+    requires { x ≡ types.small-LIMIT }
+    ensures { result ≡ 0 }
+{ 0 }
+"""
+        consts = {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), consts, {}, {})
+        for refused, name, wanted in ((("_det", "_no"), "first", "loose"), (("canary_det", "_no"), "second", "fixed")):
+            found, tried = self.tried(fake_checker(refused=refused), source, consts)
+            self.assertEqual(found[name], wanted)
+            inputs = [value for value, _ in tried[name]]
+            self.assertIn("17u8", inputs, name)
+            self.assertIn("73u8", inputs, name)
+
+    def test_the_examples_are_looked_for_with_both_constants_of_one_name(self):
+        source = """#![targets("x86_64-linux")]
+pub mod small { pub const LIMIT: u8 = 73; }
+pub mod large { pub const LIMIT: u8 = 17; }
+pub fn first(x: u8) -> u8
+    ensures { result ≡ types.small-LIMIT }
+{ small::LIMIT }
+"""
+        consts = {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), consts, {}, {})
+        refused = ("canary_det", "_no", "_allow0", "_allow1", "_allow2", "_allow3", "_allow4", "_allow5", "_allow6", "_exclude7")
+        # the first round's 0, 1, 2, 17, 16, 18 and 255, and then 73
+        [v] = self.ask(fake_checker(refused=refused), source, consts, examples=True)
+        self.assertEqual(v.verdict, "fixed")
+        self.assertIn(73, v.examples["allowed"])
+
+    def test_a_later_round_takes_no_example_from_the_first_one(self):
+        limits = "".join("pub mod m%d { pub const LIMIT: u8 = %d; }\n" % (n, n) for n in (13, 15, 17))
+        source = "#![targets(\"x86_64-linux\")]\n" + limits + """pub fn first(x: u8) -> u8
+    ensures { types.m17-LIMIT ≡ result + 1 }
+    ensures { result ≢ 27 } ensures { result ≢ 37 } ensures { result ≢ 47 } ensures { result ≢ 57 }
+{ 16 }
+"""
+        consts = {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), consts, {}, {})
+        asked = []
+
+        def check(job, crate, theorem, only=()):
+            asked.append(job.items[crate]["crate"].root.read_text(encoding="utf-8"))
+            return fake_checker(refused=("canary_det", "_no"))(job, crate, theorem, only)
+        self.ask(check, source, consts, examples=True)
+        first = [text for text in asked if "strength_0_exclude" in text][0]
+        tried = [int(x) for x in re.findall(r"strength_0_exclude\d+\(.*?let other = (\d+)u8", first, re.S)]
+        self.assertEqual(tried[:9], [0, 1, 2, 17, 27, 37, 47, 57, 16])  # as with the 17 alone
+        self.assertLessEqual({15, 13}, set(tried[9:]))
+
+    def test_no_input_is_asked_twice_and_a_result_has_each_value_too(self):
+        source = """#![targets("x86_64-linux")]
+pub mod small { pub const LIMIT: u8 = 73; }
+pub mod large { pub const LIMIT: u8 = 17; }
+pub fn first(x: u8) -> bool
+    ensures { x < types.small-LIMIT → result ≡ true }
+{ true }
+pub fn second(x: u8) -> bool
+    requires { x ≤ types.small-LIMIT }
+    ensures { result ≡ true }
+{ true }
+pub fn third(x: bool) -> u8
+    ensures { result ≤ types.small-LIMIT }
+{ 0 }
+pub fn fourth(x: i8) -> bool
+    requires { x ≤ types.small-LIMIT }
+    ensures { result ≡ true }
+{ true }
+pub fn fifth(x: i8) -> bool
+    requires { x ≢ 1 }
+    requires { x ≤ types.small-LIMIT }
+    ensures { result ≡ true }
+{ true }
+"""
+        consts = {}
+        cargo_rattle._st_constants(source, cargo_rattle._st_read(source), consts, {}, {})
+        _, tried = self.tried(fake_checker(refused=("canary_det", "_0_det", "_2_det", "_no")), source, consts)
+        u8 = ["%du8" % n for n in (0, 1, 2, 17, 16, 18, 255, 73, 72, 74)]
+        self.assertEqual([value for value, _ in tried["first"]], u8[:5] + u8[7:9])
+        self.assertEqual([value for value, _ in tried["second"]], u8)
+        # at most eight in a round, so -128 is one of the second; and none that `requires` excludes
+        for name, wanted in (("fourth", (0, 1, -1, 2, 17, 16, 18, 127, 73, 72, 74, -128)),
+                             ("fifth", (0, -1, 2, 17, 16, 18, 127, -128, 73, 72, 74))):
+            self.assertEqual([value for value, _ in tried[name]], ["%di8" % n for n in wanted])
+        # the second round of a bool has the same two inputs, and gives them its results
+        self.assertEqual(tried["third"], [("false", u8), ("true", u8)])
 
     def test_a_refused_det_without_a_checked_counterexample_is_open(self):
         [v] = self.ask(fake_checker(refused=(self.CANARY, "_det", "_no", "_w")))
@@ -588,6 +803,29 @@ class Command(unittest.TestCase):
                              encoding="utf-8").stdout
         for word in ("fixed", "loose", "open"):
             self.assertIn(word, out)
+
+
+    def test_the_values_come_from_every_file_and_through_the_names_of_other_constants(self):
+        """The real run, with a stand-in for the compiler and for what is asked of it."""
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        (folder / "src").mkdir()
+        for name, text in (("lib", "pub fn f(x: u8) -> u8\n    requires { x ≡ types.b-MOST }\n{ 0 }\n"),
+                           ("a", "pub const MOST: usize = super::z::ALL;\n"), ("b", "pub const MOST: usize = 5;\n"),
+                           ("z", "pub const ALL: usize = 40;\n")):
+            (folder / "src" / (name + ".rt")).write_text(text, encoding="utf-8")
+        item, asked = {"crate": types.SimpleNamespace(folder=folder, root=folder / "src/lib.rt"), "deps": []}, []
+        job = types.SimpleNamespace(project=types.SimpleNamespace(crates={"c": None}), items={"c": item}, pristine={},
+                                    prepare=mock.Mock(), interfaces=mock.Mock(), say=mock.Mock(), write=mock.Mock())
+        args = types.SimpleNamespace(function=None, list=False, each=False, examples=False, deny_loose=False)
+
+        def one(job, name, functions, made, examples):
+            asked.extend(local.values("u8")[3] for local in made.turns(functions[0], ["u8"]))
+            return []
+        with mock.patch.multiple(cargo_rattle, _Strength=mock.Mock(return_value=job), _st_one_crate=one, _st_report=mock.Mock(),
+                                 pick_targets=mock.Mock(return_value=["c"]), crate_order=mock.Mock(return_value=["c"])):
+            cargo_rattle._st_run(args, folder / "work")
+        self.assertEqual(asked, [40, 5])
 
 
 def real_compiler():
