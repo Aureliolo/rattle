@@ -333,8 +333,9 @@ def parse_tokens(toks, macros=0, *, ranges=None):
                     end = m - 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
                 result.ghosts[key] = (tuple(said), line, toks[k][0] == ":")
-                if ranges is not None and toks[k][0] == "=" and end < n:
-                    ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), []).append((j, end + 1))
+                if ranges is not None:
+                    matches = ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), [])
+                    matches.append((j, end + 1) if toks[k][0] == "=" and end < n else None)
                 i = end + 1
                 continue
             elif k < n and toks[k][0] == "=":  # `ghost x = value;`: everything up to the `;`
@@ -343,6 +344,9 @@ def parse_tokens(toks, macros=0, *, ranges=None):
                     m += 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
                 result.ghosts[key] = (tuple(x[0] for x in toks[i + 2 : m]), line, False)
+                if ranges is not None:
+                    # An unbraced value can collide with a braced one under another cfg.
+                    ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), []).append(None)
                 i = m
                 continue
         if t in ("struct", "enum", "union") and i + 1 < n and is_word(toks[i + 1][0][0]):

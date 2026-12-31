@@ -85,7 +85,7 @@ def regions(text):
     contracts.parse_tokens(tokens, ranges=ranges)
     spans = {}
     for key, matches in ranges.items():
-        if len(matches) != 1:
+        if len(matches) != 1 or matches[0] is None:
             spans[key] = None
             continue
         (start, stop), = matches
@@ -100,8 +100,12 @@ def reversions(before, after, skipped):
     for path in sorted(before.keys() & after.keys()):
         if not path.endswith('.rt') or before[path] == after[path]:
             continue
-        old, new = before[path].decode(), after[path].decode()
-        left, right = regions(old), regions(new)
+        try:
+            old, new = before[path].decode(), after[path].decode()
+            left, right = regions(old), regions(new)
+        except ValueError as exc:
+            skipped.append({'file': path, 'reason': str(exc)})
+            continue
         for key, previous in left.items():
             owner, kind, label = key
             if kind == 'end':
@@ -118,10 +122,12 @@ def reversions(before, after, skipped):
             a, b, line = previous
             i, j, at = current
             original = old[a:b]
-            if original == new[i:j]:
+            replaced = new[i:j]
+            if original == replaced or [t for t, _ in contracts.rt_tokens(original)] == [
+                    t for t, _ in contracts.rt_tokens(replaced)]:
                 continue
             info = dict(file=path, owner=owner, clause=kind, label=label, before_line=line, after_line=at,
-                        restored=original, replaced=new[i:j])
+                        restored=original, replaced=replaced)
             yield info, new, i, j
 
 

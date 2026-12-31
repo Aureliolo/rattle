@@ -54,6 +54,27 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
         self.assertEqual(text[:i] + trial['restored'] + text[j:], second + first)
         self.assertIn('mut', trial['owner'])
 
+    def test_a_cfg_sibling_can_be_unbraced(self):
+        pair = '#[cfg(windows)] impl C { ghost x = %s; } #[cfg(unix)] impl C { ghost x = %s; }'
+        old = (pair % ('{ a }', 'b')).encode()
+        new = (pair % ('a', '{ c }')).encode()
+        skipped = []
+        self.assertEqual(list(callers.reversions({'x.rt': old}, {'x.rt': new}, skipped)), [])
+        self.assertIn('ambiguous', skipped[0]['reason'])
+
+    def test_skip_a_scanner_limit_and_spend_the_budget_on_the_real_change(self):
+        nested = b'macro_rules! m {' * 12 + b'}' * 12
+        old = {'a.rt': nested, 'b.rt': b'fn f() ensures { a } {} fn g() ensures { b } {}'}
+        new = {'a.rt': nested + b' ', 'b.rt': b'fn f() ensures { /* note */ a\n } {} fn g() ensures { c } {}'}
+        report = {'before': {'status': 'proved'}, 'after': {'status': 'open'}}
+        callers.restore(report, 1, old, new, lambda *_: {'status': 'open'})
+        summary = report['restoration']
+        self.assertEqual(summary['skipped'][0]['file'], 'a.rt')
+        self.assertIn('deeply', summary['skipped'][0]['reason'])
+        self.assertEqual([row['owner'] for row in summary['trials']], ['g'])
+        self.assertEqual(summary['omitted'], 0)
+        self.assertEqual(report['after']['status'], 'open')
+
     def test_repeated_labels_are_not_paired_by_order(self):
         old = b'fn f() ensures { a } ensures { b } {}'
         new = b'fn f() ensures { b } {}'
