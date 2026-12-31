@@ -834,6 +834,11 @@ files:
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
+  - {"path": "rattle/compiler/proving/descriptions/src/named.rt", "change": "edited", "why": "Describe a function pointer that binds a lifetime, such as `fn(&u8)`, where a bound asks for its Fn witness"}
+  - {"path": "rattle/compiler/proving/descriptions/src/terms.rt", "change": "edited", "why": "Name the logic's `no_regions`, for that witness"}
+  - {"path": "rattle/compiler/proving/statements/src/callable.rt", "change": "edited", "why": "Don't count a lifetime that only a function pointer's Fn witness has as one of the function's"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/callees/higher_ranked.rt", "change": "edited", "why": "Don't count a lifetime that only a function pointer's Fn witness has as one that a call picks"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/examples/pointers/src/as_closures.rt", "change": "edited", "why": "Test structs that keep a function pointer behind an Fn bound"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/foreign.rt", "change": "edited", "why": "No verdict covers a variadic import (#879)"}
   - {"path": "rattle/compiler/proving/statements/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name (#879)"}
   - {"path": "rattle/compiler/resolve/src/headers/function/parameter.rt", "change": "edited", "why": "Skip a `...` parameter (#879)"}
