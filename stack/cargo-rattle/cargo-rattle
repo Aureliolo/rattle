@@ -315,10 +315,31 @@ def manifest_bytes(path):
     raise ValueError("it is not a plain file of at most %d bytes" % MOST_MANIFEST)
 
 
-def _manifest_json(text):
-    """The JSON of a manifest or a lock, with no path in it that leads to another computer."""
+def duplicate_keys(file):
+    """The keys that the manifest FILE writes twice in one object, each once, in the order they first repeat. The
+    reader takes the last of two equal keys (as Python does), so a package that builds today goes on building; this
+    only says what it did not say. [] if the file cannot be read: its own reader says why."""
+    twice = []
+
+    def pairs(items):
+        seen = set()
+        for key, _ in items:
+            if key in seen and key not in twice:
+                twice.append(key)
+            seen.add(key)
+        return dict(items)
     try:
-        data = json.loads(text)
+        _manifest_json(manifest_bytes(file).decode("utf-8-sig"), pairs)
+    except (OSError, ValueError):
+        return []
+    return twice
+
+
+def _manifest_json(text, pairs=None):
+    """The JSON of a manifest or a lock, with no path in it that leads to another computer. PAIRS is the
+    `object_pairs_hook` of the reader, for what is to be noted of each object: the value is the same."""
+    try:
+        data = json.loads(text, object_pairs_hook=pairs)
         refuse_network_paths(data)
         json.dumps(data, ensure_ascii=False).encode("utf-8")
     except RecursionError:
@@ -723,6 +744,10 @@ def pack_folder(folder, strict=False):
             % (len(top), MOST_TOP_BYTES))
     if strict and not _VERS.fullmatch(version):  # an archive that `add` would refuse is not made
         die("version %r is not a version: it has to be three numbers, like 0.1.0" % version)
+    if strict and not synth:  # the index refuses it too: it would read another file than this one
+        twice = duplicate_keys(folder / MANIFEST)
+        if twice:
+            die("the key %s is there twice in %s: write each key once" % (q(twice[0]), MANIFEST))
     out = Path(top + ".zip")
 
     # The bytes of an archive depend on the folder's contents and on nothing else:
@@ -9821,6 +9846,10 @@ class Build:
             # only a warning: a package that builds today goes on building. The empty line ends the block for json.
             print('warning: the version %s in %s is not three numbers: write it as "0.1.0"\n'
                   % (q(self.project.package.version), MANIFEST), file=sys.stderr)
+        if not self.quiet:  # likewise only a warning, a block for each key
+            for key in duplicate_keys(self.project.folder / MANIFEST):
+                print("warning: the key %s is there twice in %s: only the last one is taken\n" % (q(key), MANIFEST),
+                      file=sys.stderr)
         if mode == "check":  # which reads no proof, and is where a person looks first
             for crate in self.project.crates.values():
                 for rel in sorted(_proof_input_files("", crate.folder, crate.program_of is not None)):

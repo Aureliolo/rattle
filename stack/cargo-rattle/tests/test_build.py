@@ -1515,6 +1515,42 @@ class VersionWarning(Base):
         self.assertEqual((lines[1]["errors"], lines[1]["warnings"], lines[1]["exit_status"]), (0, 1, 0))
 
 
+class DuplicateKey(Base):
+    def twice(self, name="hello"):
+        """A package whose Rattle.json writes `version` and `deps` twice, with the same values."""
+        folder = self.project(name)
+        text = (folder / "Rattle.json").read_text(encoding="utf-8")
+        text = text.replace('"version"', '"version": "0.1.0", "version"', 1).replace('"deps"', '"deps": ["std"], "deps"', 1)
+        write(folder / "Rattle.json", text)
+        return folder
+
+    def test_check_and_build_say_each_key_once_and_go_on_with_status_0(self):
+        folder = self.twice()
+        for command in (("check", "--compiler", str(self.compiler)), ("build",)):
+            code, _, err = self.build(folder, *command[1:]) if command[0] == "build" else self.run_in(folder, *command)
+            self.assertEqual(code, 0, err)
+            for key in ("deps", "version"):
+                self.assertEqual(err.count('warning: the key "%s" is there twice in Rattle.json: only the last one is taken' % key), 1, err)
+
+    def test_a_good_manifest_and_quiet_say_nothing_and_the_same_key_in_two_objects_is_no_repeat(self):
+        folder = self.project()  # `path` and `deps` of each crate are keys of their own object
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("is there twice", err)
+        code, _, err = self.run_in(self.twice("other"), "check", "--quiet", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("is there twice", err)
+
+    def test_json_has_a_warning_line_for_each_key_and_counts_them(self):
+        code, out, err = self.run_in(self.twice(), "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 0, err)
+        lines = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([line["reason"] for line in lines], ["error", "error", "check-finished"])
+        self.assertEqual([line["severity"] for line in lines[:2]], ["warning", "warning"])
+        self.assertEqual(sorted(line["message"].split('"')[1] for line in lines[:2]), ["deps", "version"])
+        self.assertEqual((lines[2]["errors"], lines[2]["warnings"], lines[2]["exit_status"]), (0, 2, 0))
+
+
 class Clean(Base):
     def test_clean_removes_target_and_counts(self):
         folder = self.two_crates()
