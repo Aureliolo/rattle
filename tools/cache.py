@@ -67,8 +67,9 @@ def turned_on(text, limit):
 def worktrees(root):
     command, between = ["git", "worktree", "list", "--porcelain", "-z"], "\0"  # NUL: a path may hold any character
     run = subprocess.run(command, cwd=root, capture_output=True)
-    if run.returncode != 0:  # git before 2.36 (Ubuntu 22.04 has 2.34) has no -z: one line for each field
+    if run.returncode == 129:  # git's usage error: before 2.36 (Ubuntu 22.04 has 2.34) it has no -z; one line for each field
         run, between = subprocess.run(command[:-1], cwd=root, check=True, capture_output=True), "\n"
+    run.check_returncode()  # any other failure stops, as before
     paths = [Path(line.removeprefix("worktree ")) for line in run.stdout.decode().split(between) if line.startswith("worktree ")]
     return [path for path in paths if (path / "rattle/MODULE.bazel").is_file()]
 

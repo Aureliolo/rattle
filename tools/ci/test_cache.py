@@ -39,6 +39,44 @@ class Lines(unittest.TestCase):
         self.assertIn("build --define=step_caches=drop\n", C.block("8G"))
 
 
+class OlderGit(unittest.TestCase):
+    """git before 2.36 has no `worktree list -z`: it answers with its usage error, 129, and the list comes without it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.tree = self.tmp / "tree"
+        (self.tree / "rattle").mkdir(parents=True)
+        (self.tree / "rattle/MODULE.bazel").write_text("")
+
+    def answer(self, status_of_z):
+        calls = []
+
+        def run(argv, **named):
+            calls.append(argv)
+            if "-z" in argv:
+                return subprocess.CompletedProcess(argv, status_of_z, b"", b"usage: git worktree list")
+            return subprocess.CompletedProcess(argv, 0, ("worktree %s\nHEAD 0\ndetached\n\n" % self.tree).encode(), b"")
+
+        return calls, run
+
+    def test_the_usage_error_of_an_older_git_gives_the_list_without_z(self):
+        calls, run = self.answer(129)
+        with mock.patch.object(C.subprocess, "run", run):
+            try:
+                found = C.worktrees(self.tmp)
+            except subprocess.CalledProcessError:
+                self.fail("an older git stops every command of cache.py")
+        self.assertEqual(found, [self.tree])
+        self.assertEqual([("-z" in argv) for argv in calls], [True, False])
+
+    def test_any_other_failure_of_git_still_stops(self):
+        calls, run = self.answer(128)
+        with mock.patch.object(C.subprocess, "run", run), self.assertRaises(subprocess.CalledProcessError):
+            C.worktrees(self.tmp)
+        self.assertEqual(len(calls), 1)
+
+
 class Worktrees(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
