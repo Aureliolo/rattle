@@ -464,6 +464,34 @@ fn f(x: [u8; { const fn a_size() -> usize { 4 } a_size() }]) -> [u8; { fn b_size
             with self.assertRaisesRegex(ValueError, "not found in src/: does-not-exist"):
                 unproved.scan_library(root)
 
+    def test_a_declared_child_cannot_disappear_from_the_lock(self):
+        for declaration, path in [('mod child;', 'outer/child.rt'),
+                                  ('#[path = "other.rs"] mod child;', 'other.rs'),
+                                  ('mod child;', 'outer/child.windows.rt')]:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                root = os.path.join(tmp, "library")
+                lock = os.path.join(tmp, "lock")
+                original = f"demo | outer | {path} | leaf | 1 | still declared\n"
+                make_files(tmp, {"lock": original})
+                make_files(root, {
+                    "demo/BUILD.bazel": 'rattle_library(name="demo", unproved=["outer"])',
+                    "demo/src/lib.rt": "mod outer;",
+                    "demo/src/outer.rt": declaration,
+                })
+                for flag in ("--write", "--check"):
+                    code, text = self.run_cli(root, lock, flag)
+                    self.assertEqual(code, 1)
+                    self.assertIn("outer::child", text)
+                    with open(lock, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), original)
+
+                make_files(root, {"demo/src/" + path: "fn leaf() {}"})
+                self.assertEqual(self.run_cli(root, lock, "--check")[0], 0)
+                # Removing the declaration, rather than losing its file, retires the row.
+                make_files(root, {"demo/src/outer.rt": "#[cfg(test)] mod tests;"})
+                self.assertEqual(self.run_cli(root, lock, "--write")[0], 0)
+                self.assertEqual(unproved.read_lockfile(lock), ([], []))
+
     def test_nested_submodule_inside_unproved_module_is_covered(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "library")

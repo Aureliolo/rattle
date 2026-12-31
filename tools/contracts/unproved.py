@@ -593,6 +593,11 @@ class _CrateScanner:
                 self._walk_module(item.items, file_path, child_folder, child_path, child_folder)
             else:
                 child_files = _variant_files(given) if given else _child_files(item, folder)
+                # The parent still declares this module. Losing its source in a
+                # partial checkout is not evidence that its exceptions went away.
+                if region is not None and not child_files:
+                    raise ValueError(f"{file_path}: missing source for {'::'.join(child_path)} "
+                                     f"inside unproved module {region}")
                 for child_file in child_files:
                     # Children of `foo/mod.rt` or a `#[path = "..."]` file live beside that file.
                     next_folder = (
