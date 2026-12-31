@@ -222,6 +222,19 @@ pub fn outer(p: &mut (&mut u8, &mut u8)) {}
         self.assertEqual([r.as_dict()["said"] for r in rows if r.name == "write_through"], [["t.1"]])
         self.assertIn("`core::leave_both: cells.0", library.compare(rows, [])[0][0])
 
+    def test_grouped_projections_name_only_the_loan_they_write(self):
+        source = """
+pub fn left(p: (&mut u8, &mut u8)) ensures { (p).0.new ≡ (p).0.old } {}
+pub fn deep(p: (u8, (&mut u8, &mut u8))) ensures { ((p.1).0).new ≡ p.0 } {}
+pub fn read(p: (&mut u8,)) -> u8 ensures { result ≡ (p.0).old } { *p.0 }
+pub fn both(p: (&mut u8, &mut u8)) ensures { (specs.pair p).0 } {}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(folder)), [
+                "core::deep: p.1.1", "core::left: p.1", "core::read: p.0",
+            ])
+
     def test_what_a_parameter_was_is_no_output(self):
         self.assertEqual(self.lacks_of("old_only"), ["result", "self"])
 

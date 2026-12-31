@@ -787,16 +787,27 @@ def speaks_of(toks, name):
             continue
         # Passing the whole tuple to a predicate names all its loans. A
         # projection names only that branch, and `pair.0.old` names no output.
-        j = i + 1
-        for field in fields:
-            if j < len(toks) and toks[j] == ".":
-                if j + 1 == len(toks) or toks[j + 1] != field:
-                    break
-                j += 2
-        else:
+        # Only peel parentheses opened directly around this path. In
+        # `(predicate p).0` the projection belongs to the predicate's result.
+        left, j = i, i + 1
+        for field in [*fields, None]:
+            while left and toks[left - 1] == "(" and j < len(toks) and toks[j] == ")":
+                left -= 1
+                j += 1
             after = toks[j : j + 2]
-            if name == "result" or after[:1] != ["-"] and after != [".", "old"] or after in (["-", "model"], ["-", "source"]):
+            if name == "result" or after in (["-", "model"], ["-", "source"]):
                 return True
+            if after[:1] != ["."]:
+                if after[:1] != ["-"]:
+                    return True
+                break
+            if field is None:
+                if after != [".", "old"]:
+                    return True
+                break
+            if after != [".", field]:
+                break
+            j += 2
     return False
 
 
