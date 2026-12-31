@@ -24,7 +24,7 @@ import compare  # noqa: E402
 import crates  # noqa: E402
 import given  # noqa: E402
 from sources import Changed, Reader, Sources  # noqa: E402
-from store import File, NotAStore, Store, key_of, sha256_of  # noqa: E402
+from store import File, Lock, NotAStore, Store, key_of, sha256_of  # noqa: E402
 
 
 def write(path, text):
@@ -795,6 +795,28 @@ class AnttTest(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(prefix="antt-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(self.folder, ignore_errors=True))
         self.reader = Reader()
+
+    @NEEDS_LINUX
+    def test_a_cargo_result_published_during_the_wait_is_used(self):
+        store = Store(self.folder / "store")
+        self.addCleanup(store.close)
+        work = store.folder / "cargo"
+        work.mkdir()
+        first = Lock(work / "lock")
+        self.addCleanup(first.close)
+        first.take()
+
+        # Finish the first build when the second reports that it has to wait. No sleep or Cargo needed.
+        def finish(_):
+            store.put(step.key(), {"antt": write(self.folder / "a.antt", "first build")})
+            first.close()
+
+        step = antt.ProgramStep(self.folder, self.reader, work, finish)
+        runner = build.Runner(store, 1)
+        runner.run([step])
+        self.assertEqual(Path(step.results["antt"].path).read_text(encoding="utf-8"), "first build")
+        self.assertEqual(runner.kept, 1)
+        self.assertFalse(runner.ran)
 
     def test_a_copy_of_a_source_that_is_gone_is_removed(self):
         sources = Sources(self.reader)
