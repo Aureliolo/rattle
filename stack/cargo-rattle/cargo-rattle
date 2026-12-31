@@ -20898,7 +20898,11 @@ def _reserved_crate_name(name):
 
 def package_name_problem(name):
     """Why `name` is not a package name, or None."""
+    if not name:
+        return "the name is empty, which is not a package name: give one, or leave out --name to take the folder's"
     if _NAME_OK.match(name):
+        if len(name) > 200:  # the limit that a manifest is read with (a file name has at most 255 bytes)
+            return "the name of the package has %d characters, and the most is 200" % len(name)
         return _reserved_crate_name(name)
     guess = _name_guess(name)
     hint = " (try `%s`)" % guess if _NAME_OK.match(guess) and not _reserved_crate_name(guess) else ""
@@ -20955,10 +20959,10 @@ def cmd_new(args):
             die("`%s` is a file, so no package can be made there: choose another name" % folder)
         die("destination `%s` already exists: use `cargo rattle init` to make a package in it"
             % folder)
-    name = args.name or folder.resolve().name
+    name = folder.resolve().name if args.name is None else args.name
     problem = package_name_problem(name)
     if problem:
-        die(problem + ("" if args.name else "; name it with --name"))
+        die(problem + ("; name it with --name" if args.name is None else ""))
     folder.mkdir(parents=True)
     _write_new(folder, name, args.lib, not getattr(args, "no_agents", False))
 
@@ -20967,10 +20971,10 @@ def cmd_init(args):
     folder = Path(args.path or ".").resolve()
     if not folder.is_dir():
         die("%s is not a folder" % folder)
-    name = args.name or folder.name
+    name = folder.name if args.name is None else args.name
     problem = package_name_problem(name)
     if problem:
-        die(problem + ("" if args.name else "; name it with --name"))
+        die(problem + ("; name it with --name" if args.name is None else ""))
     library = args.lib
     if not args.lib and not args.bin:
         # No flag: go by the folder. A lone src/lib.* makes a library; a lone src/main.*, or
@@ -21196,10 +21200,10 @@ def cmd_import_bazel(args):
         for above in root.parents:  # below a module's root, `//a` would be read as another folder's `a`
             if any((above / marker).is_file() for marker in _BAZEL_ROOTS):
                 die("%s is inside the Bazel project at %s: import that folder, where `//` starts" % (root, above))
-    name = args.name or root.name
+    name = root.name if args.name is None else args.name
     problem = package_name_problem(name)
     if problem:
-        die(problem + "; name it with --name")
+        die(problem + ("; name it with --name" if args.name is None else ""))
     crates = _bazel_crates(root)
     if not crates:
         die("found no crates to import in %s; nothing written" % root)
