@@ -79,19 +79,23 @@ def report(steps, runner=None, say=None, strict=False):
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         quick = [step for step in steps if S.quick(step) and not step.missing]
         early = {step: pool.submit(runner, step) for step in sorted(quick, key=S.start_order)}
-        for step in steps:
-            if step.missing:
-                say(f"NOT RUN  {step.id}: {step.missing}")
-                (failed if strict else skipped).append(step)
-                results.append((step, "not-run", step.missing, 0))
-                continue
-            code, out, took = early[step].result() if S.quick(step) else runner(step)
-            say(f"{'ok     ' if code == 0 else 'FAILED '}  {step.id} ({took:.0f} s)")
-            results.append((step, "ok" if code == 0 else "failed", out, took))
-            if code:
-                failed.append(step)
-                say("    " + "\n    ".join(tail(out)))
-                say(f"    run it alone: python3 tools/check.py --only {step.id}")
+        try:
+            for step in steps:
+                if step.missing:
+                    say(f"NOT RUN  {step.id}: {step.missing}")
+                    (failed if strict else skipped).append(step)
+                    results.append((step, "not-run", step.missing, 0))
+                    continue
+                code, out, took = early[step].result() if S.quick(step) else runner(step)
+                say(f"{'ok     ' if code == 0 else 'FAILED '}  {step.id} ({took:.0f} s)")
+                results.append((step, "ok" if code == 0 else "failed", out, took))
+                if code:
+                    failed.append(step)
+                    say("    " + "\n    ".join(tail(out)))
+                    say(f"    run it alone: python3 tools/check.py --only {step.id}")
+        except BaseException:   # Ctrl-C above all: the end of the `with` would first start every step that still waits
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise           # the `with` still waits for the steps that run, so none is left behind as a process
     return failed, skipped, results
 
 

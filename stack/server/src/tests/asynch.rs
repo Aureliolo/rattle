@@ -847,6 +847,7 @@ fn a_loop_that_gives_up_leaves_the_others_serving_and_its_error_comes_when_none_
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(stopper.0.state().accepting, "one loop that gave up ended serve_async");
+    assert!(!served.is_finished(), "one loop that gave up ended serve_async");
     stopper.stop(LONG);
     assert_eq!(served.join().unwrap().unwrap_err().to_string(), "no file descriptors left");
 }

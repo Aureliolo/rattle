@@ -115,11 +115,13 @@ class Exec:
                 crate = command[command.index("--crate-name") + 1]
                 root = Path(command[-1])  # the real one writes its folder with `/` too, and the rest as it is asked for
                 files, included = ([root.parent.as_posix() + "/" + name for name in names.get(crate, [])] for names in (self.reads, self.includes))
-                lines = [{"reason": "crate", "version": 1, "files": [{"path": name} for name in [root.as_posix()] + files], "included_files": included}]
-                lines += [{"reason": "function", "version": 1, "path": name, "implementation": "foreign"}
+                lines = [{"reason": "crate", "version": 1, "crate": crate, "included_files": included,
+                          "files": [{"path": name} for name in [root.as_posix()] + files]}]
+                lines += [{"reason": "function", "version": 1, "path": name, "implementation": "foreign", "clauses": []}
                           for name in self.foreign.get(crate, [])]
                 if self.list_ends != "cut":
-                    lines.append({"reason": "contracts-finished", "version": 1})
+                    lines.append({"reason": "contracts-finished", "version": 1, "crate": crate,
+                                  "types": 0, "functions": len(lines) - 1, "clauses": 0})
                 path = Path(command[command.index("--output") + 1])
                 path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
             return 0, "", ""
@@ -893,6 +895,14 @@ class Refusals(ProveBase):
             data["crates"]["sift"].update(settings)
             (pkg / "Rattle.json").write_text(json.dumps(data))
         return pkg
+
+    def test_a_target_that_is_a_file_is_said_in_one_line_and_nothing_runs(self):
+        pkg = self.lib()
+        write(pkg / "target", "mine")
+        err = self.prove_refused(pkg, "target is not a folder: move it, or name another folder with --target-dir")
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.exec.calls, [])
+        self.assertEqual((pkg / "target").read_text(), "mine")
 
     def test_a_compiler_package_with_no_kit_cannot_prove(self):
         (self.kit / "KIT.json").unlink()

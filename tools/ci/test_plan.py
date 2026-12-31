@@ -164,8 +164,14 @@ class Selection(unittest.TestCase):
         self.assertFalse(p["full"])
 
     def test_a_change_to_ci_requires_its_controls(self):
-        for f in (".github/workflows/ci.yml", "tools/ci/plan.py", "tools/check.py"):
+        for f in (".github/workflows/ci.yml", "tools/ci/plan.py", "tools/check.py", "tools/ci/compiler.json"):  # the last holds no planted bug
             self.assertIn("ci-controls", plan([f])["required"], f)
+
+    def test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls(self):
+        for f in ("stack/cargo-rattle/cargo-rattle", "stack/cargo-rattle/tests/test_check_watch.py", "tools/contracts/library.py"):
+            self.assertIn("ci-controls", plan([f])["required"], f)
+        for f in ("stack/cargo-rattle/README.md", "stack/log/src/lib.rs", "rattle/benchmarks/everyday/test_run.py"):  # tools/proofs has a test_run.py too
+            self.assertNotIn("ci-controls", plan([f])["required"], f)
 
     def test_the_quick_tier_is_what_fits_the_budget_and_the_rest_waits_for_stage_two(self):
         p = plan(["antt/Cargo.lock"])["antt"]
@@ -235,7 +241,7 @@ class Stack(unittest.TestCase):
                                     controls_before=text)["stack"]["all"])
 
     def test_a_change_that_only_touches_cargo_rattle_runs_no_stack_job(self):
-        # Its tests run in the first stage (stage1-scripts); no crate is built from it and no control plants a bug in it.
+        # Its tests run in the first stage (stage1-scripts); no crate is built from it and stack/controls.py plants no bug in it.
         for event in ("pull_request", "merge_group"):
             p = plan(["stack/cargo-rattle/cargo-rattle", "stack/cargo-rattle/tests/test_status.py"], event=event)
             self.assertFalse(p["stack"]["run"] or p["stack"]["controls"], event)
@@ -352,9 +358,9 @@ class Workflow(unittest.TestCase):
         gate = rest[rest.index("\n  ci-ok:\n"):]
         self.assertEqual(rest.replace(gate, "").count("pull_request.base.ref"), 0)
         self.assertEqual(gate.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)
-        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 6)    # select, stamp, remote, compiler, tests, proofs
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 8)    # select, stamp, remote, compiler, libraries, tests, both proofs
         self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)    # ci-ok
-        self.assertEqual(self.text.count("path: trusted"), 8)
+        self.assertEqual(self.text.count("path: trusted"), 10)
 
     def test_the_select_job_hands_its_count_of_left_out_targets_to_the_gate(self):
         """Without this line the gate reads nothing and used to call it 0."""
@@ -487,6 +493,36 @@ class Workflow(unittest.TestCase):
             job = self.job(name)
             self.assertIn(want, job.split("runs-on:")[0], name)
             self.assertIn("rattle-remote", job.split("if:")[0], name)
+
+    def test_only_the_shards_that_can_wait_wait_for_the_libraries(self):
+        head = lambda name: self.job(name).split("steps:")[0]
+        for name in ("rattle-tests", "rattle-proofs-rest"):
+            self.assertIn("rattle-remote, rattle-libraries]", head(name), name)
+        self.assertNotIn("rattle-libraries", head("rattle-proofs"))
+        self.assertIn("needs.rattle-select.outputs.share == 'true'", head("rattle-libraries"))
+        self.assertIn("needs.rattle-select.outputs.share == 'true'", head("rattle-proofs-rest"))
+        self.assertIn("fromJSON(needs.rattle-select.outputs.proofs_after)", head("rattle-proofs-rest"))
+        for output in ("proofs_after", "share"):
+            self.assertIn(f"{output}: ${{{{ steps.select.outputs.{output} }}}}", self.job("rattle-select"))
+
+    def test_only_a_workflow_that_runs_the_waiting_shards_asks_for_them(self):
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual('RATTLE_SHARE_LIBRARIES: "1"' in text, "outputs.proofs_after)" in text, path.name)
+        self.assertIn('RATTLE_SHARE_LIBRARIES: "1"', self.job("rattle-select"))
+
+    def test_the_libraries_come_only_from_this_run_under_one_exact_name(self):
+        name = "name: rattle-libraries-${{ github.run_id }}\n"
+        self.assertIn(name, self.job("rattle-libraries"))
+        for job in ("rattle-tests", "rattle-proofs-rest"):
+            text = self.job(job)
+            step = text[text.index("- name: The libraries that rattle-libraries proved"):text.index("- name: This shard's")]
+            self.assertIn(name, step, job)
+            self.assertIn("actions/download-artifact@", step, job)
+            for other in ("run-id:", "github-token:", "repository:", "pattern:", "artifact-ids:", "merge-multiple:", "actions/cache"):
+                self.assertNotIn(other, step, f"{job}: {other}")
+        for job in ("rattle-libraries", "rattle-tests", "rattle-proofs", "rattle-proofs-rest"):
+            self.assertNotIn("actions/cache", self.job(job), job)
 
     def test_the_gate_waits_for_the_buildbuddy_job_and_the_job_gives_the_gate_what_it_reads(self):
         gate_job = self.text[self.text.index("\n  ci-ok:\n"):]

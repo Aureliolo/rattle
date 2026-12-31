@@ -67,7 +67,7 @@ A `rattle` that is itself built for Windows reads a source root given with `\`, 
 
 A constant or a static that calls the library, such as `AtomicUsize::new(0)` or `size_of`, needs `const_eval = True` in its crate's rule. So does a `thread_local!`.
 
-A program starts at `main`, which may also return its exit status as a `u8`. The build fails unless the proofs check. A rule with `proved = False` skips them, and those of the crates below it. Then nothing is guaranteed, even of safe code, and a proved crate can't depend on it. Its `as` keeps the low bits of a number that doesn't fit, as with `rattle build --unproved` below.
+A program starts at `main`, and [what it returns](language/functions.md#what-main-returns) decides the exit status. The build fails unless the proofs check. A rule with `proved = False` skips them, and those of the crates below it. Then nothing is guaranteed, even of safe code, and a proved crate can't depend on it. Its `as` keeps the low bits of a number that doesn't fit, as with `rattle build --unproved` below.
 
 A proved build that passes usually prints nothing. Its verdict prints any axioms, and notes on unusual options, such as changed limits or a small stack. `NAME.verdict` is the verified executable, and `bazel-bin/PACKAGE/NAME` is a copy of it. Both are the last successful build's, and can stay there after a build that fails. So go by Bazel's exit status, and not by whether they exist.
 
@@ -481,7 +481,7 @@ What the operators on integers and `as` between integers need is on [the page fo
 | `&a[i..j]` | The range fits, and on text it falls on characters' boundaries. |
 | Arithmetic on `f32` or `f64` | The result isn't a NaN. |
 
-None of these is checked at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
+A proved build checks none of these at run time. `rattle build --unproved` stops the program at such an index or range, [as the Rust dialect does](#a-crate), and lets a NaN through. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
 
 Only the operators and `f64::sqrt` have that goal, so an `f64` can still be a NaN in a proved program. For example, `mul_add`, `hypot`, an iterator's `sum` and a generic `Add` can each give one. `MaybeNan::new` takes an `f64`, and `MaybeNan::<f32>::new` an `f32`. A float argument may be a NaN, so the default tactic doesn't prove even `a * 2.0`. [This function](../tests/programs/quadratic/roots/src/lib.rt) has clauses about floats, and [here](../tests/programs/quadratic/roots/proofs/NoNan.antt) is its proof.
 
@@ -504,7 +504,7 @@ That derive asks `Drop` of each type parameter, even one that is only in a `Phan
 
 A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it then drops each field, so a type with a linear field can't have `Drop`. Nothing can move a field out of a type with a destructor, so use `mem::take`, an `Option` or `ManuallyDrop`. To consume a container of linear items, [take its parts and call the unsafe `mem::forget_linear`](../tests/programs/linear/src/main.rt). If the type has a `pin` field, write `&pin mut self`.
 
-`fn drop(&mut self);`, with no body, only drops the fields, so a pattern that names every field can still take the type apart, as in `let Holder { bytes, rest: _ } = holder;`. A field can't be moved by itself. Use it in place of the derive when a drop needs its own bounds or contract. Otherwise it counts as a destructor, so the type can't be `Copy`.
+`fn drop(&mut self);`, with no body, only drops the fields, so a pattern that names every field can still take the type apart, as in `let Holder { bytes, rest: _ } = holder;`. A field can't be moved by itself. Use it in place of the derive when a drop needs its own bounds or contract. Otherwise it counts as a destructor, so the type can't be `Copy`. [The page on dropping](language/drop.md) has the order.
 
 ### A panic aborts
 

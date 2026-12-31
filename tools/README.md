@@ -14,6 +14,7 @@ Scripts for working on this repository: checks to run before a pull request, git
 | [`packages/`](packages) | Fetches the newest version of every package of a public index slowly and once, checks, builds and proves each in a container with no network, and compares two runs. `nightly-packages.yml` runs it weekly on GitHub's free runners. |
 | [`library/`](library) | Compares the stable items of Rust's `core`, `alloc` and `std` with ours, and writes a table of what is missing. Also runs the tests of Rust's library with ours. |
 | [`tasks/`](tasks) | The bot behind `/claim` and `/split` on issues, and two scripts for you: `free.py` lists the free tasks, `who.py PATH` says who is working on a path. See [`docs/tasks.md`](../docs/tasks.md). |
+| [`unicode/`](unicode) | Writes `core`'s tables of Unicode from what a `rustc`'s library says of each character. |
 | [`sync/`](sync) | Merges the main branch of a related project into this one, after moving its files to our layout. Maintainers use it; see [`docs/project/SYNC.md`](../docs/project/SYNC.md). |
 
 The checks themselves live in [`.github/scripts`](../.github/scripts). The tools of each part have their own folder: [`antt/tools`](../antt/tools) and [`rattle/tools`](../rattle/tools).
@@ -38,6 +39,66 @@ The binary is kept for one day, the checksums for 90. If your commit has no matc
 stops. Use `--rev main` to request the compiler for a local base branch explicitly, or
 [build from source](../rattle/README.md#building-from-source). A compiler for the base can check your library
 edits; it does **not** include any changes you made to the compiler. This is for local work, not a release build.
+
+## Which caller proofs did my library change break?
+
+Use [callers.py](contracts/callers.py) on two trusted local trees and a Linux compiler package with its proof kit.
+For example, if `prices` is a **crate** and `shop/` and `audit/` each hold a `Rattle.json` that uses it:
+
+```sh
+python3 -B tools/contracts/callers.py ../before ../after --library prices \
+    --caller shop --caller audit --package "$RATTLE_COMPILER" --out review --format markdown
+```
+
+If you don't know the callers, start with a list. It needs neither a kit nor a network connection:
+
+```sh
+python3 -B tools/contracts/callers.py ../before ../after --library prices \
+    --list-callers --out plan --format markdown
+```
+
+This walks both local trees (excluding `.git`) and uses `cargo-rattle`'s crate graph for each `Rattle.json`.
+A manifest listing a package isn't enough: a proof target must depend on the library. The list includes
+callers present on only one side. Exit 0 with `status: listed` means **no proofs were run**. Use `--discover`
+instead of the `--caller` arguments in the first command to check the union. A missing caller or a lost
+dependency makes that comparison incomplete. Use small, stable trees of local packages without links.
+Discovery stops on an unreadable graph, two different library paths under the same name, or no callers.
+For a mixed checkout, name the callers explicitly.
+
+Each caller gets a fresh `cargo rattle prove --offline --no-cache` on each side, in separate copies. Name the
+root packages, not every dependency. All packages must be local, with relative paths inside the tree. The manifests,
+other crates and their proofs must stay the same. The tool uses the checkout's `cargo-rattle` and the same kit
+for both runs. It doesn't execute the programs. Don't edit either tree during the comparison.
+
+Read `proved → open` as a lost proof, not a counterexample. A dependency path and the changed clauses are leads,
+not evidence that a particular clause was used. A goal missing from a failed run is **not reported**, not proved.
+The command exits 0 for two successful proofs of every project, 1 for open caller goals on either side (even
+old ones), 2 for an incomplete comparison, including a failure in the changed library. Independent callers still
+run. Keep `review/report.json`, the proof streams and logs. Omit `--format markdown` for JSON on stdout.
+
+**Which promise mattered?** Add `--restore 3` to try up to three extra checks per caller. If the old
+version proved and the new one has an open goal or an error, each trial starts from the new inputs and
+puts back **one** old `ensures` clause or one changed braced `ghost` value. It uses fresh copies, not
+your checkout. For example, if `cost` and `fee` both lost an equality, the invoice might prove again
+with just `cost`'s equality restored and stay open with just `fee`'s. Trials never change the exit code:
+1 for an open caller goal in a completed comparison, 2 for an incomplete comparison such as a refused build.
+
+`restoration.trials` gives both texts, the file, lines, library digest and outcome. A recovered goal
+requires a successful rerun, not just disappearance from an error list. That edit was sufficient in
+this experiment, not necessarily the only cause. The source scanner is not a proof dependency graph.
+Trials require the same `.rt` path in both trees. A removed or moved file appears in `skipped` under
+its old name; the scanner doesn’t guess which declaration in another file replaced it.
+It skips ambiguous matches and files beyond its limits, doesn't expand macros or try combinations, and
+doesn't split conjunctions. Changes to spacing and comments alone don't use the budget.
+`skipped` and `omitted` concern unmatched ranges and trials over budget. `outside_scope` lists IDs in
+`changed_contracts` of other kinds of findings, such as changes to preconditions or `#[total]`. These
+are not trial counts: one postcondition can give several findings. Markdown lists goals left open after
+each failed trial; a goal missing from that list is not thereby proved. As in the original comparison,
+the core-only mode assumes the library contracts.
+
+For a single core-only library test, omit `--library`, use `rattle/library/core` in both trees as the positional
+arguments and give e.g. `--caller tests/sequences/slice_rows`. This rebuilds the contracts of `core` in each
+tree instead of using the kit's copy. It proves the caller, not `core`.
 
 ## Which tests and proofs does my edit reach?
 

@@ -135,6 +135,38 @@ class Release(unittest.TestCase):
         self.assertIn("rattle.kept-image", done.stderr)
         self.assertEqual(list(self.out.glob("*")), [])
 
+    def linked_compiler(self):
+        """-> (a link to a compiler of another checkout, that compiler)"""
+        other = self.root / "other-checkout" / "build" / "rattle"
+        link = self.root / "elsewhere" / "rattle"
+        other.parent.mkdir(parents=True)
+        link.parent.mkdir(parents=True)
+        link.symlink_to(other)
+        return link, other
+
+    def test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names(self):
+        link, other = self.linked_compiler()
+        (other.parent / "rattle.kept-image").write_text("")
+        done = self.release(self.commit, compiler=link)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(f"{other}.kept-image is there", done.stderr)
+        self.assertEqual(list(self.out.glob("*")), [])
+
+    def test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too(self):
+        link, _ = self.linked_compiler()
+        (link.parent / "rattle.kept-image").write_text("")
+        done = self.release(self.commit, compiler=link)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(f"{link}.kept-image is there", done.stderr)
+        self.assertEqual(list(self.out.glob("*")), [])
+
+    def test_a_compiler_that_is_not_there_is_named_as_missing(self):
+        gone = self.root / "no-such-folder" / "rattle"
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root), "RATTLE": str(gone)}
+        done = subprocess.run(["bash", str(self.root / "rattle/bootstrap/release.sh"), "--out", str(self.out)], env=env, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(f"the compiler {gone} (run ./bootstrap.sh first", done.stderr)
+
     def test_a_commit_that_was_only_named_is_not_said_to_have_no_patch(self):
         with (self.root / "NOTICE").open("a") as file:
             file.write("a change that is not committed\n")

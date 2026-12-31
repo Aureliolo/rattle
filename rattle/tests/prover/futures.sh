@@ -47,12 +47,18 @@ pub trait Callback: Fn() {}
 async fn through<F: Callback>(f: F) { f() }
 pub fn indirect<T: Callback>(t: T) -> impl Sized { through(t) }
 
+// Two bounds with one witness between them need a law each.
+async fn pair<F: Fn(), G: Fn()>(f: F, g: G) { f(); g(); }
+pub fn twice<T: Callback>(t: &T) -> impl Sized { pair(t, t) }
+
 // Different order, one bound twice, and a call through a reference.
 async fn both<F: FnOnce(), G: FnMut(u8) + FnMut(u8)>(f: F, mut g: G) {
     f();
     g(2);
 }
 pub fn swapped<T: FnMut(u8), U: Fn()>(t: T, u: &U) -> impl Sized { both(u, t) }
+// The bound's law is about what `t` held before the call.
+pub fn exclusive<T: FnMut(u8)>(t: &mut T) -> impl Sized { both(one, t) }
 END
 rust=(--interface "$work/core.interface" --contracts "$work/core.contracts" "$work/app.rs")
 proving_step contracts app "${rust[@]}"
@@ -71,9 +77,37 @@ async fn both<T: Clone + ExactClone + Drop, F: Fn() + Unconditional + Drop>(t: T
 }
 pub fn pass<F: Fn() + Unconditional + Drop, T: Clone + ExactClone + Drop>(f: F, t: T)
     -> impl core::future::Future<Output = ()> { both(Wrapped(t), f) }
+// `Copy` leads to `Clone` before its own bound does, and the caller's own law still has to be found.
+async fn copied<T: Copy + Clone + ExactClone + Drop>(t: T) { let _ = t; }
+pub fn own<T: Copy + Clone + ExactClone + Drop>(t: T)
+    -> impl core::future::Future<Output = ()> { copied(t) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
+proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
+
+# A written Fn impl can pass its receiver through without a projection.
+cat > "$work/app.rt" << 'END'
+use core::marker::Unconditional;
+#[derive(Drop)]
+struct Forward<F>(F);
+impl<F> core::marker::Model for Forward<F> {
+    ghost Value = { F };
+    ghost Forward = { λ f. f };
+}
+impl<F: Fn()> Fn<()> for Forward<F> {
+    type Output = ();
+    ghost pre = { F-Fn.pre };
+    ghost post = { F-Fn.post };
+    fn call(&self, args: ()) { F::call(&self.0, args) }
+}
+async fn invoke<T: Fn() + Unconditional + Drop>(f: T) { f() }
+pub fn forwarded<F: Fn() + Unconditional + Drop>(f: F)
+    -> impl core::future::Future<Output = ()> { invoke(Forward(f)) }
+END
+proving_step contracts app "${source[@]}"
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
+proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
 proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
 
 # A Rattle bound without Unconditional gives no such law.
@@ -116,10 +150,63 @@ async fn take_once<F: FnOnce(u8, u8) + Drop>(f: F) { let _ = f; }
 pub fn shared(p: fn()) -> impl Future<Output = ()> { take(p) }
 pub fn unique(p: fn(u8) -> u8) -> impl Future<Output = ()> { take_mut(p) }
 pub fn once(p: fn(u8, u8)) -> impl Future<Output = ()> { take_once(p) }
+
+// No lifetime varies inside a pointer's type in the logic. So the future's type keeps it (#1379).
+async fn store<T: Drop>(t: T) { let _ = t; }
+pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
+pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a { store(stored(p)) }
+pub fn stored_together<'a, 'b>(p: fn(&'a u8), q: fn(&'b mut u8)) -> impl Future<Output = ()> { store((p, q)) }
+
+// The signature binds a lifetime, which the witness mentions too.
+async fn test<F: Fn(&u8) -> bool + Drop>(f: F) { let _ = f; }
+async fn change<F: FnMut(&mut u8, &str) + Drop>(f: F) { let _ = f; }
+async fn give<F: FnOnce(&u8) + Drop>(f: F) { let _ = f; }
+pub fn tested(p: fn(&u8) -> bool) -> impl Future<Output = ()> { test(p) }
+pub fn changed(p: fn(&mut u8, &str)) -> impl Future<Output = ()> { change(p) }
+pub fn given(p: fn(&u8)) -> impl Future<Output = ()> { give(p) }
+
+// An argument lives as long as each lifetime and type variable in it, however often it has them (#1379).
+async fn keep<T: Drop>(t: T) { let _ = t; }
+pub fn takes<T: Drop>(p: fn(T)) -> impl Future<Output = ()> { keep(p) }
+pub fn gives<T: Drop, U: Drop>(p: fn(&T) -> Option<U>) -> impl Future<Output = ()> { keep(p) }
+pub fn object<'a, T: Drop>(f: &'a dyn Fn(T)) -> impl Future<Output = ()> + 'a where T: 'a { keep(f) }
+pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { keep((t, u)) }
+pub fn longer<'a>(t: &'a u8, u: &'static u8) -> impl Future<Output = ()> + 'a { keep((t, u)) }
+
+// The bound's `Output` is an argument too, and has the lifetime that the pointer binds.
+async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
+async fn swap<F: for<'a, 'b> FnOnce(&'a u8, &'b u8) -> (&'b u8, &'a u8) + Drop>(f: F) { let _ = f; }
+async fn hold<T, F: Fn(&T) -> &T + Drop>(f: F) { let _ = f; }
+pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> { part(p) }
+pub fn swapped(p: for<'a, 'b> fn(&'a u8, &'b u8) -> (&'b u8, &'a u8)) -> impl Future<Output = ()> { swap(p) }
+pub fn held<T: Drop>(p: fn(&T) -> &T) -> impl Future<Output = ()> { hold(p) }
+
+// The function has a lifetime of its own, which its other arguments may have too.
+async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+async fn drain<'a, I: Iterator<Item = &'a u8> + Drop>(i: I, u: &'a u8) { let _ = i; let _ = u; }
+pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { join(t, u) }
+pub fn drained<'a>(i: core::slice::Iter<'a, u8>, u: &'a u8) -> impl Future<Output = ()> + 'a { drain(i, u) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
 proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
+
+# With a false promise, these are refused for that and nothing else.
+cat > "$work/app.rt" << 'END'
+use core::future::Future;
+async fn keep<T: Drop>(t: T) { let _ = t; }
+async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
+async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
+pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
+pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
+END
+proving_step contracts app "${source[@]}"
+fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
+if [ "$(grep -c 'error: ' "$work/errors")" != 3 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 3 ]; then
+  cat "$work/errors"
+  exit 1
+fi
 
 echo 'use core::future::Future;
 pub trait Pairs<B: Future>: Future { fn pair(self, other: B) -> (Self, B) { (self, other) } }' > "$work/app.rt"

@@ -922,7 +922,7 @@ def compiler_commands(root, base, inputs):
     if not inputs:
         return [f"{PYTHON} tools/ci/compiler.py fetch-main"]
     if (root / QUICK_BUILD).is_file():
-        return [f"{PYTHON} {QUICK_BUILD} --compiler-too --level {QUICK_LEVEL}", f"cp -L rattle/build/incremental/{QUICK_LEVEL}/rattle rattle/build/rattle"]
+        return [f"{PYTHON} {QUICK_BUILD} --level {QUICK_LEVEL}", f"cp -L rattle/build/incremental/{QUICK_LEVEL}/rattle rattle/build/rattle"]
     return [f"{PYTHON} tools/ci/compiler.py fetch-main --rev {base[:12]}", "(cd rattle && ./bootstrap.sh build/rattle)"]
 
 
@@ -971,7 +971,7 @@ def prepare_compiler(root, base, own, call=subprocess.call):
         return keep("main's, for exactly these sources", "script")
     if not (root / QUICK_BUILD).is_file():
         raise Stop(sentence)
-    if call([sys.executable, QUICK_BUILD, "--compiler-too", "--level", QUICK_LEVEL], cwd=root):
+    if call([sys.executable, QUICK_BUILD, "--level", QUICK_LEVEL], cwd=root):
         raise Stop("The compiler with the change does not build (the reason is above), so no test can run with it: that is the first thing to repair.")
     shutil.copy2(root / f"rattle/build/incremental/{QUICK_LEVEL}/rattle", target)
     keep(f"built from this checkout by {QUICK_BUILD}", "script")
