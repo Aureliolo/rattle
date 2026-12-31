@@ -307,6 +307,26 @@ class UnprovedTests(unittest.TestCase):
             with open(lock, encoding="utf-8") as f:
                 self.assertEqual(f.read(), before)
 
+    def test_a_missing_locked_crate_needs_an_explicit_removal(self):
+        tmp, root, lock = self.build_fixture()
+        self.addCleanup(tmp.cleanup)
+        with open(lock, "rb") as f:
+            before = f.read()
+        make_files(root, {"gpu/BUILD.bazel": ""})
+        for damage in ("empty rule", "missing crate"):
+            with self.subTest(damage=damage):
+                if damage == "missing crate":
+                    os.rename(os.path.join(root, "gpu"), os.path.join(tmp.name, "elsewhere"))
+                code, text = self.run_cli(root, lock, "--write")
+                self.assertEqual(code, 1)
+                self.assertIn("locked crate(s): gpu", text)
+                with open(lock, "rb") as f:
+                    self.assertEqual(f.read(), before)
+        make_files(root, {"gpu/BUILD.bazel": 'rattle_library(name="gpu")', "gpu/src/lib.rt": "pub fn checked() {}"})
+        self.assertEqual(self.run_cli(root, lock, "--write")[0], 0)
+        rows, errors = unproved.read_lockfile(lock)
+        self.assertFalse(errors)
+        self.assertEqual({row.crate for row in rows}, {"core", "std"})
     def test_incomplete_input_cannot_shrink_the_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "library")

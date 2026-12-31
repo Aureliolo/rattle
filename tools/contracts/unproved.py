@@ -540,8 +540,11 @@ class _CrateScanner:
 
 def scan_library(root: str = LIBRARY) -> dict[EntryKey, int]:
     """Count all named `fn` declarations covered by `unproved` or `proved = False` under `root`."""
+    return _scan_rules(root, read_library_rules(root))
+
+
+def _scan_rules(root: str, rules: Sequence[LibraryRule]) -> dict[EntryKey, int]:
     total: Counter[EntryKey] = Counter()
-    rules = read_library_rules(root)
     if not rules:
         raise ValueError(f"{root}: no rattle_library rules found")
     for rule in rules:
@@ -699,7 +702,8 @@ def main(argv: Sequence[str]) -> int:
     args = ap.parse_args(argv)
 
     try:
-        actual = scan_library(args.root)
+        rules = read_library_rules(args.root)
+        actual = _scan_rules(args.root, rules)
     except (OSError, ValueError) as err:
         print(f"error: {err}")
         return 1
@@ -713,6 +717,13 @@ def main(argv: Sequence[str]) -> int:
         if parse_errors:
             for parse_err in parse_errors:
                 print(f"error: {parse_err}")
+            return 1
+        # No rule for an entire crate can mean a sparse checkout. A rule with
+        # no exceptions, on the other hand, can legitimately shed its last row.
+        missing = {row.crate for row in rows} - {rule.crate for rule in rules}
+        if missing:
+            print("error: no library rule for locked crate(s): " + ", ".join(sorted(missing))
+                  + "; check the source tree or remove retired crates from the lock by hand")
             return 1
         shrunk = shrink_rows(actual, rows)
         write_text(args.lockfile, format_lockfile(shrunk))
