@@ -1022,6 +1022,12 @@ files:
   - {"path": "rattle/compiler/borrowck/tests/pointers.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/compiler/borrowck/tests/promises.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/compiler/borrowck/tests/returned.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
+  - {"path": "rattle/compiler/driver/proofs/Answers/Passes/Borrows.antt", "change": "edited", "why": "Names a step anew, since `check_promised_lifetimes` has one pattern less (#1379)"}
+  - {"path": "rattle/compiler/borrowck/src/signature/returned.rt", "change": "edited", "why": "A function pointer in a returned `impl Trait`'s real type keeps its lifetime, if that passes every check (#1379)"}
+  - {"path": "rattle/compiler/borrowck/src/solution.rt", "change": "edited", "why": "`equate_in_code` is public, for the choice of a returned type's lifetimes (#1379)"}
+  - {"path": "rattle/compiler/borrowck/tests/returned.rt", "change": "edited", "why": "Tests for a function pointer in a returned `impl Trait`, with and without a promise (#1379)"}
+  - {"path": "rattle/compiler/driver/src/passes.rt", "change": "edited", "why": "The choice of a returned type's lifetimes is told what the function promises (#1379)"}
+  - {"path": "rattle/compiler/driver/src/passes/borrows.rt", "change": "edited", "why": "The choice of a returned type's lifetimes is told what the function promises (#1379)"}
   - {"path": "rattle/compiler/borrowck/tests/scopes.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/compiler/borrowck/tests/shared.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/compiler/borrowck/tests/signatures.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
