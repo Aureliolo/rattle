@@ -77,18 +77,54 @@ def is_word(c):
     return c.isalnum() or c == "_"
 
 
-def _opens_antt(out):
-    """A clause head, a ghost's type or value, or an inline proof."""
-    tail = [t for t, _ in out[-4:]]
-    if tail[-2:] in (["prove", "!"], ["}", "="]):
-        return True
-    if len(tail) >= 3 and tail[-3] == "ghost" and tail[-1] in (":", "="):
-        return True
-    if tail and tail[-1] not in CLAUSES and is_word(tail[-1][:1] or " "):
-        tail.pop()  # label
-    if tail and tail[-1] == "*":
-        tail.pop()
-    return bool(tail) and tail[-1] in CLAUSES
+class _AnttFinder:
+    """Follow syntax/expand/src/antt_text.rt, not the words in the last few tokens.
+    A whole AnTT block counts as one token in the surrounding Rattle header."""
+
+    def __init__(self):
+        self.depth = 0
+        self.header = None
+        self.after = None
+
+    def opens(self, token):
+        after = self.after
+        if token == "{" and after in ("keyword", "ghost", "opening"):
+            self.after = "text"
+            return True
+
+        name = token.isidentifier()
+        header = self.depth == self.header
+        if after == "fn" and (name or token == "$"):
+            self.header = self.depth
+        elif header and token in (";", "{", "}", ")", "]"):
+            self.header = None
+        if token in ("(", "[", "{"):
+            self.depth += 1
+        elif token in (")", "]", "}"):
+            self.depth = max(0, self.depth - 1)
+
+        self.after = None
+        if token == "$":
+            self.after = "dollar"
+        elif name and after in ("dollar", "prefix"):
+            return False
+        elif token == "prove" and after not in ("keyword", "ghost"):
+            self.after = "prove"
+        elif ((token == "!" and after == "prove") or (token == ":" and after == "ghost name")
+              or (token == "=" and after in ("ghost name", "text"))
+              or (after == "for" and token.startswith('"'))):
+            self.after = "opening"
+        elif token in (":", "+", "&", "const", "dyn", "impl", "mut") or (token == ">" and after == "-"):
+            self.after = "prefix"
+        elif token in ("fn", "ghost", "-") or (header and token == "for"):
+            self.after = token
+        elif token in ("requires", "ensures") or (header and token in CLAUSES) or (token == "*" and after == "keyword"):
+            self.after = "keyword"
+        elif name and after == "keyword":
+            self.after = "opening"
+        elif name and after == "ghost":
+            self.after = "ghost name"
+        return False
 
 
 def rt_tokens(text, *, offsets=None, clauses=False):
@@ -99,7 +135,9 @@ def rt_tokens(text, *, offsets=None, clauses=False):
     i = 0
     line = 1
     antt = 0
+    finder = _AnttFinder() if clauses else None
     while i < n:
+        count = len(out)
         begin = i
         c = text[i]
         if c == "\n":
@@ -107,7 +145,7 @@ def rt_tokens(text, *, offsets=None, clauses=False):
             i += 1
         elif c.isspace():
             i += 1
-        elif (text.startswith("--", i) and text[i - 1] in " \t\r\n(){}.;,@⦃⦄" if antt else text.startswith("//", i)):
+        elif (text.startswith("--", i) and text[i - 1] in ' \t\r\n(){}.;,@⦃⦄"»' if antt else text.startswith("//", i)):
             j = text.find("\n", i)
             i = n if j < 0 else j
         elif text.startswith("{-" if antt else "/*", i):
@@ -125,6 +163,14 @@ def rt_tokens(text, *, offsets=None, clauses=False):
                     if text[i] == "\n":
                         line += 1
                     i += 1
+        elif antt and c == "«":
+            # Escaped AnTT names can themselves contain braces and comment markers.
+            i += 1
+            while i < n and text[i] not in "»\n":
+                i += 1
+            if i < n and text[i] == "»":
+                i += 1
+            out.append((text[begin:i], line))
         elif c == '"' or (c in "rb" and _starts_string(text, i)):
             start, start_line = i, line
             i, line = _skip_string(text, i, line)
@@ -149,14 +195,19 @@ def rt_tokens(text, *, offsets=None, clauses=False):
             out.append((text[i:j], line))
             i = j
         else:
-            if clauses and c == "{" and (antt or not out or _opens_antt(out)):
-                antt += 1
-            elif c == "}" and antt:
-                antt -= 1
             out.append((c, line))
             i += 1
-        if offsets is not None and len(offsets) < len(out):
+        if len(out) == count:
+            continue
+        if offsets is not None:
             offsets.append((begin, i))
+        if antt:
+            if c == "{":
+                antt += 1
+            elif c == "}":
+                antt -= 1
+        elif finder and ((not count and c == "{") or finder.opens(out[-1][0])):
+            antt = 1
     return out
 
 

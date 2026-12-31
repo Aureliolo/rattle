@@ -129,6 +129,48 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
                 plain = old.replace(body, 'result ≡ 2')
                 self.assertEqual(list(callers.reversions({'m.rt': old.encode()}, {'m.rt': plain.encode()}, [])), [])
 
+    def test_only_a_header_turns_contextual_names_into_clauses(self):
+        for prefix in ('fn a(spec: u8) { match spec { // use the default\n _ => () } }',
+                       'fn a(always: bool) { if always { // use the default\n } }',
+                       'mod spec { // use this for the prices\n }',
+                       'fn a() { let S { a } /* note */ = { // 5" wide\n make() }; }',
+                       'fn a() -> spec { // use this type\n make() }',
+                       'fn a() ensures { record { x = 1 } } { // 5" wide\n }',
+                       'fn a() ensures { ok } { /* {- */ }',
+                       'fn a() { match spec { // plain note\n _ => () } }'):
+            with self.subTest(prefix=prefix):
+                old = prefix + '\nfn f() -> u8 ensures { result ≡ 2 } { 2 }'
+                new = old.replace('≡ 2', '≤ 2')
+                (item, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
+                self.assertEqual((item['owner'], text[:i] + item['restored'] + text[j:]), ('f', old))
+
+    def test_comment_syntax_follows_the_header_past_nested_brackets_and_terms(self):
+        for head in ('spec', 'always', 'total_if', 'panics_only_if', 'canceled', 'for "target"'):
+            with self.subTest(head=head):
+                old = ('fn f(n: [u8; 2]) requires { ok } ' + head +
+                       ' { -- ignored: /* {\n ok } ensures { result ≡ 2 } { 2 }')
+                new = old.replace('≡ 2', '≤ 2')
+                (item, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
+                self.assertEqual(text[:i] + item['restored'] + text[j:], old)
+
+    def test_end_of_string_or_escaped_name_can_start_a_line_comment(self):
+        for term in ('"-- s"', '«name»', '«a } -- {»'):
+            with self.subTest(term=term):
+                old = 'ghost post = { ' + term + '-- https://e.org {\n x };'
+                plain = old.replace('-- https://e.org {', '')
+                self.assertEqual(list(callers.reversions({'m.rt': old.encode()}, {'m.rt': plain.encode()}, [])), [])
+                new = old.replace(' x ', ' y ')
+                (item, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
+                self.assertEqual(text[:i] + item['restored'] + text[j:], old)
+
+    def test_ghost_default_does_not_swallow_a_later_postcondition(self):
+        # A typed default isn't itself a restoration target. Its comment
+        # must still end at the newline, not at a later Rattle delimiter.
+        old = 'ghost post: { T } /* after type */ = { -- /*\n x };\nfn f() ensures { exact } {}'
+        new = old.replace('exact', 'weaker')
+        (item, text, i, j), = callers.reversions({'m.rt': old.encode()}, {'m.rt': new.encode()}, [])
+        self.assertEqual((item['owner'], text[:i] + item['restored'] + text[j:]), ('f', old))
+
     def test_rattle_delimiters_in_a_ghost_value_are_not_comments(self):
         old = b'ghost post = { f x };'
         new = b'ghost post = { f/* -- */ {- note -}\nx };'
