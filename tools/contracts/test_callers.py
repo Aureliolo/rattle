@@ -84,6 +84,57 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
         self.assertEqual(summary['omitted'], 0)
         self.assertEqual(report['after']['status'], 'open')
 
+    def test_antt_comments_do_not_spend_a_trial_or_change_what_is_checked(self):
+        old = "fn f() ensures { ⊤ } {}\nfn g() -> u8 ensures { result ≡ 2 } { 2 }"
+        for comment in ("-- note", "{- outer {- inner -} note -}"):
+            with self.subTest(comment=comment):
+                new = old.replace("{ ⊤ }", "{\n    " + comment + "\n    ⊤\n}").replace("≡ 2", "≤ 2")
+                report = {'before': {'status': 'proved'}, 'after': {'status': 'open'}}
+                seen = []
+
+                def trial(tree, work, name):
+                    seen.append(tree['price.rt'].decode())
+                    return {'status': 'open'}
+
+                callers.restore(report, 1, {'price.rt': old.encode()}, {'price.rt': new.encode()}, trial)
+                self.assertEqual(seen, [new.replace("≤ 2", "≡ 2")])
+                self.assertEqual(report['restoration']['omitted'], 0)
+
+    def test_comment_markers_in_a_ghost_string_still_change_the_trial(self):
+        old = b'ghost word = { "-- one" };'
+        new = b'ghost word = { "-- two" };'
+        (trial, text, start, end), = callers.reversions({'x.rt': old}, {'x.rt': new}, [])
+        self.assertEqual((text[:start] + trial['restored'] + text[end:]).encode(), old)
+
+    def test_a_failed_trial_says_what_is_open_not_that_the_missing_goal_proved(self):
+        before = {'x.rt': b'fn f() ensures { exact } {}'}
+        after = {'x.rt': b'fn f() requires { positive } ensures { weaker } {}'}
+        report = dict(status='compared', scope='caller', before={'status': 'proved'}, after={'status': 'open'},
+                      changed_contracts=callers.findings(before, after))
+        callers.restore(report, 1, before, after, lambda *_: {'status': 'open', 'goals': {'g::returns': 'value'}})
+        text = callers.markdown(report)
+        self.assertIn('still open: g::returns', text)
+        self.assertNotIn('proved again:', text)
+        self.assertIn('outside restoration scope: 1', text)
+        (number,) = report['restoration']['outside_scope']
+        self.assertEqual(report['changed_contracts'][number - 1]['clause'], 'requires')
+
+    def test_a_trial_only_report_can_have_no_eligible_change(self):
+        for mark in ('requires', 'ensures*', 'always', 'panics_only_if', 'total'):
+            with self.subTest(mark=mark):
+                new = 'fn f() {}'
+                if mark == 'total':
+                    old = '#[total] ' + new
+                else:
+                    old = 'fn f() ' + mark + ' { x } {}'
+                a, b = {'x.rt': old.encode()}, {'x.rt': new.encode()}
+                report = dict(status='incomplete', scope='caller', before={'status': 'proved'},
+                              after={'status': 'refused'}, changed_contracts=callers.findings(a, b))
+                callers.restore(report, 1, a, b, lambda *_: self.fail('no eligible clause'))
+                self.assertTrue(report['restoration']['outside_scope'])
+                self.assertIn('outside restoration scope:', callers.markdown(report))
+                self.assertEqual(callers.compare(report['before'], report['after'])[1], 2)
+
     def test_repeated_labels_are_not_paired_by_order(self):
         old = b'fn f() ensures { a } ensures { b } {}'
         new = b'fn f() ensures { b } {}'
@@ -169,7 +220,7 @@ class PackageReview(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         for side in ('old', 'new'):
             for name, deps, below in [('prices', [], []), ('ledger', ['prices'], ['prices']),
                                       ('shop', ['ledger'], ['ledger', 'prices'])]:
@@ -306,6 +357,7 @@ class PackageReview(unittest.TestCase):
         self.assertEqual(project['after']['status'], 'open')
         self.assertEqual(source.read_bytes(), saved)
         self.assertIn('proved again: shop::invoice::returns', callers.markdown(report))
+        self.assertIn('still open: shop::invoice::returns', callers.markdown(report))
 
     def test_the_copy_cannot_hide_a_left_out_or_rejected_input(self):
         old = self.root / 'old'
