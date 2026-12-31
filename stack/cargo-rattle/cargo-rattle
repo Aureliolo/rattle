@@ -8012,7 +8012,8 @@ def _limit(text):
     return number
 
 
-def _jobs(text):
+def _one_or_more(text):
+    """The type of an option that counts something, such as --jobs and --errors: no value means a guess."""
     try:
         number = int(text)
     except ValueError:
@@ -19588,7 +19589,7 @@ class Watch:
     def __init__(self, args, out=None, sleep=time.sleep, clock=time.monotonic):
         self.args, self.out, self.sleep, self.clock = args, out or _unfiltered(sys.stdout), sleep, clock
         self.json = getattr(args, "message_format", "human") == "json"
-        self.most_errors = max(1, getattr(args, "errors", None) or _WATCH_ERRORS)
+        self.most_errors = getattr(args, "errors", None) or _WATCH_ERRORS
         self.poll = (getattr(args, "poll", None) or _WATCH_POLL * 1000) / 1000.0
         tty = hasattr(self.out, "isatty") and self.out.isatty()
         dumb = os.environ.get("TERM", "") == "dumb"
@@ -20032,7 +20033,7 @@ def watch_flags(p):
     p.add_argument("--prove", action="store_true", help="after a check with no error and %d quiet seconds, run "
                    "`cargo rattle prove` beside the watch; a save stops it" % _PROVE_AFTER)
     p.add_argument("--prove-after", type=float, metavar="SECONDS", help=argparse.SUPPRESS)
-    p.add_argument("--errors", type=int, metavar="N", default=_WATCH_ERRORS,
+    p.add_argument("--errors", type=_one_or_more, metavar="N", default=_WATCH_ERRORS,
                    help="show N errors in full (default: %(default)s); the others are counted")
     p.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     p.add_argument("--poll", type=int, metavar="MS", help=argparse.SUPPRESS)
@@ -24996,7 +24997,7 @@ def _run_command():
     p.add_argument("-q", "--quiet", action="store_true", help="one mark for each test")
     p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
     p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/`, or its `rattle`")
-    p.add_argument("-j", "--jobs", type=_jobs, metavar="N", help="the compiler's threads, and how many doc "
+    p.add_argument("-j", "--jobs", type=_one_or_more, metavar="N", help="the compiler's threads, and how many doc "
                    "tests are built at once")
     p.add_argument("--locked", action="store_true",
                    help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
@@ -25238,7 +25239,7 @@ def _run_command():
         p.add_argument("-q", "--quiet", action="store_true", help="print only errors and the "
                        "note that nothing was proved")
         p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
-        p.add_argument("-j", "--jobs", type=_jobs, metavar="N", help="the compiler's threads "
+        p.add_argument("-j", "--jobs", type=_one_or_more, metavar="N", help="the compiler's threads "
                        "(default: one for each processor, and no more than the CPU quota of a container)")
 
     p = sub.add_parser(

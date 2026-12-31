@@ -942,6 +942,21 @@ class BuildLockTests(Case):
         self.assertEqual(sorted(p.name for p in mine.iterdir()), ["build.lock"])
 
 
+class ErrorsOption(Case):
+    """`watch --errors N` (#1430): a whole number of 1 or more, refused as `--jobs` is; no value is changed without a word."""
+
+    def test_errors_below_one_or_not_a_number_is_a_usage_error(self):
+        for number in ("0", "-1", "abc"):
+            with self.subTest(number=number):
+                code, _, err = self.run_in(self.folder, "watch", "--errors", number, "--compiler", str(self.compiler))
+                self.assertEqual(code, 2, err)
+                self.assertIn("argument --errors: has to be a whole number of 1 or more", err)
+
+    def test_errors_of_one_shows_one(self):
+        self.assertEqual(cargo_rattle.Watch(self.ns(errors=1), io.StringIO()).most_errors, 1)
+        self.assertEqual(cargo_rattle.Watch(self.ns(errors=None), io.StringIO()).most_errors, cargo_rattle._WATCH_ERRORS)
+
+
 class ScreenTests(Case):
     """What the screen is made of, for a window of any size."""
 

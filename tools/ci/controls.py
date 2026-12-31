@@ -2677,6 +2677,17 @@ CONTROLS = [
     # A fork's own main is taken for the base's, and its red run is called the base's.
     (CI + "red.py", 'return ((run.get("head_repository") or {}).get("full_name")) == gh.repo', "return True",
      "test_red.Elsewhere.test_a_fork_s_own_main_is_not_the_base", "test_a_fork_s_own_main_is_not_the_base"),
+    # A change to a file in which bugs are planted, or to the tests that catch them, does not run the controls.
+    (CI + "plan.py", 'if path in PLANTED or ', 'if ', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    (CI + "plan.py", ' or name in CATCHING and folder in controls.FOLDERS:', ':', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    # Any test file with the name of one that catches bugs runs them, wherever it is.
+    (CI + "plan.py", ' and folder in controls.FOLDERS', '', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    # The controls run side by side and share one folder for temporary files.
+    (CI + "controls.py", "env=dict(os.environ, " + "TMPDIR=own)", "env=dict(os.environ)", "test_controls_choice",
+     "test_each_control_has_a_folder_for_temporary_files_of_its_own"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "antt/tools/par-tests", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
@@ -2699,13 +2710,18 @@ def apply(base, rel, old, new):
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+# Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
+FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release",
+           "tools/ci", "stack/cargo-rattle/tests")
+
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
 SKIPPED = re.compile(r"^(\w+) \(.*\)(?:\n[^\n]*)? \.\.\. skipped (.*)$", re.M)
 
 
 def run(control):
     rel, old, new, module, test = control
-    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
+    # The tests get a folder for temporary files of their own: a planted bug can remove what another control has in a shared one.
+    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp, tempfile.TemporaryDirectory(prefix="cc-", ignore_cleanup_errors=True) as own:
         base = pathlib.Path(tmp)
         for item in COPY:
             src = ROOT / item
@@ -2720,17 +2736,17 @@ def run(control):
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
         named = module.split()[0].split(".")[0]  # `test_x.Class` runs that class of test_x.py alone
-        dirs = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release")
-        where = next((base / d for d in dirs if (base / d / f"{named}.py").is_file()), base / "tools" / "ci")
+        where = next((base / d for d in FOLDERS[:-2] if (base / d / f"{named}.py").is_file()), base / FOLDERS[-2])
         if rel.startswith("stack/cargo-rattle/"):
-            where = base / "stack" / "cargo-rattle" / "tests"
+            where = base / FOLDERS[-1]
         out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
-                             capture_output=True, text=True, timeout=600)
+                             env=dict(os.environ, TMPDIR=own), capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
     if out.returncode != 0 and not found:
-        errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
+        last = (out.stderr.strip().splitlines() or ["?"])[-1]
+        errors = {f"(the module did not run to its end, exit status {out.returncode}: {last})"}
     return fails, errors, dict(SKIPPED.findall(out.stderr))
 
 
