@@ -385,6 +385,8 @@ class Library:
                 self.crates[name] = self.load(os.path.join(source, "lib.rt"), source, (name,), None)
         self.reachable, self.seen = set(), set()
         self.resolving = set()
+        self.import_cache = {}
+        self.cycles = 0
         for crate in self.crates.values():
             self.reach_module(crate)
         self.reach_signatures()
@@ -440,13 +442,27 @@ class Library:
         if name in module.children or name in module.names:
             return module.children.get(name) or module.names[name]
         key = (module, name)
+        if key in self.import_cache:
+            return self.import_cache[key]
         if key in self.resolving:
+            self.cycles += 1
             return None
+        if not self.resolving:
+            self.lookups = 0
+        self.lookups += 1
+        if self.lookups > MOST_MODULES:
+            raise ValueError("too many import lookups while resolving %s" % name)
         self.resolving.add(key)
+        cycles = self.cycles
         try:
-            return self.imported(module, name, depth)
+            found = self.imported(module, name, depth)
         finally:
             self.resolving.remove(key)
+        # A result obtained by skipping an ancestor may depend on the route.
+        # Other results, including misses in a diamond, are reusable.
+        if cycles == self.cycles:
+            self.import_cache[key] = found
+        return found
 
     def imported(self, module, name, depth):
         leaves = [leaf for use in module.uses for leaf in use.leaves]

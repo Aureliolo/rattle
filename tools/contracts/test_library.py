@@ -219,6 +219,26 @@ class LibraryTests(unittest.TestCase):
             make(folder, {"core/src/lib.rt": "\n".join(source)})
             self.assertEqual(library.silent_lines(library.survey(folder)), ["core::m0::value: result"])
 
+    def test_shared_glob_misses_leave_room_for_the_last_route(self):
+        source = ["mod a0 {} mod b0 {}"]
+        for n in range(1, 18):
+            imports = "pub use crate::a%d::*; pub use crate::b%d::*;" % (n - 1, n - 1)
+            source.append("mod a%d { %s } mod b%d { %s }" % (n, imports, n, imports))
+        source.append("mod source { pub fn value() -> u8 { 7 } }")
+        source.append("mod api { pub use crate::a17::*; pub use crate::source::*; } pub use api::value;")
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
+
+    def test_an_exhausted_import_chain_is_not_an_empty_survey(self):
+        source = ["mod m0 { pub fn value() -> u8 { 7 } }"]
+        for n in range(1, 55):
+            source.append("mod m%d { pub use crate::m%d::value; }" % (n, n - 1))
+        source.append("pub use m54::value;")
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            with self.assertRaisesRegex(ValueError, "too many imports"):
+                library.survey(folder)
     def test_a_glob_cycle_leaves_the_other_route_open(self):
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": """
