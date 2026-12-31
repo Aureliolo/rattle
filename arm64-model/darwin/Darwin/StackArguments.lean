@@ -208,7 +208,9 @@ private def observedPC (sp limit : Word) : Option Word :=
 theorem guardBoundary :
     observedPC 0x1000 0xf10 = some 16 ∧
     observedPC 0x1000 0xf11 = some 12 ∧
-    observedPC 0xe0 0 = some 12 := by decide +kernel
+    observedPC 0xe0 0 = some 12 ∧
+    -- The wrapped comparison has N = 0 and V = 1. Signed GE is false.
+    observedPC 0xe0 0x7fffffffffffffff = some 12 := by decide +kernel
 
 /-- Distinguish the two loads even when the sum of the words would not.
 The unused overflow instruction is deliberately absent. -/
