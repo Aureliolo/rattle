@@ -16,6 +16,17 @@ const fn sum(end: u32) -> u32 {
 
 const SUM: u32 = sum(4);
 
+// reference: const.param-path
+mod limits {
+    pub const LOW: i32 = -3;
+}
+
+fn show<const N: i32>() {
+    println!("{}", N);
+}
+
 fn main() {
     println!("{} {}", SUM, sum(5));
+    show::<limits::LOW>();
+    show::<i32::MAX>();
 }

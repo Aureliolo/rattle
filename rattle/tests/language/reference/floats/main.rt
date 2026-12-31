@@ -21,10 +21,11 @@ fn main() {
     // reference: float.arithmetic
     println!("{} {}", id(0.1f64) + 0.2, id(0.1f32) + 0.2);
     println!("{} {}", id(-7.5f64) % 2.0, id(-7.5f64).rem_euclid(2.0));
+    println!("{}", id(-4.0f64).rem_euclid(2.0));
 
     // reference: float.infinite
     println!("{} {} {}", id(1.0f64) / 0.0, id(-1.0f64) / 0.0, id(0.0f64) / 0.0);
-    println!("{} {}", id(f64::MAX) * 2.0, id(-4.0f64).sqrt());
+    println!("{} {} {}", id(f64::MAX) * 2.0, id(f64::MIN) * 2.0, id(-4.0f64).sqrt());
 
     // reference: float.nan
     let nan = id(f64::NAN);
@@ -45,6 +46,7 @@ fn main() {
     println!("{} {:?} {} {:?}", id(1.0f64), id(1.0f64), id(1e21f64), id(1e21f64));
     println!("{} {:?}", id(1e-7f64), id(1e-7f64));
     println!("{:.2} {:e} {:8.1}|", id(2.0f64) / 3.0, id(1234.5f64), id(2.5f64));
+    println!("{:e} {:e}", id(0.0f64), id(f64::INFINITY));
 
     // reference: float.parse
     println!("{:?} {:?} {}", "1e3".parse::<f64>(), "-.5".parse::<f64>(), "1,5".parse::<f64>().is_err());

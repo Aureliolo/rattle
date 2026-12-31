@@ -34,7 +34,7 @@ A parameter of the form `&mut T` lends the argument for the call, and the functi
 
 ## What `main` returns
 
-A program starts at the `main` of the crate's root. The value that it returns decides the exit status. Four small programs show it: [an `Err`](../../tests/language/reference/functions/main_error/main.rt), [an `ExitCode`](../../tests/language/reference/functions/main_code/main.rt), [a type of its own](../../tests/language/reference/functions/main_own/main.rt) and [a `u8`](../../tests/language/reference/functions/main_byte/main.rt).
+A program starts at the `main` of the crate's root. The value that it returns decides the exit status. Five small programs show it: [an `Err`](../../tests/language/reference/functions/main_error/main.rt), [an `ExitCode`](../../tests/language/reference/functions/main_code/main.rt), [a type of its own](../../tests/language/reference/functions/main_own/main.rt), [a `u8`](../../tests/language/reference/functions/main_byte/main.rt) and [a `u8` as the error](../../tests/language/reference/functions/main_byte_error/main.rt).
 
 r[fn.main-result]
 A `main` that returns `()` or `Ok(())` ends with status 0. When it returns an `Err`, its variables are dropped first. Then the program writes `Error: ` and the error's `Debug` form to standard error, and ends with status 1.
@@ -51,13 +51,13 @@ r[fn.main-code]
 A `std::process::ExitCode` is the status itself, also inside an `Ok`. `ExitCode::from(9)` gives 9, and `ExitCode::SUCCESS` gives 0.
 
 r[fn.main-type]
-Any other type, but for `u8` (below), needs `std::process::Termination`, which a type of your own can implement. `i32` is refused: ``` `i32` doesn't implement `Termination` ```. The error of a `Result` needs `Debug`: ``` `Result<(), Failure>` doesn't implement `Termination`, since `Failure` doesn't implement `Debug` ```.
+Any other type needs `std::process::Termination`, which a type of your own can implement. The exceptions are `u8` (below) and `!`, for [a `main` that never returns](../../tests/main/never.rt). `i32` is refused: ``` `i32` doesn't implement `Termination` ```. The error of a `Result` needs `Debug`: ``` `Result<(), Failure>` doesn't implement `Termination`, since `Failure` doesn't implement `Debug` ```.
 
 r[fn.main-byte] differs
-`main` may also return a `u8`, which is the status. A `Result` can't hold one: ``` `Result<u8, String>` doesn't implement `Termination`, since `u8` doesn't implement `Termination` ```.
+`main` may also return a `u8`, which is the status. A `Result` can't have one as its `Ok`, only as its error: ``` `Result<u8, String>` doesn't implement `Termination`, since `u8` doesn't implement `Termination` ```.
 
 r[fn.main-not-yet] differs
-Two results that Rust takes are refused so far: `impl Termination`, and a `Result` whose `Ok` can't happen, as in `Result<!, String>`.
+Some results that Rust takes are refused so far: one with an `impl` in it, as `impl Termination`, `Infallible` itself, a `Result` whose `Ok` is `!` or `Infallible`, as in `Result<!, String>`, and one whose error is `!`.
 
 ## Contracts
 

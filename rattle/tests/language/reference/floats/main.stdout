@@ -2,8 +2,9 @@
 0.1 2
 0.30000000000000004 0.3
 -1.5 0.5
+-0
 inf -inf NaN
-inf NaN
+inf -inf NaN
 false true false true
 true -0
 Some(Less) None
@@ -13,6 +14,7 @@ true
 1 1.0 1000000000000000000000 1e21
 0.0000001 1e-7
 0.67 1.2345e3      2.5|
+0e0 inf
 Ok(1000.0) Ok(-0.5) true
 Ok(inf) Ok(NaN)
 3 -3 2

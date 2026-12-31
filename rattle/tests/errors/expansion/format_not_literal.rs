@@ -1,7 +1,7 @@
 // Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Rust refuses these too. The text of a format has to stand in the call, or come from `concat!`.
+//! Rust refuses these too. The text of a format has to stand in the call, or come from a macro such as `concat!`.
 
 const TEXT: &str = "{}";
 
