@@ -55,6 +55,22 @@ pub fn clamp_at_lower(value: &mut u8, low: &mut u8, high: &mut u8)
     *Ord::clamp(value, low, high) = 3;
 }
 
+// Outside the interval the returned loan is an endpoint. Both the other
+// endpoint and the original value must be available after the write.
+pub fn clamp_below(value: &mut u8, low: &mut u8, high: &mut u8, written: u8)
+    requires { value.old < low.old × low.old ≤ high.old }
+    ensures { (low.new ≡ written) × (value.new ≡ value.old) × (high.new ≡ high.old) }
+{
+    *Ord::clamp(value, low, high) = written;
+}
+
+pub fn clamp_above(value: &mut u8, low: &mut u8, high: &mut u8, written: u8)
+    requires { high.old < value.old × low.old ≤ high.old }
+    ensures { (high.new ≡ written) × (value.new ≡ value.old) × (low.new ≡ low.old) }
+{
+    *Ord::clamp(value, low, high) = written;
+}
+
 pub fn each_case() -> bool
     ensures { result ≡ true }
 {
