@@ -75,11 +75,13 @@ class Fake:
 
     def listed_main(self, command, cwd):
         """What `contract-list` writes for a program whose root has a good `main`. It proves nothing and is not a
-        step, so it is kept apart from `calls`; `main_lists` has its crates; `no_main`, `main_parameters` and `main_header` change what it says."""
+        step, so it is kept apart from `calls`; `main_lists` has its crates; `no_main`, `main_parameters`, `main_async` and `main_header` change what it says."""
+        self.main_commands = getattr(self, "main_commands", []) + [list(command)]
         self.main_lists = getattr(self, "main_lists", []) + [command[command.index("--crate-name") + 1]]
         name = command[command.index("--crate-name") + 1].replace("-", "_")
         main = {"version": 1, "reason": "function", "path": name + "::main",
-                "parameters": getattr(self, "main_parameters", []), "header": getattr(self, "main_header", "fn main()")}
+                "parameters": getattr(self, "main_parameters", []), "header": getattr(self, "main_header", "fn main()"),
+                "async": getattr(self, "main_async", False)}
         lines = [] if getattr(self, "no_main", False) else [main]
         out = Path(cwd) / command[command.index("--output") + 1]
         out.write_text("".join(json.dumps(line) + "\n" for line in lines + [

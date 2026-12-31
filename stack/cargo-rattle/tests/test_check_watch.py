@@ -178,8 +178,7 @@ class CheckTests(Case):
         self.assertIn("`cargo rattle prove`", err.strip().splitlines()[-1])
 
     def test_a_main_with_a_parameter_or_async_is_refused_too(self):
-        for change in ({"main_parameters": [{"name": "x"}]}, {"main_header": "async fn main()"},
-                       {"main_header": "pub async fn main()"}):
+        for change in ({"main_parameters": [{"name": "x"}]}, {"main_async": True, "main_header": "async fn main()"}):
             with self.subTest(change):
                 for name, value in change.items():
                     setattr(self.fake, name, value)
@@ -194,6 +193,97 @@ class CheckTests(Case):
         code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
         self.assertEqual(code, 0, err)
         self.assertEqual(len(self.fake.main_lists), 1)
+
+    def crates(self, change):
+        """The one crate of the package gets what CHANGE does to the `crates` of Rattle.json. Returns its name."""
+        file = self.folder / "Rattle.json"
+        manifest = json.loads(file.read_text(encoding="utf-8"))
+        name, = manifest["crates"]
+        change(manifest["crates"], name)
+        file.write_text(json.dumps(manifest), encoding="utf-8")
+        return name
+
+    def check(self):
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(list((self.folder / "target/check").glob("*.contracts.jsonl")), [], "a list stays")
+        return code, err
+
+    def test_the_main_is_asked_for_with_the_library_crates_and_the_casts_of_the_other_steps(self):
+        name = self.crates(lambda crates, name: crates[name].update(deps=["std", "os", "heap", "access", "global"]))
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        asked, = self.fake.main_commands
+        for option, end in (("--interface", ".rti"), ("--codegen-interface", ".rtc")):
+            given = [Path(asked[i + 1]).name for i, word in enumerate(asked) if word == option]
+            self.assertEqual(given, [lib + end for lib in ("core", "std", "os", "heap", "access", "global")])
+        self.assertEqual(asked[asked.index("--lossy-casts") + 1], name)
+
+    def test_a_library_below_the_program_is_not_asked_for_a_main(self):
+        name = self.crates(lambda crates, name: (crates[name].update(deps=["std", "low"]),
+                                                 crates.update(low={"path": "low", "deps": ["std"]})))
+        (self.folder / "low/src").mkdir(parents=True)
+        (self.folder / "low/src/lib.rt").write_text("pub fn f() {}\n", encoding="utf-8")
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fake.main_lists, [name])
+
+    def answer(self, instead):
+        """`contract-list` answers what INSTEAD(file, status) makes of the good answer."""
+        real = self.fake.listed_main
+
+        def listed_main(command, cwd):
+            status, _, _ = real(command, cwd)
+            return instead(Path(cwd) / command[command.index("--output") + 1], status)
+        self.fake.listed_main = listed_main
+
+    def test_neither_another_function_nor_a_main_in_a_module_is_the_main_of_the_program(self):
+        def other(out, status):
+            good, end = out.read_text(encoding="utf-8").splitlines()
+            out.write_text("\n".join([good.replace("::main", "::other"), good.replace("::main", "::inner::main"), end]), encoding="utf-8")
+            return status, "", ""
+        self.answer(other)
+        code, err = self.check()
+        self.assertEqual(code, 101, err)
+        self.assertIn("::main` " + self.SAID, err)
+        self.assertIn("error: could not compile", err)
+
+    def test_the_word_async_in_a_comment_does_not_make_a_main_async(self):
+        for header in ("fn /* async */ main()", "pub /* async */ fn main()"):
+            with self.subTest(header):
+                self.fake.main_header = header
+                code, err = self.check()
+                self.assertEqual(code, 0, err)
+
+    def test_json_has_an_error_for_each_of_two_programs_without_a_main(self):
+        self.crates(lambda crates, name: crates.update(second={"path": "second", "deps": ["std"]}))
+        (self.folder / "second/src").mkdir(parents=True)
+        (self.folder / "second/src/main.rt").write_text("fn other() {}\n", encoding="utf-8")
+        self.fake.no_main = True
+        code, out, _ = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 101)
+        *errors, end = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual(sorted(e["message"].partition(self.SAID)[0] for e in errors),
+                         sorted("`%s::main` " % name for name in self.fake.main_lists))
+        self.assertEqual((len(errors), end["errors"]), (2, 2))
+
+    def test_what_the_compiler_refuses_while_it_lists_is_its_own_error(self):
+        self.answer(lambda out, status: (1, "", "error: nothing named `x` is in scope\n\nfound 1 error\n"))
+        code, err = self.check()
+        self.assertEqual(code, 101, err)
+        self.assertIn("error: nothing named `x` is in scope", err)
+        self.assertEqual(err.count("could not compile"), 1, err)
+        self.assertNotIn(self.SAID, err)
+
+    def test_another_check_of_the_package_does_not_take_the_list_away(self):
+        name = self.crates(lambda crates, name: None)
+
+        def other_run(out, status):  # it ends now, and removes the list that it wrote
+            (out.parent / (name + ".contracts.jsonl")).unlink(missing_ok=True)
+            return status, "", ""
+        self.answer(other_run)
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        self.assertIn(".%d.contracts.jsonl" % os.getpid(), " ".join(self.fake.main_commands[0]))
 
     def test_json_has_the_error_of_a_missing_main(self):
         self.fake.no_main = True
