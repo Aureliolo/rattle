@@ -97,8 +97,11 @@ def regions(text):
 
 def reversions(before, after, skipped):
     """One old postcondition or ghost value at a time. Never undo a whole line or function."""
-    for path in sorted(before.keys() & after.keys()):
-        if not path.endswith('.rt') or before[path] == after[path]:
+    for path in sorted(before):
+        if not path.endswith('.rt') or before[path] == after.get(path):
+            continue
+        if path not in after:
+            skipped.append({'file': path, 'reason': 'file removed or moved; not matching across paths'})
             continue
         try:
             old, new = before[path].decode(), after[path].decode()

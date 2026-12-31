@@ -85,7 +85,8 @@ with just `cost`'s equality restored and stay open with just `fee`'s. The compar
 `restoration.trials` gives both texts, the file, lines, library digest and outcome. A recovered goal
 requires a successful rerun, not just disappearance from an error list. That edit was sufficient in
 this experiment, not necessarily the only cause. The source scanner is not a proof dependency graph.
-It scans only `.rt` paths present in both trees: a move to another file is not listed even in `skipped`.
+Trials require the same `.rt` path in both trees. A removed or moved file appears in `skipped` under
+its old name; the scanner doesn’t guess which declaration in another file replaced it.
 It skips ambiguous matches and files beyond its limits, doesn't expand macros or try combinations, and
 doesn't split conjunctions. Changes to spacing and comments alone don't use the budget.
 See `skipped` and `omitted` for unmatched ranges and trials over budget. A trial can itself fail to build

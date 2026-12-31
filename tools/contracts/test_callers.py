@@ -62,6 +62,15 @@ impl B { fn price() ensures one { val ≡ 7 } { 7 } }'''
         self.assertEqual(list(callers.reversions({'x.rt': old}, {'x.rt': new}, skipped)), [])
         self.assertIn('ambiguous', skipped[0]['reason'])
 
+    def test_a_move_is_reported_without_rewriting_a_same_named_function(self):
+        old = {'src/a.rt': b'fn f() ensures { a } {}', 'src/c.rt': b'fn c() ensures { b } {}'}
+        new = {'src/b.rt': b'fn f() {}', 'src/c.rt': b'fn c() ensures { d } {}'}
+        skipped = []
+        (trial, _, _, _), = callers.reversions(old, new, skipped)
+        self.assertEqual((trial['file'], trial['owner']), ('src/c.rt', 'c'))
+        self.assertEqual([row['file'] for row in skipped], ['src/a.rt'])
+        self.assertIn('moved', skipped[0]['reason'])
+
     def test_skip_a_scanner_limit_and_spend_the_budget_on_the_real_change(self):
         nested = b'macro_rules! m {' * 12 + b'}' * 12
         old = {'a.rt': nested, 'b.rt': b'fn f() ensures { a } {} fn g() ensures { b } {}'}
