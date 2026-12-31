@@ -1711,7 +1711,7 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/collections/binary_heap.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds, and the heap's trait impls keep the old elements up to permutation (#17)"}
   - {"path": "rattle/library/std/src/collections/linked_list/traits.rt", "change": "edited", "why": "Keep the old prefix when extending a linked list through the trait (#17)"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The step `contract-list`, which writes the signature and the contract of each function as JSON (#198)"}
-  - {"path": "rattle/compiler/cli/src/render.rt", "change": "edited", "why": "`attributes_len` is public, for the `contract-list` step (#198); An error shows the file's name with no control character, and neither it nor the source line turns the direction"}
+  - {"path": "rattle/compiler/cli/src/render.rt", "change": "edited", "why": "`attributes_len` skips attributes even with comments after `#`, for diagnostics and `contract-list` (#198); An error shows the file's name with no control character, and neither it nor the source line turns the direction"}
   - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Run the `contract-list` step (#198); tell the user which limits to check if the compiler cannot start its first thread (#517)"}
   - {"path": "rattle/compiler/cli/rattle/BUILD.bazel", "change": "edited", "why": "The `contract-list` step reads what a `$name` stands for in a contract that a macro wrote, so the program depends on `expansion` (#198)"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What `contract_list::run` and `contract_list::resolved` may do (#198)"}
