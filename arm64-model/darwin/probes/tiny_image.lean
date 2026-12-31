@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Darwin.TinyImage
+import Darwin.TinyClaim
 
 open A64 Darwin.TinyImage Darwin.Stream
 
@@ -8,6 +8,22 @@ open A64 Darwin.TinyImage Darwin.Stream
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected the 2 + 1 Darwin image")
   let b ← IO.FS.readBinFile path
+  -- SHA-256 of the exact UTF-8 source, including the final newline
+  -- 6fa23d83e6e842f0ebc780b3a0900915fcfa65bf2038aef879c00d37be270f02
+  let original := "#[total]\nfn main() -> u8 ensures { result ≡ 3 } { 2 + 1 }\n".toUTF8
+  let reversed := "#[total]\nfn main() -> u8 ensures { result ≡ 3 } { 1 + 2 }\n".toUTF8
+  let wrong := "#[total]\nfn main() -> u8 ensures { result ≡ 4 } { 2 + 1 }\n".toUTF8
+  unless Darwin.TinyClaim.acceptsSource original b do
+    throw (IO.userError "wrong source for 2 + 1")
+  if Darwin.TinyClaim.acceptsSource wrong b || Darwin.TinyClaim.acceptsSource reversed b then
+    throw (IO.userError "false postcondition or reversed inputs")
+  -- Exchange MOVZ immediates 2 and 1, keeping destinations x0 and x1.
+  -- The result stays 3. Only the reversed expression should match now.
+  let swapped := (b.set! 0xc01c 0x20).set! 0xc020 0x41
+  unless Darwin.TinyClaim.acceptsSource reversed swapped do
+    throw (IO.userError "wrong source for the modified image")
+  if Darwin.TinyClaim.acceptsSource original swapped then
+    throw (IO.userError "original expression accepted after the exchange")
   let some l := selectLayout b | throw (IO.userError "unknown layout")
   let some s := reach l b 2 1 | throw (IO.userError "entry refused")
   let some t := run 12 s | throw (IO.userError "no exit")
@@ -36,4 +52,4 @@ def main (args : List String) : IO Unit := do
   for i in fields do
     unless (mapped l (b.set! i (b[i]! ^^^ 1)) 2 1).isNone do
       throw (IO.userError s!"changed field accepted at {i}")
-  IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} controls"
+  IO.println s!"PASS {repr l} entry, 2 + 1, {fields.length+3} image controls, 5 source checks"
