@@ -318,7 +318,8 @@ def manifest_bytes(path):
 def duplicate_keys(file):
     """The keys that the manifest FILE writes twice in one object, each once, in the order they first repeat. The
     reader takes the last of two equal keys (as Python does), so a package that builds today goes on building; this
-    only says what it did not say. [] if the file cannot be read: its own reader says why."""
+    only says what it did not say. It takes the bytes, as `read_json` does, so that UTF-16 is looked through too. [] if
+    the file cannot be read, and its own reader says why, or if it nests too deeply for this look."""
     twice, reported = [], set()  # the list for the order, the set so that a key is looked up at once
 
     def pairs(items):
@@ -330,7 +331,7 @@ def duplicate_keys(file):
             seen.add(key)
         return dict(items)
     try:
-        _manifest_json(manifest_bytes(file).decode("utf-8-sig"), pairs)
+        _manifest_json(manifest_bytes(file), pairs)
     except (OSError, ValueError):
         return []
     return twice

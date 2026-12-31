@@ -77,6 +77,21 @@ class DoubleKeyTests(unittest.TestCase):
                 self.refused("remove", "two", key=key)
                 self.refused(*self.update(), key=key)
 
+    def test_the_encodings_that_add_path_reads_are_looked_through_too(self):
+        text = '{"mine": {"a": 1, "a": 2}, "packages": {}}'
+        self.write(self.dir / "low/Rattle.json", '{"name": "low", "version": "0.1.0", "crates": {"low": {"path": "."}}}')
+        self.prog.mkdir()
+        lost = text.replace("1", '"\ud800"').encode("utf-8", "surrogatepass")  # half of a pair, in the value that is not read
+        for data in (text.encode("utf-16"), text.encode("utf-16-le"), text.encode("utf-32"), text.encode("utf-8-sig"), lost):
+            with self.subTest(data[:8]):
+                (self.prog / "Rattle.json").write_bytes(data)
+                self.refused("add", "--path", str(self.dir / "low"), key="a")
+        (self.prog / "Rattle.json").write_bytes('{"mine": {"a": 1}}'.encode("utf-16"))
+        code, out, err = self.run_in(self.prog, "add", "--path", str(self.dir / "low"))
+        self.assertEqual(code, 0, out + err)
+        data = json.loads((self.prog / "Rattle.json").read_text(encoding="utf-8"))
+        self.assertEqual(data, {"mine": {"a": 1}, "packages": {"low": {"version": "0.1.0", "path": "../low"}}})
+
     def workspace(self, second):
         """A workspace of the members `a`, which is right, and `b` with the text SECOND."""
         self.write(self.prog / "Rattle.json", '{"workspace": {"members": ["a", "b"]}}')
