@@ -158,7 +158,10 @@ def read_library_rules(root: str = LIBRARY) -> list[LibraryRule]:
         build_path = os.path.join(crate_dir, "BUILD.bazel")
         if not os.path.isdir(crate_dir) or not os.path.isfile(build_path):
             continue
-        tree = ast.parse(read_text(build_path), filename=build_path)
+        try:
+            tree = ast.parse(read_text(build_path), filename=build_path)
+        except SyntaxError as exc:
+            raise ValueError(f"{build_path}:{exc.lineno}: {exc.msg}") from exc
         rule_names: set[str] = {"rattle_library"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load":
@@ -461,20 +464,25 @@ class _CrateScanner:
         return os.path.relpath(path, self.src_dir).replace(os.sep, "/")
 
     def _scan_whole_crate(self) -> None:
-        if not os.path.isdir(self.src_dir):
-            return
-        for dirpath, dirnames, filenames in os.walk(self.src_dir):
+        def failed(error):
+            raise error
+
+        found = False
+        for dirpath, dirnames, filenames in os.walk(self.src_dir, onerror=failed):
             dirnames.sort()
             for filename in sorted(filenames):
                 if not filename.endswith(SOURCE_EXTS):
                     continue
                 path = os.path.join(dirpath, filename)
+                found = True
                 items = parse_items(rt_tokens(self._read(path)))
                 names: list[str] = []
                 _collect_fn_names(items, names, descend_mods=True)
                 rel = self._rel_file(path)
                 for fn_name in names:
                     self.counts[(self.rule.crate, WHOLE_CRATE_REGION, rel, fn_name)] += 1
+        if not found:
+            raise ValueError(f"{self.src_dir}: no source files in an unproved crate")
 
     def _load_file(self, path: str, folder: str, mod_path: tuple[str, ...]) -> None:
         norm = os.path.normpath(path)
@@ -529,7 +537,10 @@ class _CrateScanner:
 def scan_library(root: str = LIBRARY) -> dict[EntryKey, int]:
     """Count all named `fn` declarations covered by `unproved` or `proved = False` under `root`."""
     total: Counter[EntryKey] = Counter()
-    for rule in read_library_rules(root):
+    rules = read_library_rules(root)
+    if not rules:
+        raise ValueError(f"{root}: no rattle_library rules found")
+    for rule in rules:
         scanner = _CrateScanner(rule)
         scanner.scan()
         total.update(scanner.counts)
@@ -685,7 +696,7 @@ def main(argv: Sequence[str]) -> int:
 
     try:
         actual = scan_library(args.root)
-    except ValueError as err:
+    except (OSError, ValueError) as err:
         print(f"error: {err}")
         return 1
 

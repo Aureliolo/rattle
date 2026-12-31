@@ -274,6 +274,26 @@ class UnprovedTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_incomplete_input_cannot_shrink_the_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "library")
+            os.mkdir(root)
+            lockfile = os.path.join(tmp, "lock")
+            original = "gpu | proved = False | lib.rt | f | 1 | keep\n"
+            make_files(tmp, {"lock": original})
+            for files, message in [({}, "no rattle_library"), ({"gpu/BUILD.bazel": "bad("}, "BUILD.bazel:1"),
+                                   ({"gpu/BUILD.bazel": GPU_BUILD}, "src"), ({"gpu/src/notes": "x"}, "no source")]:
+                make_files(root, files)
+                for flag in ("--check", "--write"):
+                    code, text = self.run_cli(root, lockfile, flag)
+                    self.assertEqual(code, 1)
+                    self.assertIn(message, text)
+                    with open(lockfile, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), original)
+            # An actual library with no remaining exceptions is different.
+            make_files(root, {"gpu/src/lib.rt": "pub struct Token;"})
+            self.assertEqual(self.run_cli(root, lockfile, "--write")[0], 0)
+            self.assertEqual(unproved.read_lockfile(lockfile), ([], []))
     def test_write_never_adds_entries_or_raises_counts(self) -> None:
         tmp, root, lockfile = self.build_fixture()
         try:
