@@ -395,6 +395,9 @@ class Library:
             if os.path.isfile(os.path.join(source, "lib.rt")):
                 self.crates[name] = self.load(os.path.join(source, "lib.rt"), source, (name,), None)
         self.reachable, self.seen = set(), set()
+        self.resolving = set()
+        self.import_cache = {}
+        self.cycles = 0
         for crate in self.crates.values():
             self.reach_module(crate)
         self.reach_signatures()
@@ -453,10 +456,32 @@ class Library:
 
     def lookup(self, module, name, depth=0):
         """What a name means in a module: a Module, an Item or None."""
-        if depth > 12:
-            return None
         if name in module.children or name in module.names:
             return module.children.get(name) or module.names[name]
+        key = (module, name)
+        if key in self.import_cache:
+            return self.import_cache[key]
+        if key in self.resolving:
+            self.cycles += 1
+            return None
+        if not self.resolving:
+            self.lookups = 0
+        self.lookups += 1
+        if self.lookups > MOST_MODULES:
+            raise ValueError("too many import lookups while resolving %s" % name)
+        self.resolving.add(key)
+        cycles = self.cycles
+        try:
+            found = self.imported(module, name, depth)
+        finally:
+            self.resolving.remove(key)
+        # A result obtained by skipping an ancestor may depend on the route.
+        # Other results, including misses in a diamond, are reusable.
+        if cycles == self.cycles:
+            self.import_cache[key] = found
+        return found
+
+    def imported(self, module, name, depth):
         leaves = [leaf for use in module.uses for leaf in use.leaves]
         for bound, target in leaves:
             if bound == name:
@@ -472,20 +497,30 @@ class Library:
 
     def resolve(self, module, path, depth=0):
         """What a path leads to from a module."""
+        rooted = len(path) > 1 and path[0] == ""
         path = [p for p in path if p]
         path = path[:-1] if path[-1:] == ["self"] else path
         place = module
         for n, part in enumerate(path):
-            if depth > 12 or place is None or not isinstance(place, Module):
+            if depth > MOST_DEPTH * 2:
+                raise ValueError("too many imports while resolving %s" % "::".join(path))
+            if not isinstance(place, Module):
                 return None
             if part in ("crate", "$crate"):
                 place = self.crates.get(module.path[0])
             elif part == "super":
                 place = place.parent
+            elif rooted and n == 0:
+                place = self.crates.get(part)
             elif part != "self":
                 found = self.lookup(place, part, depth + 1)
-                if found is None and n == 0:
-                    found = self.crates.get(part) or self.of_prelude(module, part, depth)
+                if n == 0:
+                    # A value reached through a glob (alloc::alloc::alloc, for
+                    # instance) cannot be the module prefix of another import.
+                    if len(path) > 1 and not isinstance(found, Module) and part in self.crates:
+                        found = self.crates[part]
+                    elif found is None:
+                        found = self.crates.get(part) or self.of_prelude(module, part, depth)
                 place = found
         return place
 
@@ -950,7 +985,11 @@ def main(argv):
     ap.add_argument("--check", action="store_true", help="compare with silent.txt")
     ap.add_argument("--write", action="store_true", help="shorten silent.txt and write LIBRARY.md")
     args = ap.parse_args(argv)
-    rows = survey(args.root) if os.path.isdir(args.root) else []
+    try:
+        rows = survey(args.root) if os.path.isdir(args.root) else []
+    except (ValueError, OSError) as err:
+        print(f"error: {err}")
+        return 1
     if not rows:  # a typo, or a library that moved: no survey passes empty, and --write must not empty the list
         print(f"error: {args.root}: " + ("no public function found there" if os.path.isdir(args.root)
                                          else "library folder does not exist"))

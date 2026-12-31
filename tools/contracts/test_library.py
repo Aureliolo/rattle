@@ -229,6 +229,105 @@ pub fn not_loans(pair: Pin<(&mut u8, &u8)>, single: (&mut u8,), shared: &Pin<&mu
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::least"], [])
         self.assertEqual(self.lacks["core::macros::numbers!::$name"], ["result"])
 
+    def test_a_facade_can_reexport_a_name_through_a_long_import_chain(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = ["mod m0 { pub fn value() -> u8 { 7 } pub fn other() -> u8 { 0 } }"]
+            for n in range(1, 14):
+                source.append("mod m%d { pub use crate::m%d::value; }" % (n, n - 1))
+            source.append("pub use m13::value as from_facade;")
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::m0::value: result"])
+
+    def test_shared_glob_misses_leave_room_for_the_last_route(self):
+        levels = 17
+        source = ["mod a0 {} mod b0 {}"]
+        for n in range(1, levels + 1):
+            imports = "pub use crate::a%d::*; pub use crate::b%d::*;" % (n - 1, n - 1)
+            source.append("mod a%d { %s } mod b%d { %s }" % (n, imports, n, imports))
+        source.append("mod source { pub fn value() -> u8 { 7 } }")
+        source.append("mod api { pub use crate::a%d::*; pub use crate::source::*; } pub use api::value;" % levels)
+        # Two modules with two edges per level. Count even cache hits; do not
+        # let a correct answer after an exponential walk pass this regression.
+        lookup, visits = library.Library.lookup, 0
+
+        def counted(lib, module, name, depth=0):
+            nonlocal visits
+            if name == "value":
+                visits += 1
+                self.assertLessEqual(visits, 8 * levels)
+            return lookup(lib, module, name, depth)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(library.Library, "lookup", counted):
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
+
+    def test_an_exhausted_import_chain_is_not_an_empty_survey(self):
+        source = ["mod m0 { pub fn value() -> u8 { 7 } }"]
+        for n in range(1, 55):
+            source.append("mod m%d { pub use crate::m%d::value; }" % (n, n - 1))
+        source.append("pub use m54::value;")
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            with self.assertRaisesRegex(ValueError, "too many imports"):
+                library.survey(folder)
+            with mock.patch.object(library, "write") as write, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(library.main(["--root", folder, "--write"]), 1)
+                self.assertIn("too many imports", out.getvalue())
+                write.assert_not_called()
+
+    def test_a_glob_cycle_leaves_the_other_route_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::source::*; }
+                mod b { pub use crate::a::*; }
+                mod source { pub fn value() -> u8 { 1 } pub fn hidden() -> u8 { 2 } }
+                pub use a::value;
+            """})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
+
+    def test_a_cycle_cut_is_not_a_cached_miss_for_the_other_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::source::*; }
+                mod b { pub use crate::a::*; }
+                mod source { pub fn value() -> u8 { 1 } }
+                pub use a::value;
+            """})
+            lib = library.Library(folder)
+            root = lib.crates["core"]
+            self.assertIs(lib.resolve(root, ["b", "value"]), root.children["source"].names["value"])
+
+    def test_a_glob_value_does_not_hide_a_crate_prefix(self):
+        alloc = """pub mod alloc {
+            pub fn alloc() {}
+            pub trait Read {
+                ghost gives: { Self → ℕ → Self → Type 0 } = { λ _ _ _. Unit {0} };
+                fn get(&mut self) -> u8 ensures { gives self.old result self.new };
+            }
+        }"""
+        for root in ("::", ""):
+            for route in ("alloc", "more"):
+                with self.subTest(root=root, route=route), tempfile.TemporaryDirectory() as folder:
+                    facade = """pub mod alloc { pub use %salloc::alloc::*; }
+                        mod more { pub use crate::alloc::Read; }
+                        use crate::%s::Read;
+                        pub struct Missing;
+                        impl Read for Missing { fn get(&mut self) -> u8 { 0 } }""" % (root, route)
+                    make(folder, {"alloc/src/lib.rt": alloc, "std/src/lib.rt": facade})
+                    self.assertIn("std::<Missing as Read>::get: result, self", library.silent_lines(library.survey(folder)))
+
+    def test_following_cyclic_misses_has_a_work_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::c::*; }
+                mod b { pub use crate::a::*; pub use crate::c::*; }
+                mod c { pub use crate::a::*; pub use crate::b::*; }
+                pub use a::missing;
+            """})
+            # Four modules fit; entering the fifth uncached lookup does not.
+            with mock.patch.object(library, "MOST_MODULES", 4):
+                with self.assertRaisesRegex(ValueError, "too many import lookups"):
+                    library.survey(folder)
     def test_methods_of_a_supertrait_in_a_private_module(self):
         source = """
 mod hidden {
