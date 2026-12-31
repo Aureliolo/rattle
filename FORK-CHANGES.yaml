@@ -1185,7 +1185,7 @@ files:
   - {"path": "rattle/library/core/src/num/signed/ones.rt", "change": "edited", "why": "adds the one-isolation contracts for every signed integer"}
   - {"path": "rattle/library/core/src/num/unsigned/ones.rt", "change": "edited", "why": "adds the one-isolation contracts for every unsigned integer"}
   - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "`break_ok` and `continue_ok` (#881); account for the other payload when projecting a `ControlFlow` (#17)"}
-  - {"path": "rattle/library/core/tests/sequences/split/slices/src/lib.rt", "change": "edited", "why": "A loan discarded by a `ControlFlow` projection ends unchanged (#17)"}
+  - {"path": "rattle/library/core/tests/sequences/split/slices/src/lib.rt", "change": "edited", "why": "A loan discarded by a `ControlFlow` projection ends unchanged (#17); test suspension and dropping a callback before polling (#17)"}
   - {"path": "rattle/library/std/src/collections/linked_list.rt", "change": "edited", "why": "`push_front_mut` and `push_back_mut` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/signed/dividing.rt", "change": "edited", "why": "the wrapping, overflowing and strict Euclidean forms (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/signed/powers.rt", "change": "edited", "why": "`ilog`, `ilog2` and `ilog10` panic with Rust's messages (#450)"}
@@ -1375,6 +1375,7 @@ files:
   - {"path": "rattle/tests/library/raw_memory/unchecked.rs", "change": "edited", "why": "Run `into_raw_parts`, the unchecked chunks and `get_disjoint_unchecked_mut` (#21)"}
   - {"path": "rattle/tests/library/raw_memory/unchecked.stdout", "change": "edited", "why": "Their output (#21)"}
   - {"path": "rattle/library/core/src/iter/until.rt", "change": "edited", "why": "A `None` that ends a `collect` or a `sum` drops the source before what was made, as Rust does, where the whole iterator is consumed"}
+  - {"path": "rattle/library/third_party/rust/core/src/future/sources.rt", "change": "edited", "why": "Give Pending its suspension guarantee and PollFn its initial callback (#17)"}
   - {"path": "rattle/library/core/src/hint.rt", "change": "edited", "why": "Specify the operand not chosen by `select_unpredictable` (#17)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say that `{:?}` of a `PhantomData` lacks the type's name (test added); say why `Option::as_pin_ref` and `as_pin_mut` are left out (#21); Lookup pins no value that dereferences to another; The gotcha about extra library methods says which now give way to a trait's; Say that closures capture whole variables before 2021"}
   - {"path": "antt/kernels/judge/src/cof.rs", "change": "edited", "why": "`equivalent` sees one connective over the same operands without the two implications, and registers the tests of that (#249, anthropics/rattle#105)"}
