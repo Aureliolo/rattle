@@ -695,7 +695,7 @@ def _packed_bytes(path):
         die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
 
 
-def pack_folder(folder):
+def pack_folder(folder, strict=False):
     """Make NAME-VERSION.zip in the current folder from a package folder.
     Returns (archive path, manifest, whether the manifest was synthesised)."""
     folder = Path(folder or ".")
@@ -713,7 +713,7 @@ def pack_folder(folder):
             "crate, not by its repo" % name)
     # The version is part of the archive's file name, so it is checked before anything is
     # written: a `/` in it would make the name a path. Whether it is three numbers is the
-    # index's rule (`vers-form`), which `publish` reports.
+    # index's rule (`vers-form`), which `publish` reports; `pack` says it itself (`strict`).
     if not re.fullmatch(r"[0-9A-Za-z._+-]+", version):
         die("version %r is not a version: it has to be three numbers, like 0.1.0, and no "
             "slash, space or other character that a file name cannot have" % version)
@@ -721,6 +721,8 @@ def pack_folder(folder):
     if len(top) > MOST_TOP_BYTES:
         die("the name and the version have %d characters together, and an archive's folder has at most %d"
             % (len(top), MOST_TOP_BYTES))
+    if strict and not _VERS.fullmatch(version):  # an archive that `add` would refuse is not made
+        die("version %r is not a version: it has to be three numbers, like 0.1.0" % version)
     out = Path(top + ".zip")
 
     # The bytes of an archive depend on the folder's contents and on nothing else:
@@ -809,7 +811,7 @@ def _manifest_that_add_takes(data):
 
 
 def cmd_pack(args):
-    out, manifest, synth = pack_folder(args.folder)
+    out, manifest, synth = pack_folder(args.folder, strict=True)
     size = out.stat().st_size
     digest = sha256_file(out)
     if synth:
@@ -9808,6 +9810,10 @@ class Build:
         self.unchecked = bool(getattr(args, "unchecked", False))
         self.has_checks, self.extra_sums = True, {}
         self.project = load_project(args)
+        if not _VERS.fullmatch(self.project.package.version) and not self.quiet:
+            # only a warning: a package that builds today goes on building. The empty line ends the block for json.
+            print('warning: the version %s in %s is not three numbers: write it as "0.1.0"\n'
+                  % (q(self.project.package.version), MANIFEST), file=sys.stderr)
         if mode == "check":  # which reads no proof, and is where a person looks first
             for crate in self.project.crates.values():
                 for rel in sorted(_proof_input_files("", crate.folder, crate.program_of is not None)):
