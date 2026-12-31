@@ -1890,14 +1890,15 @@ CONTROLS = [
      "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_ticked_needs_every_declaration_exact", "test_what_is_refused_stays_refused")),
     # a tool named alone before the words is passed over
-    ('.github/scripts/model_declaration.py', '        if words & TOOLS and words <= TOOLS | {"code", "cli"}:', '        if False:',
+    ('.github/scripts/model_declaration.py', '        if words & TOOLS and words <= TOOLS | KIND | {"code"}:', '        if False:',
      "test_model_declaration", "test_a_tool_named_alone_before_the_words_is_refused_and_a_word_in_a_sentence_is_not"),
     # a model with a comma in it, as a trailer may have, is cut at the comma
     ('.github/scripts/model_declaration.py', '[whole] if not declaration_problem(f"{harness} ({whole})") else ', '',
      "test_model_declaration", "test_a_model_in_the_field_is_what_the_trailer_check_takes"),
     # the small words of a name are not read, so `Gemini web app (...)` is read as `app (...)`
     ('.github/scripts/model_declaration.py', 'KIND = {"app", "web", "cli"}', 'KIND = set()',
-     "test_model_declaration", "test_small_words_at_the_end_of_a_tools_name_are_read_with_it"),
+     "test_model_declaration", ("test_a_tool_named_alone_before_the_words_is_refused_and_a_word_in_a_sentence_is_not",
+                                "test_small_words_at_the_end_of_a_tools_name_are_read_with_it")),
     # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
     ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper() and w not in KIND) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
      "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",

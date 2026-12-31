@@ -179,7 +179,8 @@ class Sentence(unittest.TestCase):
 
     def test_a_tool_named_alone_before_the_words_is_refused_and_a_word_in_a_sentence_is_not(self):
         for bad in ("Claude Code (claude-opus-5-5) and Antigravity", "Antigravity, Claude Code (claude-opus-5-5)",
-                    "Claude Code (claude-opus-5-5); Codex CLI and what it did: code"):
+                    "Claude Code (claude-opus-5-5); Codex CLI and what it did: code",
+                    "Codex (gpt-6), Gemini web app"):
             out = M.body_problems(line("Model(s): " + bad))
             self.assertTrue(out, bad)
             self.assertIn("names a tool and no model", out[0], bad)
