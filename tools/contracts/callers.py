@@ -95,6 +95,13 @@ def regions(text):
     return spans
 
 
+def clause_tokens(text):
+    """Ignore comments in the AnTT of a trial, never in the library that is checked."""
+    if '--' in text or '{-' in text:
+        text = '\n'.join(contracts.antt_lines(text))
+    return [token for token, _ in contracts.rt_tokens(text)]
+
+
 def reversions(before, after, skipped):
     """One old postcondition or ghost value at a time. Never undo a whole line or function."""
     for path in sorted(before):
@@ -126,8 +133,7 @@ def reversions(before, after, skipped):
             i, j, at = current
             original = old[a:b]
             replaced = new[i:j]
-            if original == replaced or [t for t, _ in contracts.rt_tokens(original)] == [
-                    t for t, _ in contracts.rt_tokens(replaced)]:
+            if original == replaced or clause_tokens(original) == clause_tokens(replaced):
                 continue
             info = dict(file=path, owner=owner, clause=kind, label=label, before_line=line, after_line=at,
                         restored=original, replaced=replaced)
@@ -140,6 +146,10 @@ def restore(report, limit, before, after, run):
         return
     trials, skipped = [], []
     summary = report['restoration'] = dict(trials=trials, skipped=skipped, omitted=0)
+    # A finding can describe one atom of a larger clause. Count findings of
+    # other kinds, not a difference between the number of findings and trials.
+    summary['outside_scope'] = [row['id'] for row in report.get('changed_contracts', [])
+                                if row['clause'] != 'ensures' and row['rule'] != 'ghost-changed']
     for info, text, start, stop in reversions(before, after, skipped):
         if len(trials) >= limit:
             summary['omitted'] += 1
@@ -706,9 +716,14 @@ def markdown(report):
                 show(f"      {trial['replaced'] or '∅'} → {trial['restored']}")
                 for goal in trial.get('recovered', []):
                     show(f"      proved again: {goal}")
+                for goal in trial.get('open', []):
+                    show(f"      still open: {goal}")
                 if trial.get('error'):
                     show(f"      {trial['error']}")
             show(f"    skipped: {len(summary['skipped'])}, over budget: {summary['omitted']}")
+            if summary.get('outside_scope'):
+                show(f"    outside restoration scope: {len(summary['outside_scope'])} findings"
+                     " (only plain ensures and changed ghost values are tried)")
         if project is not report and project.get('error'):
             show(project['error'])
         for path in project.get('files', []):
