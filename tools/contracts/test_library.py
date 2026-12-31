@@ -345,6 +345,19 @@ impl Read for Specified {
         self.assertEqual(self.run_with(listed, "--write")[2], [silent[0], silent[1], silent[2] + "  # kept"])
         self.assertEqual(self.run_with(None, "--write")[2], silent)
 
+    def test_count_generic_calls_but_not_references_to_methods(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"a.rs": """
+                let _ = Vec::<Vec<u8>>::new();
+                let _ = Vec::<fn() -> u8>::with_capacity(3);
+                let _ = x.collect::<Vec<_>>();
+                let _ = List::<u8>::clear::<Option<_>>(&mut xs);
+                let clear = List::clear::<u8>;
+                let _ = List::clear::<u16
+            """})
+            dot, qualified = library.count_calls([folder])
+        self.assertEqual(dot, {"collect": 1})
+        self.assertEqual(qualified, {("Vec", "new"): 1, ("Vec", "with_capacity"): 1, ("List", "clear"): 1})
     def test_calls_are_counted_by_owner_and_by_name(self):
         with tempfile.TemporaryDirectory() as programs:
             make(programs, {"a.rs": 'fn main() { l.clear(); List::clear(&mut l); // l.clear()\n let s = "l.clear()"; }', "b.txt": "l.clear()"})

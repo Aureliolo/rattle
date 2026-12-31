@@ -847,16 +847,26 @@ def count_calls(folders):
             if not name.endswith((".rs", ".rt")):
                 continue
             try:
-                toks = [t for t, _ in rt_tokens(read_text(os.path.join(where, name)))]
+                tokens = rt_tokens(read_text(os.path.join(where, name)))
             except (OSError, UnicodeDecodeError):
                 continue
-            for i in range(1, len(toks) - 1):
-                if toks[i + 1] != "(" and toks[i + 1 : i + 4] != [":", ":", "<"] or not is_name(toks[i]):
+            toks = [t for t, _ in tokens]
+            owners = {}  # closing `>` of Type::<...> -> Type
+            for i, method in enumerate(toks):
+                if not is_name(method):
                     continue
-                if toks[i - 1] == ".":
-                    dot[toks[i]] = dot.get(toks[i], 0) + 1
+                after = i + 1
+                if toks[after : after + 3] == [":", ":", "<"]:
+                    after = angle_end(tokens, after + 2)
+                    if after <= len(toks) and toks[after - 1] == ">":
+                        owners[after - 1] = method
+                if after >= len(toks) or toks[after] != "(":
+                    continue
+                if i and toks[i - 1] == ".":
+                    dot[method] = dot.get(method, 0) + 1
                 elif i > 2 and toks[i - 1] == toks[i - 2] == ":":
-                    qualified[toks[i - 3], toks[i]] = qualified.get((toks[i - 3], toks[i]), 0) + 1
+                    key = (owners.get(i - 3, toks[i - 3]), method)
+                    qualified[key] = qualified.get(key, 0) + 1
     return dot, qualified
 
 
