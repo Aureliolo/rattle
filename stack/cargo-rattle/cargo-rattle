@@ -318,7 +318,8 @@ def manifest_bytes(path):
 def duplicate_keys(file):
     """The keys that the manifest FILE writes twice in one object, each once, in the order they first repeat. The
     reader takes the last of two equal keys (as Python does), so a package that builds today goes on building; this
-    only says what it did not say. [] if the file cannot be read: its own reader says why."""
+    only says what it did not say. It takes the bytes, as `read_json` does, so that UTF-16 is looked through too. [] if
+    the file cannot be read, and its own reader says why, or if it nests too deeply for this look."""
     twice, reported = [], set()  # the list for the order, the set so that a key is looked up at once
 
     def pairs(items):
@@ -330,10 +331,19 @@ def duplicate_keys(file):
             seen.add(key)
         return dict(items)
     try:
-        _manifest_json(manifest_bytes(file).decode("utf-8-sig"), pairs)
+        _manifest_json(manifest_bytes(file), pairs)
     except (OSError, ValueError):
         return []
     return twice
+
+
+def refuse_key_twice(file):
+    """Stop before the manifest FILE is written again if a key is there twice in one object: what was read has the last
+    of the two only, so the other one would be gone from the file."""
+    twice = duplicate_keys(file)
+    if twice:
+        die("the key %s is there twice in %s: write each key once, then run this again. Nothing was changed"
+            % (q(twice[0]), file))
 
 
 def _manifest_json(text, pairs=None):
@@ -1401,6 +1411,7 @@ def cmd_remove(args):
     that another listed package needs stays, since a build would stop without it, and so does
     one that another member of the workspace needs and does not list: they have one lock."""
     path, ws = _removal_manifest(args)
+    refuse_key_twice(path)  # here already: a name that only the first of the two has would be "no dependency"
     data = _json_object(path)
     packages, requires = data.get("packages", {}), data.get("requires", {})
     for key, value in (("packages", packages), ("requires", requires)):
@@ -1785,6 +1796,7 @@ _ESCAPED_IN_JSON = re.compile("[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\
 def manifest_text(data, path):
     """The text for the manifest PATH with DATA in it. Letters outside ASCII stay as they are, unless the file has
     none: then what it has are escapes, and those stay. A byte order mark in front is no letter."""
+    refuse_key_twice(path)
     old = read_regular(path, MOST_MANIFEST)
     text = json.dumps(data, indent=2, ensure_ascii=old is not None and old.removeprefix(b"\xef\xbb\xbf").isascii()) + "\n"
     return _ESCAPED_IN_JSON.sub(lambda c: "\\u%04x" % ord(c.group()), text)
@@ -7667,6 +7679,8 @@ def plan_update(folder, index, names, precise, recursive):
     lines = []
     for name in names:
         if name not in packages:
+            for file in [m.manifest_path for m in ws.members] if ws else [folder / MANIFEST]:
+                refuse_key_twice(file)  # NAME can be in the one that was not read
             die("%s is not in the `packages` of %s" % (name, MANIFEST))
     known = _Known(index)
     nodes = {node["name"]: node for node in graph["packages"]}
@@ -7848,14 +7862,15 @@ def cmd_update(args):
         die("--recursive needs at least one NAME: without one, every package is updated")
     writes, lock, lines = plan_update(folder, IndexSource(args.index), names,
                                       args.precise, args.recursive)
+    texts = [(file, manifest_text(data, file)) for file, data in writes]  # all, before the first is written
     for line in lines:
         print(visible(line))
     if args.dry_run:
         print("cargo rattle: warning: not writing %s or %s, because of --dry-run"
               % (MANIFEST, LOCK_FILE))
         return
-    for file, data in writes:
-        write_plain(file, manifest_text(data, file))
+    for file, text in texts:
+        write_plain(file, text)
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
@@ -9877,16 +9892,16 @@ class Build:
         self.release = getattr(args, "release", False)
         self.unchecked = bool(getattr(args, "unchecked", False))
         self.has_checks, self.extra_sums = True, {}
+        if not self.quiet:  # only a warning, a block for each key. Before the package is read: what is lost can be why it fails
+            for key in duplicate_keys(find_manifest(getattr(args, "manifest_path", None))):
+                print("warning: the key %s is there twice in %s: only the last one is taken\n" % (q(key), MANIFEST),
+                      file=sys.stderr)
         args.keeps_build_lock = True  # taken where load_project unpacks into target/packages, and kept: no gap before the build
         self.project = load_project(args)
         if not _VERS.fullmatch(self.project.package.version) and not self.quiet:
             # only a warning: a package that builds today goes on building. The empty line ends the block for json.
             print('warning: the version %s in %s is not three numbers: write it as "0.1.0"\n'
                   % (q(self.project.package.version), MANIFEST), file=sys.stderr)
-        if not self.quiet:  # likewise only a warning, a block for each key
-            for key in duplicate_keys(self.project.folder / MANIFEST):
-                print("warning: the key %s is there twice in %s: only the last one is taken\n" % (q(key), MANIFEST),
-                      file=sys.stderr)
         if mode == "check":  # which reads no proof, and is where a person looks first
             for crate in self.project.crates.values():
                 for rel in sorted(_proof_input_files("", crate.folder, crate.program_of is not None)):
