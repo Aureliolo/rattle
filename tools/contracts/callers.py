@@ -347,7 +347,7 @@ def review(args, report):
     return code
 
 
-Inputs = namedtuple('Inputs', 'fixed library routes order library_path')
+Inputs = namedtuple('Inputs', 'fixed library routes order library_path revision')
 
 
 def load_graph(root, caller, work, *, planning=False):
@@ -452,12 +452,17 @@ def freeze(root, caller, library, work):
         return {p.relative_to(work).as_posix() for p in
                 cargo._proof_input_files(crate.name, crate.folder, bool(crate.program_of)).values()}
 
-    allowed = inputs(project.crates[library])
+    crate = project.crates[library]
+    allowed = inputs(crate)
+    # Identify the library before removing shared files: its own program
+    # shares src/ but an external caller of the same revision need not.
+    manifest = (crate.package.folder / cargo.MANIFEST).relative_to(work).as_posix()
+    revision = digest({p: files[p] for p in allowed | {manifest}})
     for name in order:
         if name != library:
             allowed.difference_update(inputs(project.crates[name]))
     variable = {p: files.pop(p) for p in allowed}
-    return Inputs(files, variable, routes, order, project.crates[library].folder.relative_to(work).as_posix())
+    return Inputs(files, variable, routes, order, crate.folder.relative_to(work).as_posix(), revision)
 
 
 def proof_result(lines, exit_code, routes, order):
@@ -584,8 +589,8 @@ def review_project(args, caller, logs, result, *, batch=None):
             return 2
         # Explicit callers need the same identity check as discovery. Also pin
         # the bytes: we copy each caller separately, not at the same instant.
-        revisions = {'before': digest(old.library), 'after': digest(new.library)}
         if batch is not None:
+            revisions = {'before': old.revision, 'after': new.revision}
             if batch.setdefault('library_path', old.library_path) != old.library_path:
                 raise ValueError(f'{args.library} refers to different libraries: '
                                  f"{batch['library_path']}, {old.library_path}")
@@ -598,7 +603,7 @@ def review_project(args, caller, logs, result, *, batch=None):
         logs.mkdir()
         for side, tree, inputs in zip(('before', 'after'), work, (old, new)):
             result[side] = prove_package(args, caller, tree, logs / side, inputs)
-            result[side].update(library_digest=revisions[side], log=f'{logs.name}/{side}.log')
+            result[side].update(library_digest=digest(inputs.library), log=f'{logs.name}/{side}.log')
         comparison, code = compare(result['before'], result['after'])
         result.update(comparison)
 

@@ -270,6 +270,11 @@ class PackageReview(unittest.TestCase):
         self.assertIn(Path('prices'), names)
         own = next(row for row in report['selection'] if row['caller'] == 'prices')
         self.assertEqual(own['before'], [['prices_main', 'prices']])
+        local = callers.freeze(self.root / 'old', Path('prices'), 'prices', self.root / 'local')
+        external = callers.freeze(self.root / 'old', Path('shop'), 'prices', self.root / 'external')
+        self.assertIn('prices/src/lib.rt', local.fixed)
+        self.assertIn('prices/src/lib.rt', external.library)
+        self.assertEqual(local.revision, external.revision)
 
     def test_discovery_refuses_to_pool_different_libraries_with_the_same_name(self):
         import shutil
@@ -293,12 +298,19 @@ class PackageReview(unittest.TestCase):
         batch = {'library_path': 'prices', 'library_digests': {}}
         for side, root in [('before', args.before), ('after', args.after)]:
             first = callers.freeze(root, Path('ledger'), 'prices', self.root / side)
-            batch['library_digests'][side] = callers.digest(first.library)
-        (args.after / 'prices/src/lib.rt').write_text('pub fn changed() {}')
+            batch['library_digests'][side] = first.revision
+        source = args.after / 'prices/src/lib.rt'
+        original = source.read_bytes()
+        source.write_text('pub fn changed() {}')
+        with self.assertRaisesRegex(ValueError, 'changed between callers'):
+            callers.review_project(args, Path('shop'), self.root / 'logs', {}, batch=batch)
+        source.write_bytes(original)
+        for root in (args.before, args.after):
+            manifest = root / 'prices/Rattle.json'
+            manifest.write_text(manifest.read_text() + '\n')
         with self.assertRaisesRegex(ValueError, 'changed between callers'):
             callers.review_project(args, Path('shop'), self.root / 'logs', {}, batch=batch)
         self.assertFalse((self.root / 'logs').exists())
-
 
     def test_discovery_never_loads_an_archive_or_follows_a_package_link(self):
         path = self.root / 'old/shop/Rattle.json'
@@ -351,7 +363,9 @@ class PackageReview(unittest.TestCase):
         self.assertEqual(callers.review_packages(args, report), 1, report)
         project, = report['projects']
         self.assertEqual(report['library_path'], 'prices')
-        self.assertEqual(report['library_digests'], {s: project[s]['library_digest'] for s in ('before', 'after')})
+        for side in ('before', 'after'):
+            files = callers.snapshot(getattr(args, side), ['prices/**/*'])
+            self.assertEqual(report['library_digests'][side], callers.digest(files))
         self.assertEqual(project['observations'], [
             {'goal': 'shop::invoice::returns', 'before': 'proved', 'after': 'open'}])
         summary = callers.markdown(report)
