@@ -89,6 +89,27 @@ grep -q '"written":"u8","resolved":"u64"' list.jsonl
 grep -q '"written":"u8","resolved":"u16"' renamed.jsonl
 ! grep -q '"resolved":"[^"]*u64' renamed.jsonl || fail "the old meaning of \`u8\` is still in the list"
 
+# A name in a sibling module, or later in the file, cannot hide a read. Local calls do not count.
+mkdir -p shadow/src
+cat > shadow/src/lib.rt <<'END'
+mod child;
+fn before() -> &'static str { file!() }
+macro_rules! file { () => { "local" } }
+fn after() -> &'static str { file!() }
+fn qualified() -> &'static str { core::file!() }
+mod inner {
+    macro_rules! line { () => { 0 } }
+    fn local() -> u32 { line!() }
+}
+macro_rules! number { () => { line!() } }
+fn outside() -> u32 { line!() }
+END
+echo 'fn earlier() -> u32 { line!() }' > shadow/src/child.rt
+contracts shadow shadow.jsonl
+diff -u <(printf '%s\n' 'file null 2' 'file null 5' 'line "number" 10' 'line null 11' 'line null 1') \
+    <(grep -oP '"macro":"\w+","text":"[^"]*","in_rules_of":[^,]+,"at":\{[^}]*\}' shadow.jsonl |
+      sed -E 's/^"macro":"([^"]+)".*"in_rules_of":([^,]+),.*"line":([0-9]+),.*/\1 \2 \3/')
+
 # With its tests, the list has two functions more, and says that only the tests have them.
 contracts whole tests.jsonl --tests
 ! grep -q '"test_only":true' list.jsonl
