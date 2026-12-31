@@ -9,7 +9,7 @@ use super::places::Texts;
 use base::checked::to_u32;
 use base::{ItemId, Name, Span};
 use resolve::Definitions;
-use syntax::{Item, ItemKind, List, Origin, Walk};
+use syntax::{Item, ItemKind, List, Origin, TokenKind, Walk};
 
 /// An inline module or a macro definition inside it.
 #[derive(Clone, Copy)]
@@ -28,10 +28,10 @@ pub fn list(texts: &Texts<'_>, definitions: &Definitions) -> Vec<String> {
         let Some(file) = text.source_index else { continue };
         let (code, scopes) = (text.code(), scopes_in(text.id, text.items()));
         let (mut position, mut called) = (0usize, None);
-        let (mut path, mut qualified) = (0usize, false);
+        let (mut path, mut previous) = (0usize, TokenKind::End);
         while position < code.len() {
             let (start, found) = syntax::token_after(code, position);
-            let token = found.map_or("", |it| it.1);
+            let (kind, token) = found.unwrap_or((TokenKind::End, ""));
             if token == "!"
                 && let Some((name, first)) = called
                 && let Some(end) = end_of_call(code, start.saturating_add(1))
@@ -39,19 +39,32 @@ pub fn list(texts: &Texts<'_>, definitions: &Definitions) -> Vec<String> {
                 let span = Span::new(to_u32(first), to_u32(end.saturating_sub(first)));
                 let scope = scopes.iter().rev().find(|it| contains(it.span, first));
                 let module = scope.map_or(text.id, |it| it.module);
-                if !definitions.names_own_macro(module, (file, text.id), span, &names(code, path, first)) {
+                let rules = scope.and_then(|it| it.rules);
+                // A bare name in the rules can resolve at a different call site. The definition's
+                // neighbours can't rule out a built-in there, even if they shadow it here.
+                if (rules.is_some() && path == first)
+                    || !definitions.names_own_macro(module, (file, text.id), span, &names(code, path, first))
+                {
                     let object = Object::new()
                         .text("macro", name)
                         .text("text", code.get(first..end).unwrap_or(""))
-                        .text_or_null("in_rules_of", scope.and_then(|it| it.rules))
+                        .text_or_null("in_rules_of", rules)
                         .json_or_null("at", texts.json(index, span));
                     calls.push(object.end());
                 }
             }
-            if !qualified && token != "::" {
+            if kind == TokenKind::ColonColon {
+                // `return ::me::file!()` starts with the global root, not `return`.
+                if !matches!(
+                    previous,
+                    TokenKind::Identifier | TokenKind::SelfValue | TokenKind::SelfType | TokenKind::Crate | TokenKind::Super
+                ) {
+                    path = start;
+                }
+            } else if previous != TokenKind::ColonColon {
                 path = start;
             }
-            qualified = token == "::";
+            previous = kind;
             called = if reads_more(token) { Some((token, start)) } else { None };
             position = start.saturating_add(token.len().max(1));
         }
@@ -65,7 +78,7 @@ fn names(code: &str, mut position: usize, last: usize) -> Vec<(Name, Origin)> {
     let mut parts = Vec::new();
     while position <= last {
         let (start, Some((_, token))) = syntax::token_after(code, position) else { break };
-        if token != "::" {
+        if token != "::" || parts.is_empty() {
             parts.push((Name::new(token), Origin::Source));
         }
         position = start.saturating_add(token.len().max(1));

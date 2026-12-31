@@ -103,12 +103,31 @@ mod inner {
 }
 macro_rules! number { () => { line!() } }
 fn outside() -> u32 { line!() }
+mod writer {
+    macro_rules! line { () => { 0 } }
+    #[macro_export]
+    macro_rules! at_call { () => { line!() } }
+}
+fn elsewhere() -> u32 { crate::at_call!() }
 END
 echo 'fn earlier() -> u32 { line!() }' > shadow/src/child.rt
 contracts shadow shadow.jsonl
-diff -u <(printf '%s\n' 'file null 2' 'file null 5' 'line "number" 10' 'line null 11' 'line null 1') \
+diff -u <(printf '%s\n' 'file null 2' 'file null 5' 'line "number" 10' 'line null 11' 'line "at_call" 15' 'line null 1') \
     <(grep -oP '"macro":"\w+","text":"[^"]*","in_rules_of":[^,]+,"at":\{[^}]*\}' shadow.jsonl |
       sed -E 's/^"macro":"([^"]+)".*"in_rules_of":([^,]+),.*"line":([0-9]+),.*/\1 \2 \3/')
+
+# A leading :: starts a path even after a keyword. The crate alias points to our own macro.
+mkdir -p rooted/src
+cat > rooted/src/lib.rt <<'END'
+extern crate self as me;
+#[macro_export]
+macro_rules! file { () => { "local" } }
+fn local() -> &'static str { return ::me::file!(); }
+fn builtin() -> &'static str { return ::core::file!(); }
+END
+contracts rooted rooted.jsonl
+[[ $(grep -o '"macro":"file"' rooted.jsonl | wc -l) == 1 ]]
+grep -qF '"text":"file!()","in_rules_of":null,"at":{"file":"src/lib.rt","line":5,"column":47,' rooted.jsonl
 
 # With its tests, the list has two functions more, and says that only the tests have them.
 contracts whole tests.jsonl --tests
