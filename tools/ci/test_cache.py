@@ -49,14 +49,16 @@ class OlderGit(unittest.TestCase):
         (self.tree / "rattle").mkdir(parents=True)
         (self.tree / "rattle/MODULE.bazel").write_text("")
 
-    def answer(self, status_of_z):
+    def answer(self, status_of_z, tree=None):
         calls = []
 
         def run(argv, **named):
+            self.assertEqual(named["cwd"], self.tmp)
             calls.append(argv)
             if "-z" in argv:
                 return subprocess.CompletedProcess(argv, status_of_z, b"", b"usage: git worktree list")
-            return subprocess.CompletedProcess(argv, 0, ("worktree %s\nHEAD 0\ndetached\n\n" % self.tree).encode(), b"")
+            listed = "worktree %s\nHEAD 0\ndetached\n\n" % (tree or self.tree)
+            return subprocess.CompletedProcess(argv, 0, os.fsencode(listed), b"")
 
         return calls, run
 
@@ -75,6 +77,22 @@ class OlderGit(unittest.TestCase):
         with mock.patch.object(C.subprocess, "run", run), self.assertRaises(subprocess.CalledProcessError):
             C.worktrees(self.tmp)
         self.assertEqual(len(calls), 1)
+
+    def test_a_path_with_a_line_break_stops_where_git_has_no_z(self):
+        for name in ("mid\nword", "tail\n"):
+            _, run = self.answer(129, str(self.tmp / name))
+            with mock.patch.object(C.subprocess, "run", run):
+                with self.assertRaisesRegex(SystemExit, "line break"):
+                    C.worktrees(self.tmp)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "only Linux takes any byte in a name")
+    def test_a_path_that_is_not_utf8_is_listed(self):
+        tree = Path(os.fsdecode(os.fsencode(self.tmp) + b"/tree\xfe"))
+        (tree / "rattle").mkdir(parents=True)
+        (tree / "rattle/MODULE.bazel").write_text("")
+        _, run = self.answer(129, str(tree))
+        with mock.patch.object(C.subprocess, "run", run):
+            self.assertEqual(C.worktrees(self.tmp), [tree])
 
 
 class Worktrees(unittest.TestCase):

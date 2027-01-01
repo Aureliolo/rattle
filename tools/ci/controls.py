@@ -582,7 +582,12 @@ CONTROLS = [
     # --- tools/cache.py: the folder is private, the rc names it expanded, and off tells the truth
     ("tools/cache.py", "folder.chmod(0o700)", "", "test_cache", "test_the_folder_is_private"),
     # --- git before 2.36 has no `worktree list -z`: without the fallback every command stops; with one for any failure, a real failure is hidden
-    ("tools/cache.py", "    if run.returncode == 129:", "    if False:", "test_cache", "test_the_usage_error_of_an_older_git_gives_the_list_without_z"),
+    ("tools/cache.py", "    if run.returncode == 129:", "    if False:",
+     "test_cache.OlderGit.test_the_usage_error_of_an_older_git_gives_the_list_without_z",
+     "test_the_usage_error_of_an_older_git_gives_the_list_without_z"),
+    ("tools/cache.py", 'if between == "\\n" and not whole_records(listed):',
+     "if False:", "test_cache.OlderGit",
+     "test_a_path_with_a_line_break_stops_where_git_has_no_z"),
     ("tools/cache.py", "    if run.returncode == 129:", "    if run.returncode != 0:", "test_cache", "test_any_other_failure_of_git_still_stops"),
     ("tools/cache.py", 'f"build --disk_cache={folder}"', 'f"build --disk_cache={FOLDER}"', "test_cache",
      "test_the_rc_names_the_folder_expanded"),
