@@ -206,6 +206,40 @@ pub fn separate<'a, 'b: 'a>(x: core::slice::Iter<'a, u8>, y: core::slice::Iter<'
     -> impl Future<Output = Option<(&'a u8, &'b u16)>> + 'a { pull(x.zip(y)) }
 pub fn reversed<'a, 'b: 'a>(x: core::slice::Iter<'a, u8>, y: core::slice::Iter<'b, u16>)
     -> impl Future<Output = Option<(&'b u16, &'a u8)>> + 'a { pull(y.zip(x)) }
+
+// A bound's trait may have a generic associated type, also the hidden one of a method (#1379).
+pub trait Lend { type First; type Of<'a>: Drop where Self: 'a; type Last: Drop; }
+impl Lend for u8 { type First = u16; type Of<'a> = &'a u8; type Last = u32; }
+impl<'x, T: Lend> Lend for &'x T { type First = T; type Of<'a> = (&'a u8, &'x T) where Self: 'a; type Last = T::Last; }
+pub trait Work { async fn wait(&self); fn make(&self) -> impl Drop; }
+async fn borrow<T: Lend + Drop>(t: T) { let _ = t; }
+async fn employ<T: Work + Drop>(t: T) { let _ = t; }
+pub fn borrowed<T: Lend + Drop>(t: T) -> impl Future<Output = ()> { borrow(t) }
+pub fn known(t: u8) -> impl Future<Output = ()> { borrow(t) }
+pub fn lent<'x, T: Lend>(t: &'x T) -> impl Future<Output = ()> + 'x where T: 'x { borrow(t) }
+pub fn employed<T: Work + Drop>(t: T) -> impl Future<Output = ()> { employ(t) }
+
+// Such a type's own bound may leave another type open, and so may a bound for all lifetimes.
+pub trait Rows { type Of<'a>: Iterator where Self: 'a; }
+pub trait Takes<A> { type Out; }
+async fn count<R: Rows + Drop>(r: R) { let _ = r; }
+async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
+pub fn rows<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { count(r) }
+pub fn inside<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { async move { count(r).await } }
+pub fn accepted<S: for<'x> Takes<&'x u8> + Drop>(s: S) -> impl Future<Output = ()> { accept(s) }
+
+// The impl that meets one of these has the lifetime that the bound or the type takes.
+pub trait TakesAll: for<'x> Takes<&'x u8> {}
+impl<'x> Takes<&'x u8> for u8 { type Out = &'x u8; }
+impl TakesAll for u8 {}
+impl Rows for u8 { type Of<'a> = core::slice::Iter<'a, u8>; }
+#[derive(Drop)] pub struct Wrap<T>(T);
+impl<T: Rows> Rows for Wrap<T> { type Of<'a> = T::Of<'a> where Self: 'a; }
+async fn accept_all<S: TakesAll + Drop>(s: S) { let _ = s; }
+pub fn taken(s: u8) -> impl Future<Output = ()> { accept(s) }
+pub fn above(s: u8) -> impl Future<Output = ()> { accept_all(s) }
+pub fn sliced(r: u8) -> impl Future<Output = ()> { count(r) }
+pub fn wrapped<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { count(Wrap(r)) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
@@ -220,10 +254,18 @@ async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
 async fn last<I: DoubleEndedIterator + Drop>(i: I) -> Option<I::Item> where I::Item: Drop { let _ = i; None }
 async fn wait<F: Future + Drop>(f: F) where F::Output: Drop { let _ = f; }
 async fn store<T: Drop>(t: T) { let _ = t; }
+pub trait Lend { type First; type Of<'a>: Drop where Self: 'a; type Last: Drop; }
+impl<'x, T: Lend> Lend for &'x T { type First = T; type Of<'a> = (&'a u8, &'x T) where Self: 'a; type Last = T::Last; }
+pub trait Takes<A> { type Out; }
+impl<'x> Takes<&'x u8> for u8 { type Out = &'x u8; }
+async fn borrow<T: Lend + Drop>(t: T) { let _ = t; }
+async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
 pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a ensures { ⊥ } { wait(last(i)) }
+pub fn lent<'x, T: Lend>(t: &'x T) -> impl Future<Output = ()> + 'x where T: 'x ensures { ⊥ } { borrow(t) }
+pub fn taken(s: u8) -> impl Future<Output = ()> ensures { ⊥ } { accept(s) }
 
 // `stored` keeps its promise. With a false one, `stored_again` could be proved from it.
 pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
@@ -231,11 +273,11 @@ pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a ensures 
 END
 proving_step contracts app "${source[@]}"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
-if [ "$(grep -c 'error: ' "$work/errors")" != 5 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 5 ]; then
+if [ "$(grep -c 'error: ' "$work/errors")" != 7 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 7 ]; then
   cat "$work/errors"
   exit 1
 fi
-for name in both parted joined waited stored_again; do
+for name in both parted joined waited lent taken stored_again; do
   grep -qF "error: \`$name\` has goals" "$work/errors" || { cat "$work/errors"; exit 1; }
 done
 
