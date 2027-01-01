@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 355
+  row_count: 356
   rattle_state_counts:
-    "Yes": 265
+    "Yes": 266
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -2756,6 +2756,16 @@ rows:
     rattle: "Yes"
     origin: upstream
     evidence: [rattle/library/std/src/collections/vec_deque, rattle/library/std/src/collections/binary_heap, rattle/library/std/src/collections/linked_list, rattle/tests/library/queues]
+  - id: lib-regex
+    area: library
+    feature: "Regular expressions"
+    rust: "regex crate"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/regex]
+    test_file: stack/regex/src/tests.rs
+    test_name: random_patterns_find_what_trying_every_way_finds
+    achieved_at: 2027-01-02
   - id: tool-stack-depth
     area: tooling
     feature: "Prove a program's largest stack depth"

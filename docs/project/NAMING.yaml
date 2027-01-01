@@ -70,6 +70,7 @@ words:
   - {"word": "notes", "meaning": "The example notes app"}
   - {"word": "panic", "meaning": "A panic, the abort of a program"}
   - {"word": "object", "meaning": "An object in object storage, a named piece of data"}
+  - {"word": "regex", "meaning": "Regular expressions"}
   - {"word": "store", "meaning": "A place that keeps data, as in Rust's object_store crate"}
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}

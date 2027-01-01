@@ -29,6 +29,12 @@ stack/google-storage of Open Rattle (https://github.com/openrattleorg/rattle) at
 85039c6ca956e3b4fa5d3ab92443ca5730f3dad2, written by noler-projects, under the Apache
 License 2.0.
 
+Libraries adapted from Open Rattle
+Each of these crates is adapted from the folder of the same name in Open Rattle
+(https://github.com/openrattleorg/rattle), under the Apache License 2.0:
+- stack/regex: written by Farouk Umar, adapted at commits
+  fabb89208ff19dec5e8bb993af3ed82c95ebdc26 to 38d889515fb67c4a08d5fcbc237f847de6261f88.
+
 Verus standard library specifications
 rattle/benchmarks/verus-contracts/tables/ and rattle/benchmarks/verus-contracts/trials/
 compare and translate specifications from Verus (https://github.com/verus-lang/verus) at

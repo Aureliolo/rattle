@@ -72,6 +72,7 @@ CRATES=(
   "datetime:datetime:"
   "jobs:jobs:datetime"
   "runtime:runtime:"
+  "regex:regex:"
   "server:server:http,http2,runtime,datetime"
   "https:https:http,crypto,tls,server,ws"
   "metrics:metrics:http,server,no_panic"
