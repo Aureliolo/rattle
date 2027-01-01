@@ -17,7 +17,7 @@ fn main() {
     sealed[115] ^= 1;
     if big.open(&nonce, &[1u8, 2, 3], &sealed).is_ok() { panic!("a forged tag was accepted"); }
     let mut short = [0u8; 16];
-    for i in 0..16 { short[i] = key[i] ^ key[i + 16]; }
+    for i in 0..16 { short[i] = key[i]; }
     let small = crypto::gcm::Aes128Gcm::new(&short);
     match small.seal(&nonce, &[1u8, 2, 3], &text) {
         Ok(s) => { core::hint::black_box(s[0] ^ s[115]); }

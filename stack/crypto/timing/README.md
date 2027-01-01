@@ -6,7 +6,7 @@ where the secret goes.
 
 | Program | What it runs |
 |---|---|
-| `compare` | `ct::eq` on a different and on an equal value |
+| `compare` | `ct::eq` with zeros and with itself |
 | `hashing` | SHA-256, SHA-384, SHA-512, SHA3-256 and SHA3-512 of 200 secret bytes |
 | `keys` | HMAC-SHA-256 and HMAC-SHA-512 with a short and a long key, `verify` of a right and a wrong tag, HKDF, PBKDF2 |
 | `sealing` | ChaCha20-Poly1305: seal, open, and a forged tag |
@@ -42,5 +42,5 @@ Three things to know:
 ## What a run says
 
 It is a test, not a proof. It covers the secrets, the lengths and the paths that ran, in one build. It does not
-cover caches shared with other programs, speculation, power use, or secrets left in memory. RSA, P-384, SHA-1 and
-AES-128-GCM's `open` are in no program here.
+cover caches shared with other programs, speculation, power use, or secrets left in memory. No program here
+runs RSA, P-384, SHA-1, HMAC-SHA-384, SHAKE, `hkdf::expand_label`, ECDSA verification or AES-128-GCM's `open`.
