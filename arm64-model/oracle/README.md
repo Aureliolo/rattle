@@ -110,7 +110,8 @@ both inputs from the result, modulo 2⁶⁴, gives the address just after BLR.
 Lean checks all nine linked words against its encoder. It checks the
 model's callee PC and link after BLR and the return site after the inner
 RET. It compares the same final state as for direct calls. These two
-fixed cases are outside the generator theorem below.
+fixed cases are outside the generator theorem below. Neither exercises
+the Darwin import path.
 
 ### What Lean proves
 
@@ -139,7 +140,10 @@ not sample intermediate states or read memory below SP after a return.
 
 The test with `--plant` changes only the Lean model in temporary copies.
 It requires a mismatch for each change to BL, post-index LDP, STP and
-shifted ADD. A build failure does not count.
+shifted ADD. For BLR it writes X30 before reading the target. Both calls
+must agree with the original model. Only the call through X30 may fail
+with the changed model, and it must fail at the target or link check.
+A build failure does not count.
 
 The theorem covers this integer generator under the A64 model.
 Hardware agreement is sampled. The comparison does not establish the
