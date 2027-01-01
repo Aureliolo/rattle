@@ -2586,7 +2586,7 @@ def cmd_lock(args):
     known = {p["name"]: p for p in old["packages"]} if old else None
     lock = _fresh_lock(folder, archives, args.offline, True, known)
     text = _lock_text(lock)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (path.name, len(lock["packages"])))
         return
     write_plain(path, text)
@@ -7973,7 +7973,7 @@ def cmd_update(args):
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
     else:
         write_plain(path, text)

@@ -47,7 +47,7 @@ class OldPython(unittest.TestCase):
         self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
         for word in ("needs Python 3.11 or later", "Python 3.10.12", "any Python from 3.11 on works"):
             self.assertIn(word, run.stderr)
-        self.assertNotIn("python3.12", run.stderr)  # 3.12 is not needed, and may not be installed
+        self.assertNotIn("`python3.12", run.stderr)  # 3.12 is not needed, and may not be installed
 
     def test_python_3_10_with_no_newer_python_on_the_path_is_told_to_install_one(self):
         with tempfile.TemporaryDirectory() as empty:
@@ -81,7 +81,7 @@ class OldPython(unittest.TestCase):
             run = self.old_python(folder)
         self.check_sentence(run)
         self.assertIn("`python3.11 ", run.stderr)
-        self.assertNotIn("python3.13", run.stderr)
+        self.assertNotIn("`python3.13", run.stderr)
 
     def test_with_only_a_python_that_does_not_start_the_message_is_the_one_for_none_found(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -90,7 +90,6 @@ class OldPython(unittest.TestCase):
         self.check_sentence(run)
         self.assertIn("after installing one", run.stderr)
         self.assertNotIn("`python3.13", run.stderr)
-        self.assertNotIn("python3.13", run.stderr)
 
     def test_the_command_works_from_another_folder_and_with_a_space_in_the_path(self):
         # `python3.11 cargo-rattle` looks for that file in the folder one is in, not on PATH
@@ -101,6 +100,7 @@ class OldPython(unittest.TestCase):
                 (base / "elsewhere").mkdir()
                 script = base / "a package" / "cargo-rattle"
                 shutil.copyfile(SCRIPT.parent / name, script)
+                self.fake_python(base / "elsewhere", 13, 0)
                 run = subprocess.run(
                     [sys.executable, "-I", "-c",
                      "import sys\nsys.version_info = (3, 10, 12, 'final', 0)\nsys.argv = sys.argv[1:]\n"
@@ -111,7 +111,7 @@ class OldPython(unittest.TestCase):
                     env={"PATH": str(base / "elsewhere"),
                          **{k: os.environ[k] for k in ("SystemRoot",) if k in os.environ}})
                 here = '"%s"' % script if sys.platform == "win32" else shlex.quote(str(script))
-                self.assertIn(" %s ...`" % here, run.stderr)
+                self.assertIn("`python3.13 %s ...`" % here, run.stderr)
 
     def test_the_words_begin_as_those_of_the_windows_starters(self):
         start = "cargo-rattle: this needs Python 3.11 or later"

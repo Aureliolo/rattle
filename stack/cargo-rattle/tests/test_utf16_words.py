@@ -43,6 +43,20 @@ class Manifest(unittest.TestCase):
         self.assertIn("it is not UTF-8 text: save it as UTF-8", self.status(b'{"name": "\xfc"}'))
 
 
+class Lock(unittest.TestCase):
+    def test_lock_writes_again_over_a_lock_that_is_not_utf8(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "Rattle.json").write_text('{"packages": {}}', encoding="utf-8")
+            lock = Path(folder) / "Rattle.lock.json"
+            lock.write_bytes('{"version": 1}'.encode("utf-16"))
+            for says in ("wrote Rattle.lock.json", "Rattle.lock.json is unchanged"):
+                done = subprocess.run([sys.executable, "-I", str(SCRIPT), "lock"], cwd=folder,
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn(says, done.stdout)
+            lock.read_text(encoding="utf-8")
+
+
 class Source(unittest.TestCase):
     """The compiler says `error: FILE isn't UTF-8` and no more: `cargo-rattle` adds what to do."""
 
@@ -70,6 +84,23 @@ class Source(unittest.TestCase):
         said = self.said_by(lambda: cargo_rattle.Build.fail(build, self.crate))
         self.assertIn("help: src/main.rt is UTF-16, which the `>` of Windows PowerShell 5.1 writes: save it as UTF-8",
                       said)
+
+    def test_the_help_looks_in_the_folder_of_the_crate_s_package(self):
+        (self.folder / "dep" / "src").mkdir(parents=True)
+        (self.folder / "dep" / "src" / "other.rt").write_bytes("fn f() {}\n".encode("utf-16"))
+        self.crate.package.folder = self.folder / "dep"
+        prove = SimpleNamespace(json=None, older_compiler=None, project=self.project)
+        build = SimpleNamespace(seen_output=["error: src/other.rt isn't UTF-8\n"], project=self.project)
+        for call in (lambda: cargo_rattle.Prove.hint(prove, (build.seen_output[0],), ["theorem", "--crate-name", "p"]),
+                     lambda: cargo_rattle.Build.fail(build, self.crate)):
+            self.assertIn("help: src/other.rt is UTF-16", self.said_by(call))
+
+    def test_a_file_that_cannot_be_read_still_gets_help(self):
+        build = SimpleNamespace(seen_output=["error: src/main.rt isn't UTF-8\n"], project=self.project)
+        refused = PermissionError(13, "Permission denied")
+        with mock.patch.object(cargo_rattle, "open", side_effect=refused, create=True):
+            said = self.said_by(lambda: cargo_rattle.Build.fail(build, self.crate))
+        self.assertIn("help: save src/main.rt as UTF-8, then run this again", said)
 
     def test_a_proof_says_it_too(self):
         prove = SimpleNamespace(json=None, older_compiler=None, project=self.project)

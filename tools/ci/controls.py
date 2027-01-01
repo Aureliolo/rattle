@@ -1554,9 +1554,10 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '        raise ValueError("it is not UTF-8 text: save it as UTF-8, then run this again") from None\n', "        raise\n",
      'test_utf16_words', 'test_a_manifest_in_another_encoding_is_to_be_saved_as_utf8'),
     ("stack/cargo-rattle/cargo-rattle", "        for line in not_utf8_help(said, folders):\n", "        for line in ():\n",
-     'test_utf16_words', 'test_a_build_and_a_check_say_it_on_every_system'),
+     'test_utf16_words', ('test_a_build_and_a_check_say_it_on_every_system', 'test_a_file_that_cannot_be_read_still_gets_help',
+                          'test_the_help_looks_in_the_folder_of_the_crate_s_package')),
     ("stack/cargo-rattle/cargo-rattle", "        for line in not_utf8_help(joined, [crate and crate.package.folder, self.project.folder]):\n", "        for line in ():\n",
-     'test_utf16_words', 'test_a_proof_says_it_too'),
+     'test_utf16_words', ('test_a_proof_says_it_too', 'test_the_help_looks_in_the_folder_of_the_crate_s_package')),
     # --- stack/cargo-rattle: `prove` and the seal of its proof kit, the review's decisions
     ("stack/cargo-rattle/cargo-rattle", 'return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev)', 'return (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)',
      'test_prove_floor', ('test_a_flipped_byte_with_the_old_size_and_time_is_found', 'test_another_compiler_with_the_old_size_and_time_is_found')),
@@ -2296,6 +2297,10 @@ CONTROLS = [
      "test_download_limits", "test_a_head_that_comes_byte_by_byte_is_given_up"),
     ("stack/cargo-rattle/cargo-rattle", "            if size < _SLOW_BYTES:", "            if False:",
      "test_download_limits", ("test_a_body_that_comes_byte_by_byte_is_given_up", "test_a_package_is_fetched_with_the_same_limits")),
+    # --- `lock` ends in a traceback over a lock that is not UTF-8
+    ("stack/cargo-rattle/cargo-rattle", 'errors="replace") == text:\n        print("cargo rattle: %s is unchanged (%d package(s))" % (path.name',
+     ') == text:\n        print("cargo rattle: %s is unchanged (%d package(s))" % (path.name',
+     "test_utf16_words", "test_lock_writes_again_over_a_lock_that_is_not_utf8"),
     # --- a disk that fails is taken for a folder or a file that is not there
     ("stack/cargo-rattle/cargo-rattle", "    if not os.path.isdir(path) and (not error or isinstance(error, NotADirectoryError)):", "    if not os.path.isdir(path):",
      "test_disk_errors", ("test_a_disk_that_fails_at_any_listing_of_the_package_folder_gives_no_archive",
