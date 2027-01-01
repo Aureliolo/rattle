@@ -166,8 +166,28 @@ class BootstrapAnTT(unittest.TestCase):
                 old.write_text("old compiler")
                 done = self.run_bootstrap(path)
                 self.assertNotEqual(done.returncode, 0)
+                self.assertIn("RATTLE_BOOTSTRAP_ANTT must name an executable file", done.stderr)
                 self.assertEqual(old.read_text(), "old compiler")
                 self.assertEqual(self.read_events(), [])
+
+    def test_the_log_says_which_antt_was_taken(self):
+        done = self.run_bootstrap(self.supplied)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"Using AnTT from {self.supplied.resolve()}", done.stdout)
+        done = self.run_bootstrap()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("Using AnTT", done.stdout)
+
+    def test_an_empty_variable_builds_antt(self):
+        done = self.run_bootstrap("")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("cargo antt", self.read_events())
+        self.assertFalse((self.rattle / "build/rattle.given-antt").exists())
+
+    def test_only_a_supplied_compiler_gets_the_lighter_profile(self):
+        done = self.run_bootstrap(compiler=self.default)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("cargo antt --config profile.release.lto=false --config profile.release.codegen-units=16", self.read_events())
 
     def test_a_supplied_antt_does_not_bypass_the_final_comparison(self):
         done = self.run_bootstrap(self.supplied, differ=True)

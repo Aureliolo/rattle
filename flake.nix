@@ -66,6 +66,8 @@
         gnugrep
         gnused
       ];
+      # Renew it when rattle-from-release can no longer build main. This prints the hash of another one:
+      # nix store prefetch-file https://github.com/rattle-foundation/rattle/releases/download/vVERSION/rattle-x86_64-linux.tar.xz
       releaseVersion = "0.1.0-preview.4";
       releaseArchive = pkgs.fetchurl {
         url = "https://github.com/rattle-foundation/rattle/releases/download/v${releaseVersion}/rattle-x86_64-linux.tar.xz";
@@ -290,6 +292,7 @@
         });
         # This explicitly trusts the release compiler; the default still starts from AnTT.
         rattle-from-release = rattle.overrideAttrs (old: {
+          pname = "rattle-from-release";
           RATTLE_BOOTSTRAP_COMPILER = "${releaseCompiler}/bin/rattle";
           RATTLE_BOOTSTRAP_ANTT = "${anttBootstrapFast}/bin/antt";
           passthru = old.passthru // {

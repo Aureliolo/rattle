@@ -1265,6 +1265,17 @@ CONTROLS = [
     # leaves the build/rattle of the run before, and the trace must still be there for it.
     ("rattle/bootstrap.sh", "rm -f build/rattle.kept-image", "rm -f build/rattle.kept-image.nothing",
      "test_bootstrap_image", "test_bootstrap_leaves_a_trace_when_the_switch_is_on"),
+    # --- an AnTT that is given to bootstrap.sh
+    ("rattle/bootstrap.sh", '[ ! -f "$prepared_antt" ] || ', "", "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", ' || [ ! -x "$prepared_antt" ]', "", "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", 'realpath -- "$RATTLE_BOOTSTRAP_ANTT"', 'realpath "$RATTLE_BOOTSTRAP_ANTT"',
+     "test_bootstrap_antt", "test_a_relative_filename_can_start_with_a_dash"),
+    ("rattle/bootstrap.sh", '  echo "Using AnTT from $prepared_antt"\n', "",
+     "test_bootstrap_antt", "test_the_log_says_which_antt_was_taken"),
+    ("rattle/bootstrap.sh", '  echo "bootstrap.sh: RATTLE_BOOTSTRAP_ANTT must name an executable file" >&2\n', "",
+     "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", "build_antt antt ${given:+", "build_antt antt ${nothing:+",
+     "test_bootstrap_antt", "test_only_a_supplied_compiler_gets_the_lighter_profile"),
     # --- the tests of another package: left out unless `-p` names it, and said
     ("stack/cargo-rattle/cargo-rattle", "        return package is not self.project.package and package.name not in", "        return False and package.name not in",
      "test_prove", ("test_they_are_left_out_and_said", "test_the_json_line_names_them", "test_a_macro_call_is_said_without_a_count",

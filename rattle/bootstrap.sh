@@ -13,6 +13,8 @@
 #
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
 # That compiler is then trusted, and no stage has a theorem.
+#
+# The antt that RATTLE_BOOTSTRAP_ANTT names stays at build/cargo/release/antt, where bootstrap/recheck takes its checker from.
 
 set -euo pipefail
 
