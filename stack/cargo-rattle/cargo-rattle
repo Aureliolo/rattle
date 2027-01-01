@@ -2610,6 +2610,21 @@ def _write_checksum(folder, package_sha256):
                    separators=(",", ":")), encoding="utf-8", newline="\n")
 
 
+def _numbers(*paths):
+    """What the system calls the folders at PATHS, and not how they are written: on a Mac `Vendor` can be `vendor`, and a folder can
+    be mounted twice. One that is not there has none, nor has one on a disk that answers 0 for each: there the text decides.
+    A link at one of PATHS is not followed."""
+    found = set()
+    for path in paths:
+        try:
+            info = os.stat(path, follow_symlinks=False)
+        except OSError:
+            continue
+        if info.st_ino:
+            found.add((info.st_dev, info.st_ino))
+    return found
+
+
 def _same_files(a, b):
     """Whether folders `a` and `b` hold the same files with the same bytes."""
     def files(root):
@@ -2679,15 +2694,18 @@ def cmd_vendor(args):
             problems.append((name, "the entry has neither `path` nor `url` with a `sha256`"))
     if out.exists() and not out.is_dir():
         die("%s is not a folder" % out)
+    above = {folder: _numbers(folder, *folder.parents) for _n, _e, folder in kept}
+    above_out, own = _numbers(out, *out.parents), {folder: _numbers(folder) for folder in above}
     # A vendored folder may not be, or hold, a package that is a `path` already.
     for name, _entry in todo:
         dest = out / name
+        here = _numbers(dest)
         if (dest.exists() or dest.is_symlink()) and (
                 dest.is_symlink() or not (dest / CHECKSUM_FILE).is_file()):
             problems.append((name, "%s exists and was not written by `cargo rattle "
                              "vendor`; move it away" % dest))
         for other, _e, folder in kept:
-            if dest == folder or dest in folder.parents or folder in dest.parents:
+            if dest == folder or dest in folder.parents or folder in dest.parents or here & above[folder] or own[folder] & above_out:
                 problems.append((name, "its folder %s and the `path` package %s are the "
                                  "same folder or one holds the other" % (dest, other)))
 
@@ -2731,8 +2749,9 @@ def cmd_vendor(args):
     if not args.no_delete:
         keep = set(packages) | {f.relative_to(out).parts[0] for _n, _e, f in kept
                                 if f != out and out in f.parents}
+        stay = _numbers(*(out / name for name in packages)).union(*above.values())
         for child in sorted(out.iterdir()):
-            if child.name not in keep and child.is_dir() and not child.is_symlink() \
+            if child.name not in keep and not _numbers(child) & stay and not child.is_symlink() and child.is_dir() \
                     and (child / CHECKSUM_FILE).is_file():
                 shutil.rmtree(child)
                 print("cargo rattle: removed %s (no entry names it)" % child.name,
@@ -17546,15 +17565,60 @@ def _st_numbers(f, consts, turn=0):
     return numbers
 
 
+def _st_bounds(kind):
+    if kind in _ST_SINTS:
+        half = 2 ** (_ST_SINTS[kind] - 1)
+        return -half, half - 1
+    return 0, 2 ** _ST_UINTS[kind] - 1
+
+
 def _st_integers(kind, numbers):
-    signed = kind in _ST_SINTS
-    bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
-    low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
-    wanted = [0, 1] + ([-1] if signed else []) + [2] + numbers
+    low, high = _st_bounds(kind)
+    wanted = [0, 1] + ([-1] if low < 0 else []) + [2] + numbers
     for n in numbers:
         wanted += [n - 1, n + 1]
     wanted += [high, low]
     return list(dict.fromkeys(v for v in wanted if low <= v <= high))[:10]
+
+
+def _st_input_literal(kind, text):
+    """One ground value of this type, or None for a term we can't interpret."""
+    # Each constructor application can itself be the argument of another:
+    # Ok (Some (negsuc 4)). Still require a whole literal at every level.
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    if kind == "bool" and text in ("true", "false"):
+        return text == "true"
+    if kind == "()" and text == "tt":
+        return ()
+    if kind in _ST_UINTS or kind in _ST_SINTS:
+        if re.fullmatch(_ST_NUMBER, text):
+            n = _st_number(text)
+        elif kind in _ST_SINTS and (m := re.fullmatch(r"(pos|negsuc)\s+(%s)" % _ST_NUMBER, text)):
+            n = _st_number(m[2])
+            if m[1] == "negsuc":
+                n = -n - 1
+        else:
+            return None
+        low, high = _st_bounds(kind)
+        return n if low <= n <= high else _ST_OUTSIDE
+    option = re.fullmatch(r"Option\s*<(.+)>", kind)
+    result = re.fullmatch(r"Result\s*<(.+)>", kind)
+    if option and text == "None":
+        return ("None",)
+    if option or result:
+        tags = ["Some"] if option else ["Ok", "Err"]
+        arms = _st_type_args((option or result)[1])
+        parts = text.split(None, 1)
+        if len(arms) == len(tags) and len(parts) == 2 and parts[0] in tags:
+            value = _st_input_literal(arms[tags.index(parts[0])], parts[1])
+            if value is None or value is _ST_OUTSIDE:
+                return value
+            return (parts[0], value)
+    return None
+
+
+_ST_OUTSIDE = object()
 
 
 class _StTypes:
@@ -17576,35 +17640,46 @@ class _StTypes:
         return local
 
     def inputs(self, f, kinds):
-        """Apply simple Option requirements before the product. Do not constrain a mutable loan's final value."""
+        """Use literal requirements before the bounded product, never on final values."""
+        guards = {}
+        for text in f.texts("requires"):
+            body = re.sub(r"--[^\n]*", "", text[text.index("{") + 1:text.rindex("}")]).strip()
+            sides = re.split(r"\s*([≡≢])\s*", body)
+            if len(sides) == 3:
+                left, op, right = sides
+                guards.setdefault(left, []).append((op, right))
+                guards.setdefault(right, []).append((op, left))
         domains = []
         for (name, _, how), kind in zip(f.params, kinds):
-            option = re.fullmatch(r"Option\s*<(.+)>", kind)
-            inner = option and option[1].strip()
-            if inner not in _ST_UINTS and inner not in _ST_SINTS:
-                domains.append(self.values(kind))
-                continue
-            # Keep ordinary values first. A number from the result or another
-            # parameter must not crowd out Some(0) before the product is tried.
             param = name + {"own": "", "ref": ".now", "mut": ".old"}[how]
-            choices = [("None",)] + [("Some", v) for v in self.values(inner, 1)]
-            for text in f.texts("requires"):
-                body = re.sub(r"--[^\n]*", "", text[text.index("{") + 1:text.rindex("}")]).strip()
-                match = re.fullmatch(r"(\S+?)\s*([≡≢])\s*(?:None|Some\s+(%s))" % _ST_NUMBER, body)
-                if match and match[1] == param:
-                    literal = ("Some", _st_number(match[3])) if match[3] else ("None",)
-                    choices = [v for v in choices if (v == literal) == (match[2] == "≡")]
-            domains.append(choices[:6] if choices[:1] == [("None",)] else choices[:5])
+            required, excluded = [], []
+            for op, text in guards.get(param, ()):
+                literal = _st_input_literal(kind, text)
+                if literal is not None:
+                    (required if op == "≡" else excluded).append(literal)
+            # An exact requirement may lie outside the sample, but not outside
+            # the type. Intersect, rather than overwriting an earlier guard.
+            if required:
+                choices = [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
+                    v == required[0] for v in required) else []
+            else:
+                choices = self.values(kind, excluded=excluded)
+            domains.append(choices)
         return domains
 
     def turns(self, f, kinds):
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
         turn of its own for each, so that no value takes the place of another."""
         seen = []
-        for turn in range(min(_ST_TURNS, max(map(len, self.consts.values()), default=1))):
+        rounds = min(_ST_TURNS, max(map(len, self.consts.values()), default=1))
+        for turn in range(rounds):
             local = self.for_function(f, turn)
             try:
                 values = [local.values(kind) for kind in kinds]
+                # Two rounds can have the same first three Ok payloads and
+                # differ only once the contract excludes those three.
+                if rounds > 1:
+                    values += local.inputs(f, kinds)
             except _StNoValues:
                 if not turn:
                     raise
@@ -17689,8 +17764,12 @@ class _StTypes:
         n = int(text) if text.isdigit() else _st_constant(self.consts, text, self.turn)
         return n if n is not None and n <= 64 else None
 
-    def values(self, kind, depth=0):
+    def values(self, kind, depth=0, excluded=()):
         """A few values of a type, the plainest first."""
+        # An exclusion belongs to one argument, never to the cached type.
+        # Push it through each tag before that arm spends its payload budget.
+        if excluded:
+            return [v for v in self._values(kind, depth, excluded) if v not in excluded]
         if (kind, depth) not in self.made:
             try:
                 self.made[kind, depth] = self._values(kind, depth)
@@ -17701,7 +17780,7 @@ class _StTypes:
             raise _StNoValues(*found.args)
         return found
 
-    def _values(self, kind, depth):
+    def _values(self, kind, depth, excluded=()):
         if depth > 3:
             raise _StNoValues(kind)
         if kind in _ST_UINTS or kind in _ST_SINTS:
@@ -17715,9 +17794,14 @@ class _StTypes:
             return self.values(ref.group(1), depth + 1)
         if kind.startswith("(") and kind.endswith(")"):
             return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
+
+        def payloads(tag, payload):
+            omit = [v[1] for v in excluded if isinstance(v, tuple) and v[:1] == (tag,)]
+            return self.values(payload, depth + 1, omit)
+
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return [("None",)] + [("Some", v) for v in self.values(option.group(1).strip(), depth + 1)[:5]]
+            return [("None",)] + [("Some", v) for v in payloads("Some", option[1].strip())[:5]]
         bracket = _st_bracket(kind)
         if bracket and bracket[1] is not None:
             n = self.length(bracket[1])
@@ -17736,8 +17820,8 @@ class _StTypes:
             return [x for i, x in enumerate(out) if x not in out[:i]]
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result and len(_st_type_args(result.group(1))) == 2:
-            def payloads(tag, payload):
-                values = self.values(payload, depth + 1)
+            def arm(tag, payload):
+                values = payloads(tag, payload)
                 # The first three integers are always defaults. Give the numbers in the
                 # contract a turn, but only if they fit this arm's type.
                 if self.numbers and (payload in _ST_UINTS or payload in _ST_SINTS):
@@ -17745,7 +17829,7 @@ class _StTypes:
                 return [(tag, v) for v in values[:3]]
 
             ok, err = _st_type_args(result.group(1))
-            return payloads("Ok", ok) + payloads("Err", err)
+            return arm("Ok", ok) + arm("Err", err)
         if kind in self.enums:
             return [("variant", kind, v) for v in self.enums[kind][:6]]
         if kind in self.ctors and (kind in self.closed or kind not in self.structs):

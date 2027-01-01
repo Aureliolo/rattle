@@ -77,13 +77,70 @@ def is_word(c):
     return c.isalnum() or c == "_"
 
 
-def rt_tokens(text, *, offsets=None):
-    """Tokens as (text, line). Optionally keep their character ranges in a parallel list."""
+class _AnttFinder:
+    """Follow syntax/expand/src/antt_text.rt, not the words in the last few tokens.
+    A whole AnTT block counts as one token in the surrounding Rattle header."""
+
+    def __init__(self):
+        self.depth = 0
+        self.header = None
+        self.after = None
+
+    def opens(self, token):
+        after = self.after
+        if token == "{" and after in ("keyword", "ghost", "opening"):
+            self.after = "text"
+            return True
+
+        # These tokens have their own transitions below. In Rattle they
+        # are keywords, not the identifier consumed by a preceding prefix.
+        name = token.isidentifier() and token not in (
+            "fn", "const", "mut", "dyn", "impl", "ghost", "for", "requires", "ensures")
+        header = self.depth == self.header
+        if after == "fn" and (name or token == "$"):
+            self.header = self.depth
+        elif header and token in (";", "{", "}", ")", "]"):
+            self.header = None
+        if token in ("(", "[", "{"):
+            self.depth += 1
+        elif token in (")", "]", "}"):
+            self.depth = max(0, self.depth - 1)
+
+        self.after = None
+        if token == "$":
+            self.after = "dollar"
+        elif name and after in ("dollar", "prefix"):
+            return False
+        elif token == "prove" and after not in ("keyword", "ghost"):
+            self.after = "prove"
+        elif ((token == "!" and after == "prove") or (token == ":" and after == "ghost name")
+              or (token == "=" and after in ("ghost name", "text"))
+              or (after == "for" and token.startswith('"'))):
+            self.after = "opening"
+        elif token in (":", "+", "&", "const", "dyn", "impl", "mut") or (token == ">" and after == "-"):
+            self.after = "prefix"
+        elif token in ("fn", "ghost", "-") or (header and token == "for"):
+            self.after = token
+        elif token in ("requires", "ensures") or (header and token in CLAUSES) or (token == "*" and after == "keyword"):
+            self.after = "keyword"
+        elif name and after == "keyword":
+            self.after = "opening"
+        elif name and after == "ghost":
+            self.after = "ghost name"
+        return False
+
+
+def rt_tokens(text, *, offsets=None, clauses=False):
+    """Tokens as (text, line), optionally with offsets. For restoration trials
+    switch comment syntax inside a clause or an isolated braced ghost value."""
     out = []
     n = len(text)
     i = 0
     line = 1
+    antt = 0
+    finder = _AnttFinder() if clauses else None
     while i < n:
+        count = len(out)
         begin = i
         c = text[i]
         if c == "\n":
@@ -91,23 +148,32 @@ def rt_tokens(text, *, offsets=None):
             i += 1
         elif c.isspace():
             i += 1
-        elif c == "/" and text.startswith("//", i):
+        elif (text.startswith("--", i) and text[i - 1] in ' \t\r\n(){}.;,@⦃⦄"»' if antt else text.startswith("//", i)):
             j = text.find("\n", i)
             i = n if j < 0 else j
-        elif c == "/" and text.startswith("/*", i):
+        elif text.startswith("{-" if antt else "/*", i):
+            opening, closing = ("{-", "-}") if antt else ("/*", "*/")
             depth = 1
             i += 2
             while i < n and depth:
-                if text.startswith("/*", i):
+                if text.startswith(opening, i):
                     depth += 1
                     i += 2
-                elif text.startswith("*/", i):
+                elif text.startswith(closing, i):
                     depth -= 1
                     i += 2
                 else:
                     if text[i] == "\n":
                         line += 1
                     i += 1
+        elif antt and c == "«":
+            # Escaped AnTT names can themselves contain braces and comment markers.
+            i += 1
+            while i < n and text[i] not in "»\n":
+                i += 1
+            if i < n and text[i] == "»":
+                i += 1
+            out.append((text[begin:i], line))
         elif c == '"' or (c in "rb" and _starts_string(text, i)):
             start, start_line = i, line
             i, line = _skip_string(text, i, line)
@@ -134,8 +200,17 @@ def rt_tokens(text, *, offsets=None):
         else:
             out.append((c, line))
             i += 1
-        if offsets is not None and len(offsets) < len(out):
+        if len(out) == count:
+            continue
+        if offsets is not None:
             offsets.append((begin, i))
+        if antt:
+            if c == "{":
+                antt += 1
+            elif c == "}":
+                antt -= 1
+        elif finder and ((not count and c == "{") or finder.opens(out[-1][0])):
+            antt = 1
     return out
 
 

@@ -192,14 +192,49 @@ pub trait Run {
 pub fn apply<'a>(dst: &'a pin mut [u8], src: &pin const [u8], #[cfg(unix)] raw: (&mut u8)) {}
 pub fn pair(parts: (&mut u8, &u8)) {}
 pub fn pin<'a>(x: Pin<&'a mut u8>, y: (core::pin::Pin<(&mut u8)>), nested: Wrap<Pin<&mut u8>>) {}
-pub fn not_loans(pair: Pin<(&mut u8, &u8)>, single: (&mut u8,), shared: &Pin<&mut u8>) {}
+pub fn not_loans(pair: Pin<(&mut u8, &u8)>, wrapped: Option<(&mut u8,)>, shared: &Pin<&mut u8>) {}
 """
         with tempfile.TemporaryDirectory() as folder:
             make(folder, {"core/src/lib.rt": source})
             missing = {row.name: row.lacks for row in library.survey(folder)}
         self.assertEqual(missing, {"poll": ["self", "cx"], "other": ["self"], "shared": [],
-                                   "explicit": ["self"], "apply": ["dst", "raw"], "pair": [],
+                                   "explicit": ["self"], "apply": ["dst", "raw"], "pair": ["parts.0"],
                                    "pin": ["x", "y"], "not_loans": []})
+
+    def test_tuple_loans_are_checked_separately(self):
+        source = """
+pub fn write_through(t: (u8, &mut u8, bool)) ensures { t.1.new ≡ t.0 } { *t.1 = t.0; }
+pub fn leave_both(cells: (&mut dyn Cell, &mut dyn Cell))
+    ensures { cells.1.new ≡ cells.1.old } {}
+pub fn old_only(t: (&mut u8,)) -> u8 ensures { result ≡ t.0.old } { *t.0 }
+pub fn mixed<'a>(p: (Pin<&'a mut T>, (&u8, &pin mut T), &(&mut T,)))
+    ensures { p.0.new ≡ p.0.old } ensures { q.p.1.1.new ≡ p.1.1.old } {}
+pub fn whole(p: ((&mut T, &mut T), &mut T)) ensures { specs.kept p.0 } {}
+pub fn outer(p: &mut (&mut u8, &mut u8)) {}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": source})
+            rows = library.survey(folder)
+        self.assertEqual(library.silent_lines(rows), [
+            "core::leave_both: cells.0", "core::mixed: p.1.1", "core::old_only: t.0",
+            "core::outer: p", "core::whole: p.1",
+        ])
+        self.assertEqual([r.as_dict()["said"] for r in rows if r.name == "write_through"], [["t.1"]])
+        self.assertIn("`core::leave_both: cells.0", library.compare(rows, [])[0][0])
+
+    def test_grouped_projections_name_only_the_loan_they_write(self):
+        source = """
+pub fn left(p: (&mut u8, &mut u8)) ensures { (p).0.new ≡ (p).0.old } {}
+pub fn deep(p: (u8, (&mut u8, &mut u8))) ensures { ((p.1).0).new ≡ p.0 } {}
+pub fn read(p: (&mut u8,)) -> u8 ensures { result ≡ (p.0).old } { *p.0 }
+pub fn both(p: (&mut u8, &mut u8)) ensures { (specs.pair p).0 } {}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(folder)), [
+                "core::deep: p.1.1", "core::left: p.1", "core::read: p.0",
+            ])
+
     def test_what_a_parameter_was_is_no_output(self):
         self.assertEqual(self.lacks_of("old_only"), ["result", "self"])
 
@@ -228,6 +263,106 @@ pub fn not_loans(pair: Pin<(&mut u8, &u8)>, single: (&mut u8,), shared: &Pin<&mu
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::most"], ["result"])
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::least"], [])
         self.assertEqual(self.lacks["core::macros::numbers!::$name"], ["result"])
+
+    def test_the_semicolon_in_an_array_does_not_end_its_impl(self):
+        source = """
+impl<T, const N: usize> [T; N] {
+    pub const fn as_slice(&self) -> &[T] ensures { result.now ≡ self.now } { self }
+    pub fn as_mut_slice(&mut self) -> &mut [T] ensures { result.old ≡ self.old } { self }
+    pub(crate) fn internal(&self) -> usize { N }
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual({r.path: r.lacks for r in library.survey(root)}, {
+                "core::<[T; N]>::as_slice": [], "core::<[T; N]>::as_mut_slice": ["self"],
+            })
+
+    def test_a_logic_predicate_and_ghost_do_not_swallow_later_exports(self):
+        # As in alloc::alloc::by_layout: a function without a return type
+        # precedes the other functions of a private module.
+        source = """
+mod by_layout {
+    pub unsafe fn dealloc<level l>(block: *mut u8)
+        logic l
+        ghost shape: { specs.Shape }
+        requires* { specs.block {l} block shape }
+    {}
+    pub unsafe fn grow(block: *mut u8) -> *mut u8 { block }
+    pub fn fail() -> ! { loop {} }
+    pub fn internal() -> u8 { 0 }
+}
+pub use by_layout::{dealloc, grow as realloc, fail};
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"alloc/src/lib.rt": source})
+            rows = library.survey(root)
+        self.assertEqual([(row.name, row.has_body) for row in rows], [("dealloc", True), ("fail", True), ("grow", True)])
+        self.assertEqual(library.silent_lines(rows), ["alloc::by_layout::grow: result"])
+
+    def test_logic_predicates_are_not_results_or_bodies(self):
+        source = """
+pub fn clear<level l>(x: &mut u8) logic l ensures { x.new ≡ 0 } { *x = 0; }
+pub fn reset<level l>(x: &mut u8) -> () logic l { *x = 0; }
+pub fn halt<level l>() -> ! logic l { loop {} }
+pub fn set<level l, level m>(x: &mut u8) where l >= { m + 1 }, logic l
+    ensures { x.new ≡ 1 } { *x = 1; }
+pub struct logic;
+pub fn value() -> logic ensures { result ≡ types.logic } { logic }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            outputs = {row.name: row.said for row in library.survey(root)}
+        self.assertEqual(outputs, {"clear": {"x": True}, "reset": {"x": False}, "halt": {},
+                                   "set": {"x": True}, "value": {"result": True}})
+
+    def test_logic_can_name_the_type_before_a_predicate_or_the_level_in_it(self):
+        source = """
+pub struct logic;
+pub fn value<level l>() -> logic logic l { logic }
+impl<level l> logic logic l { pub fn id(&self) -> u8 { 7 } }
+pub fn stop<level logic>() -> ! logic logic { loop {} }
+pub fn reset<level logic>(n: &mut u8) -> () logic logic ensures { n.new ≡ 0 } { *n = 0; }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(sorted(library.silent_lines(library.survey(root))),
+                             ["core::logic::id: result", "core::value: result"])
+
+    def test_level_predicates_do_not_expose_private_owners_or_fields(self):
+        source = """
+mod inner {
+    pub struct Ticket;
+    impl Ticket { pub fn id(&self) -> u8 { 8 } }
+    pub struct Label;
+    impl Label { pub fn name(&self) -> u8 { 1 } }
+}
+use inner::Label as logic;
+struct Private;
+impl<level l> Private logic l { pub fn hidden(&self) -> u8 { 0 } }
+pub struct Holder<level l> logic l { ticket: inner::Ticket }
+impl<level l> Holder<l> logic l { pub fn get(&self) -> u8 { self.ticket.id() } }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(root)), ["core::<Holder<l>>::get: result"])
+
+    def test_a_braced_level_bound_does_not_hide_public_fields_or_methods(self):
+        source = """
+mod inner {
+    pub struct Ticket;
+    impl Ticket { pub fn id(&self) -> u8 { 8 } }
+}
+pub struct Holder<level l, level m> where l >= { m + 1 }, logic l { pub ticket: inner::Ticket }
+impl<level l, level m> Holder<l, m> where l >= { m + 1 }, logic l {
+    pub fn get(&self) -> u8 { self.ticket.id() }
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(root)), [
+                "core::<Holder<l, m>>::get: result", "core::inner::Ticket::id: result",
+            ])
 
     def test_a_facade_can_reexport_a_name_through_a_long_import_chain(self):
         with tempfile.TemporaryDirectory() as folder:

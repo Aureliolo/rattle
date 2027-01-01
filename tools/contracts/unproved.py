@@ -53,6 +53,7 @@ from library import (  # noqa: E402
     read_text,
     split,
     starts_clause,
+    starts_where,
     until,
 )
 
@@ -216,10 +217,10 @@ def _skip_fn_header(toks: Sequence[Token], i: int, nested: list[ParsedItem]) -> 
     i = end + 1
     if i + 1 < n and toks[i][0] == "-" and toks[i + 1][0] == ">":
         start = i + 2
-        i = until(toks, start, ("where",))
+        i = until(toks, start, before_where=True)
         if any(toks[j][0] == "{" for j in range(start, i)):
             nested.extend(_parse_body_items(toks[start:i]))
-    if i < n and toks[i][0] == "where":
+    if i < n and starts_where(toks, i):
         i = until(toks, i + 1)
     while i < n and starts_clause(toks, i):
         while i < n and toks[i][0] != "{":
@@ -496,8 +497,9 @@ class _CrateScanner:
         self.rule = rule
         self.src_dir = os.path.join(rule.directory, "src")
         self.regions: list[tuple[str, tuple[str, ...]]] = [
-            (entry, tuple(entry.split("-"))) for entry in rule.unproved
+            (entry, tuple(entry.split("-"))) for entry in rule.unproved if rule.proved
         ]
+        self.whole_files: dict[str, list[ParsedItem]] = {}
         self.counts: Counter[EntryKey] = Counter()
         self.matched_regions: set[str] = set()
         self.visited: set[tuple[tuple[str, ...], str]] = set()
@@ -506,13 +508,16 @@ class _CrateScanner:
 
     def scan(self) -> None:
         if not self.rule.proved:
+            # Count each physical file once, including files that no `mod`
+            # names. The module walk below checks declarations, not counts.
             self._scan_whole_crate()
-            return
-        if not self.regions:
+        elif not self.regions:
             return
         root_files: list[str] = []
         for ext in SOURCE_EXTS:
             root_files.extend(_variant_files(os.path.join(self.src_dir, "lib" + ext)))
+        if not root_files and not self.rule.proved:
+            raise ValueError(f"{self.src_dir}: no library root in an unproved crate")
         for path in root_files:
             self._load_file(path, self.src_dir, ())
         unmatched = [name for name, _ in self.regions if name not in self.matched_regions]
@@ -534,21 +539,20 @@ class _CrateScanner:
         def failed(error):
             raise error
 
-        found = False
         for dirpath, dirnames, filenames in os.walk(self.src_dir, onerror=failed):
             dirnames.sort()
             for filename in sorted(filenames):
                 if not filename.endswith(SOURCE_EXTS):
                     continue
-                path = os.path.join(dirpath, filename)
-                found = True
+                path = os.path.normpath(os.path.join(dirpath, filename))
                 items = parse_items(rt_tokens(self._read(path)))
+                self.whole_files[path] = items
                 names: list[str] = []
                 _collect_fn_names(items, names, descend_mods=True)
                 rel = self._rel_file(path)
                 for fn_name in names:
                     self.counts[(self.rule.crate, WHOLE_CRATE_REGION, rel, fn_name)] += 1
-        if not found:
+        if not self.whole_files:
             raise ValueError(f"{self.src_dir}: no source files in an unproved crate")
 
     def _load_file(self, path: str, folder: str, mod_path: tuple[str, ...]) -> None:
@@ -557,7 +561,12 @@ class _CrateScanner:
         if visit_key in self.visited:
             return
         self.visited.add(visit_key)
-        items = parse_items(rt_tokens(self._read(norm)))
+        if self.rule.proved:
+            items = parse_items(rt_tokens(self._read(norm)))
+        else:
+            if norm not in self.whole_files:
+                raise ValueError(f"{norm}: declared module outside the unproved source inventory")
+            items = self.whole_files[norm]
         self._walk_module(items, norm, folder, mod_path, os.path.dirname(norm))
 
     def _walk_module(
@@ -593,6 +602,11 @@ class _CrateScanner:
                 self._walk_module(item.items, file_path, child_folder, child_path, child_folder)
             else:
                 child_files = _variant_files(given) if given else _child_files(item, folder)
+                # A missing branch can hide a whole region. Finding the same
+                # region along another cfg path does not account for this one.
+                if not child_files and (not self.rule.proved or region is not None or any(
+                        prefix[:len(child_path)] == child_path for _, prefix in self.regions)):
+                    raise ValueError(f"{file_path}: missing source for unproved module {'::'.join(child_path)}")
                 for child_file in child_files:
                     # Children of `foo/mod.rt` or a `#[path = "..."]` file live beside that file.
                     next_folder = (

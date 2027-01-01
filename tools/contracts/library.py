@@ -11,8 +11,9 @@
     python3 -B tools/contracts/library.py --check         # fail if a function is silent and not on the list
     python3 -B tools/contracts/library.py --write         # take off the list what is no longer true
 
-A function gives back its result, and the new value of each `&mut` parameter. For each of these the
-question is whether an `ensures` or a `spec` speaks of it. A function that gives back nothing isn't asked.
+A function gives back its result, and the new value of each `&mut` parameter or tuple field (`pair.0`,
+`pair.1`, ...). For each of these the question is whether an `ensures` or a `spec` speaks of it.
+A function that gives back nothing isn't asked.
 
 The files are parsed, and names are resolved through modules and `use`, so a function counts as public
 only if a path from outside the crate leads to it, or to its type. What a macro writes is read
@@ -120,9 +121,32 @@ def starts_clause(toks, i):
     return toks[i][0] in CLAUSES and i + 1 < len(toks) and (toks[i + 1][0] in ("{", "*") or is_name(toks[i + 1][0]))
 
 
-def until(toks, i, stops=()):
-    """The index of the next clause, body, `;` or stop that no bracket holds, or the end."""
-    while i < len(toks) and toks[i][0] not in ("{", ";") and toks[i][0] not in stops and not starts_clause(toks, i):
+def level_name(toks, i):
+    return (i < len(toks) and is_name(toks[i][0]) and toks[i][0] not in ("where", "for")
+            and not starts_clause(toks, i))
+
+
+def starts_logic(toks, i):
+    """In `-> logic logic l`, the type precedes the predicate. In `-> u8 logic logic`, the level is named logic."""
+    return (toks[i][0] == "logic" and level_name(toks, i + 1)
+            and not (toks[i + 1][0] == "logic" and level_name(toks, i + 2)))
+
+
+def starts_where(toks, i):
+    """A predicate list may start with `logic l` without `where`."""
+    return toks[i][0] == "where" or starts_logic(toks, i)
+
+
+def starts_body(toks, i):
+    """The braces in a level bound such as `l >= { m + 1 }` still belong to the header."""
+    return toks[i][0] == "{" and not (i >= 2 and toks[i - 2][0] == ">" and toks[i - 1][0] == "=")
+
+
+def until(toks, i, *, before_where=False):
+    """The index of the next clause, body or `;`, stopping also at predicates for a return type."""
+    while i < len(toks) and toks[i][0] != ";" and not starts_body(toks, i) and not starts_clause(toks, i):
+        if before_where and starts_where(toks, i):
+            break
         i = over(toks, i)
     return i
 
@@ -151,9 +175,9 @@ def read_fn(toks, i, line):
     end = match_close(toks, i, "(", ")")
     item.parameters, i = split(toks[i + 1 : end]), end + 1
     if i + 1 < len(toks) and toks[i][0] == "-" and toks[i + 1][0] == ">":
-        end = until(toks, i + 2, ("where",))
+        end = until(toks, i + 2, before_where=True)
         item.returns, i = toks[i + 2 : end], end
-    if i < len(toks) and toks[i][0] == "where":
+    if i < len(toks) and starts_where(toks, i):
         end = until(toks, i + 1)
         item.head, i = item.head + toks[i:end], end
     while i < len(toks) and starts_clause(toks, i):
@@ -227,7 +251,7 @@ def read_type(toks, i, line):
     """A type, a constant or a static, up to its `;` or the end of its fields."""
     item, end = Item(toks[i][0], toks[i + 1][0], line), i + 2
     while end < len(toks) and toks[end][0] != ";":
-        has_ended = toks[end][0] == "{" and item.kind in ("struct", "enum", "union")
+        has_ended = starts_body(toks, end) and item.kind in ("struct", "enum", "union")
         end = over(toks, end) if toks[end][0] in OPEN else end + 1
         if has_ended:
             break
@@ -238,8 +262,8 @@ def read_type(toks, i, line):
 def read_scope(toks, i, line):
     """A `mod`, `trait`, `impl` or `extern`, with its items if it has a block."""
     end = i + 1
-    while end < len(toks) and toks[end][0] not in ("{", ";"):
-        end = angle_end(toks, end) if toks[end][0] == "<" else end + 1
+    while end < len(toks) and toks[end][0] != ";" and not starts_body(toks, end):
+        end = over(toks, end)
     item = Item(toks[i][0], toks[i + 1][0], line)
     item.head, item.is_inline = toks[i + 1 : end], end < len(toks) and toks[end][0] == "{"
     if not item.is_inline:
@@ -337,8 +361,8 @@ def signature_types(item):
                     break
     elif item.kind in ("struct", "enum", "union") and head:
         i = angle_end(head, 0) if head[0][0] == "<" else 0
-        if i < len(head) and head[i][0] == "where":
-            while i < len(head) and head[i][0] != "{":
+        if i < len(head) and starts_where(head, i):
+            while i < len(head) and not starts_body(head, i):
                 i = over(head, i)
         yield head[:i]
         if i == len(head):
@@ -564,6 +588,9 @@ class Library:
         for toks in signature_types(part):
             i = 0
             while i < len(toks):
+                if starts_logic(toks, i):
+                    i += 2
+                    continue
                 word = toks[i][0]
                 i += 1
                 if not is_name(word):
@@ -666,7 +693,7 @@ def impl_parts(head):
     while i < end:
         if head[i][0] == "for" and middle is None and i > first and head[i + 1][0] != "<":
             middle = i
-        elif head[i][0] == "where":
+        elif starts_where(head, i):
             end = i
         i = over(head, i)
     if middle is None:
@@ -706,8 +733,36 @@ def ungroup_type(ty):
     return ty
 
 
+def loan_outputs(name, ty):
+    """Project tuples passed by value. A reference or a named type stops the walk."""
+    pending = [(name, ty)]
+    while pending:
+        name, ty = pending.pop()
+        ty = ungroup_type(ty)
+        if ty and ty[0][0] == "(" and over(ty, 0) == len(ty):
+            fields = split(ty[1:-1])
+            for index in reversed(range(len(fields))):
+                pending.append((f"{name}.{index}", fields[index]))
+            continue
+        # Pin<&mut T> can name any parameter, not just the receiver.
+        for i, (token, _) in enumerate(ty):
+            if token == "<":
+                end = i - 2 if i >= 2 and ty[i - 2][0] == ty[i - 1][0] == ":" else i
+                if end and ty[end - 1][0] == "Pin" and ty[-1][0] == ">" and angle_end(ty, i) == len(ty):
+                    ty = ungroup_type(ty[i + 1 : -1])
+                break
+            if token != ":" and not is_name(token):
+                break
+        of = [t for t, _ in ty]
+        if of[:1] != ["&"]:
+            continue
+        start = 3 if of[1:2] == ["'"] else 1
+        if of[start : start + 1] == ["mut"] or of[start : start + 2] == ["pin", "mut"]:
+            yield name
+
+
 def outputs_of(fn):
-    """What the function gives back: `result`, and each `&mut` parameter by its name."""
+    """What the function gives back: `result`, and each mutable loan by its path."""
     returns = [t for t, _ in fn.returns]
     out = [] if returns in ([], ["(", ")"], ["!"]) else ["result"]
     for parameter in fn.parameters:
@@ -720,23 +775,8 @@ def outputs_of(fn):
             name, ty = ["self"], parameter[: words.index("self")]
         else:
             continue
-        ty = ungroup_type(ty)
-        # Pin<&mut T> can name any parameter, not just the receiver. Do not
-        # descend through a containing type or a tuple of pointers.
-        for i, (token, _) in enumerate(ty):
-            if token == "<":
-                end = i - 2 if i >= 2 and ty[i - 2][0] == ty[i - 1][0] == ":" else i
-                if end and ty[end - 1][0] == "Pin" and ty[-1][0] == ">" and angle_end(ty, i) == len(ty):
-                    ty = ungroup_type(ty[i + 1 : -1])
-                break
-            if token != ":" and not is_name(token):
-                break
-        of = [t for t, _ in ty]
-        if len(name) != 1 or of[:1] != ["&"]:
-            continue
-        start = 3 if of[1:2] == ["'"] else 1
-        if of[start : start + 1] == ["mut"] or of[start : start + 2] == ["pin", "mut"]:
-            out += name
+        if len(name) == 1:
+            out.extend(loan_outputs(name[0], ty))
     return out
 
 
@@ -764,12 +804,36 @@ def ends_lambda(toks, i):
 def speaks_of(toks, name):
     """Whether the text names an output, or a part of its raw form, as in `result-model`. A `x.old` is what the
     parameter was, so it doesn't count."""
+    root, *fields = name.split(".")
     for i, t in enumerate(toks):
-        before, after = toks[i - 1] if i else "", toks[i + 1 : i + 3]
-        if t.strip("«»") != name or before == "-" or before == "." and not ends_lambda(toks, i - 1):
+        if t.strip("«»") != root:
             continue
-        if name == "result" or after[:1] != ["-"] and after != [".", "old"] or after in (["-", "model"], ["-", "source"]):
-            return True
+        before = toks[i - 1] if i else ""
+        if before == "-" or before == "." and not ends_lambda(toks, i - 1):
+            continue
+        # Passing the whole tuple to a predicate names all its loans. A
+        # projection names only that branch, and `pair.0.old` names no output.
+        # Only peel parentheses opened directly around this path. In
+        # `(predicate p).0` the projection belongs to the predicate's result.
+        left, j = i, i + 1
+        for field in [*fields, None]:
+            while left and toks[left - 1] == "(" and j < len(toks) and toks[j] == ")":
+                left -= 1
+                j += 1
+            after = toks[j : j + 2]
+            if name == "result" or after in (["-", "model"], ["-", "source"]):
+                return True
+            if after[:1] != ["."]:
+                if after[:1] != ["-"]:
+                    return True
+                break
+            if field is None:
+                if after != [".", "old"]:
+                    return True
+                break
+            if after != [".", field]:
+                break
+            j += 2
     return False
 
 

@@ -258,6 +258,22 @@ struct Bounded<T> where T: Fn(u8) + Size<{ fn bound() {} 2 }> {
                 for crate, region, file in [("gpu", "proved = False", "lib.rt"), ("core", "raw", "raw.rt")]
                 for name in ("size", "align", "tag", "pair_size", "bound", "width")
             })
+
+    def test_level_predicates_do_not_hide_local_functions(self):
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD, "gpu/src/lib.rt": """
+fn outer<level l, level m>() -> u8 where l >= { m + 1 }, logic l
+    ensures { result ≡ 1 }
+{
+    fn inside() -> u8 { 1 }
+    inside()
+}
+fn next<level l>() logic l { fn other() {} other(); }
+"""})
+            self.assertEqual(unproved.scan_library(root), {
+                ("gpu", "proved = False", "lib.rt", name): 1 for name in ("outer", "inside", "next", "other")
+            })
+
     def test_variant_expressions_do_not_swallow_or_expose_the_next_item(self):
         source = """
 enum A { #[cfg(test)] X = 8, Y = { fn a() {} 2 } }
@@ -463,6 +479,95 @@ fn f(x: [u8; { const fn a_size() -> usize { 4 } a_size() }]) -> [u8; { fn b_size
             )
             with self.assertRaisesRegex(ValueError, "not found in src/: does-not-exist"):
                 unproved.scan_library(root)
+
+    def test_a_declared_child_cannot_disappear_from_the_lock(self):
+        for declaration, path in [('mod child;', 'outer/child.rt'),
+                                  ('#[path = "other.rs"] mod child;', 'other.rs'),
+                                  ('mod child;', 'outer/child.windows.rt')]:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                root = os.path.join(tmp, "library")
+                lock = os.path.join(tmp, "lock")
+                original = f"demo | outer | {path} | leaf | 1 | still declared\n"
+                make_files(tmp, {"lock": original})
+                make_files(root, {
+                    "demo/BUILD.bazel": 'rattle_library(name="demo", unproved=["outer"])',
+                    "demo/src/lib.rt": "mod outer;",
+                    "demo/src/outer.rt": declaration,
+                })
+                for flag in ("--write", "--check"):
+                    code, text = self.run_cli(root, lock, flag)
+                    self.assertEqual(code, 1)
+                    self.assertIn("outer::child", text)
+                    with open(lock, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), original)
+
+                make_files(root, {"demo/src/" + path: "fn leaf() {}"})
+                self.assertEqual(self.run_cli(root, lock, "--check")[0], 0)
+                # Removing the declaration, rather than losing its file, retires the row.
+                make_files(root, {"demo/src/outer.rt": "#[cfg(test)] mod tests;"})
+                self.assertEqual(self.run_cli(root, lock, "--write")[0], 0)
+                self.assertEqual(unproved.read_lockfile(lock), ([], []))
+
+    def test_each_cfg_path_and_each_whole_crate_child_needs_a_source(self):
+        for build, region, source in [
+            ('rattle_library(name="gpu", unproved=["x"])', 'x',
+             '#[cfg(unix)] #[path = "l.rt"] mod x;\n#[cfg(windows)] #[path = "w.rt"] mod x;'),
+            (GPU_BUILD, 'proved = False', 'mod l;\nmod w;'),
+        ]:
+            with self.subTest(region=region), tempfile.TemporaryDirectory() as tmp:
+                root = os.path.join(tmp, "library")
+                lock = os.path.join(tmp, "lock")
+                original = "".join(f"gpu | {region} | {file}.rt | leaf | 1 | keep\n" for file in ("l", "w"))
+                make_files(tmp, {"lock": original})
+                make_files(root, {"gpu/BUILD.bazel": build, "gpu/src/lib.rt": source,
+                                  "gpu/src/l.rt": "fn leaf() {}"})
+                for flag in ("--write", "--check"):
+                    code, text = self.run_cli(root, lock, flag)
+                    self.assertEqual(code, 1)
+                    self.assertIn("missing source", text)
+                    with open(lock, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), original)
+                make_files(root, {"gpu/src/w.rt": "fn leaf() {}"})
+                self.assertEqual(self.run_cli(root, lock, "--check")[0], 0)
+
+    def test_a_cfg_sibling_cannot_stand_in_for_a_missing_ancestor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "library")
+            lock = os.path.join(tmp, "lock")
+            original = ("demo | mid-leaf | l.rt | a | 1 | keep\n"
+                        "demo | mid-leaf | w.rt | b | 1 | keep\n")
+            make_files(tmp, {"lock": original})
+            make_files(root, {
+                "demo/BUILD.bazel": 'rattle_library(name="demo", unproved=["mid-leaf"])',
+                "demo/src/lib.rt": '#[cfg(unix)] #[path = "l.rt"] mod mid;\n'
+                                   '#[cfg(windows)] #[path = "w.rt"] mod mid;\nmod middle;',
+                "demo/src/l.rt": "mod leaf { fn a() {} }",
+            })
+            for flag in ("--check", "--write"):
+                code, text = self.run_cli(root, lock, flag)
+                self.assertEqual(code, 1)
+                self.assertIn("missing source for unproved module mid", text)
+                with open(lock, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), original)
+
+            # `middle` is not on the path to mid::leaf. Its absence is a
+            # build concern, not grounds for rejecting this inventory.
+            make_files(root, {"demo/src/w.rt": "mod leaf { fn b() {} }"})
+            for flag in ("--check", "--write"):
+                code, text = self.run_cli(root, lock, flag)
+                self.assertEqual(code, 0, text)
+            self.assertEqual(len(unproved.read_lockfile(lock)[0]), 2)
+
+    def test_aliases_in_a_whole_crate_do_not_double_count_a_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            make_files(root, {"gpu/BUILD.bazel": GPU_BUILD,
+                              "gpu/src/lib.rt": 'mod leaf; #[path = "leaf.rt"] mod alias;',
+                              "gpu/src/leaf.rt": "fn f() {}",
+                              "gpu/src/extra.rs": "fn other() {}"})
+            self.assertEqual(unproved.scan_library(root), {
+                ("gpu", "proved = False", "leaf.rt", "f"): 1,
+                ("gpu", "proved = False", "extra.rs", "other"): 1,
+            })
 
     def test_nested_submodule_inside_unproved_module_is_covered(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
