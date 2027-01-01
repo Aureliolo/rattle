@@ -4,7 +4,7 @@
 
 # Builds the compiler, as build/rattle.
 #
-#   Stage 0 is antt, which Cargo builds.
+#   Stage 0 is antt, which Cargo builds unless RATTLE_BOOTSTRAP_ANTT names a trusted executable.
 #   Stage 1 is a slow compiler with no prover, which antt builds with the reference and a proved backend.
 #   Stage 2 is the whole compiler, which stage 1 builds.
 #   Stage 3 is a dev build of the same, which stage 2 builds. It is fast enough to run O3.
@@ -34,6 +34,11 @@ mkdir -p build/stage{1..5}
 # of the run before, which may carry a kept image, and the trace must still be there for it.
 if [ -n "${RATTLE_IMAGE_CACHE:-}" ]; then
   : > build/rattle.kept-image
+fi
+# A supplied AnTT is trusted instead of built here. Keep its trace across failed runs too, until a
+# run without the switch has installed a new compiler; release.sh refuses either kind of trace.
+if [ -n "$prepared_antt" ]; then
+  : > build/rattle.given-antt
 fi
 
 # antt trusts its cache, and two builds that share one overwrite each other's modules.
@@ -81,6 +86,9 @@ install build/stage5/rattle build/rattle
 # place; a run with the switch leaves the trace, whatever its end, until a fresh run removes it.
 if [ -z "${RATTLE_IMAGE_CACHE:-}" ]; then
   rm -f build/rattle.kept-image
+fi
+if [ -z "$prepared_antt" ]; then
+  rm -f build/rattle.given-antt
 fi
 echo "Stages 4 and 5 are equal. The compiler is build/rattle, and no theorem covers it."
 sha256sum build/rattle

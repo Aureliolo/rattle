@@ -95,6 +95,36 @@ class BootstrapAnTT(unittest.TestCase):
         self.assertIn("compile_with_antt", self.read_events())
         self.assertIn("optimize build/stage5", self.read_events())
         self.assertIn("Stages 4 and 5 are equal", done.stdout)
+        self.assertTrue((self.rattle / "build/rattle.given-antt").exists())
+
+    def test_a_failed_supplied_antt_leaves_a_trace_before_stage_zero(self):
+        self.supplied.write_text("#!/bin/sh\nexit 1\n")
+        done = self.run_bootstrap(self.supplied)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertTrue((self.rattle / "build/rattle.given-antt").exists())
+
+    def test_a_failed_fresh_build_keeps_the_trace_for_the_old_compiler(self):
+        self.assertEqual(self.run_bootstrap(self.supplied).returncode, 0)
+        old = self.rattle / "build/rattle"
+        old.write_text("old compiler")
+        self.default.write_text("#!/bin/sh\nexit 1\n")
+        done = self.run_bootstrap(compiler=old)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(old.read_text(), "old compiler")
+        self.assertTrue((self.rattle / "build/rattle.given-antt").exists())
+
+    def test_a_fresh_build_removes_the_trace_only_after_installing_the_compiler(self):
+        self.assertEqual(self.run_bootstrap(self.supplied).returncode, 0)
+        old = self.rattle / "build/rattle"
+        old.write_text("old compiler")
+        done = self.run_bootstrap(differ=True, compiler=old)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(old.read_text(), "old compiler")
+        self.assertTrue((self.rattle / "build/rattle.given-antt").exists())
+        done = self.run_bootstrap(compiler=old)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(old.read_text(), "compiler\n")
+        self.assertFalse((self.rattle / "build/rattle.given-antt").exists())
 
     def test_a_relative_path_is_resolved_from_the_callers_folder(self):
         done = self.run_bootstrap(self.supplied.name)

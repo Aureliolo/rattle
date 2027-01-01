@@ -30,6 +30,8 @@ The default package keeps AnTT's existing release profile. `rattle-from-release`
 
 For a direct invocation outside Nix, `RATTLE_BOOTSTRAP_ANTT=PATH rattle/bootstrap.sh` explicitly trusts an executable AnTT at that path and skips only its Cargo build. Relative paths are resolved from the caller's directory. Without the variable, the script builds AnTT as before. Source generation and stages 1 through 5 still run, and stages 4 and 5 must still match before the compiler is installed.
 
+The bootstrap leaves `build/rattle.given-antt` when AnTT is supplied, including by Nix. The Nix package preserves the trace beside `result/bin/rattle`. The release packaging script refuses this trace or a nonempty `RATTLE_BOOTSTRAP_ANTT`, just as it refuses a kept runtime image. A successful bootstrap without the variable removes the trace after installing its new compiler; a failed build preserves it. Nix packages remain usable, but this shortcut cannot silently feed the separate release packaging process.
+
 ## Parallelism
 
 ```sh

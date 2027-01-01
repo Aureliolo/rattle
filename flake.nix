@@ -253,6 +253,8 @@
         installPhase = ''
           runHook preInstall
           install -Dm755 rattle/build/rattle "$out/bin/rattle"
+          # Keep the release guard beside the installed compiler too.
+          install -Dm644 rattle/build/rattle.given-antt "$out/bin/rattle.given-antt"
           install -Dm644 LICENSE "$out/share/doc/rattle/LICENSE"
           install -Dm644 NOTICE "$out/share/doc/rattle/NOTICE"
           cp -r ${notices} "$out/share/doc/rattle/notices"

@@ -113,6 +113,42 @@ class Release(unittest.TestCase):
         self.assertIn("RATTLE_IMAGE_CACHE", done.stderr)
         self.assertEqual(list(self.out.glob("*")), [])
 
+    def test_the_supplied_antt_switch_is_refused(self):
+        done = self.release(self.commit, RATTLE_BOOTSTRAP_ANTT="/some/antt")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("RATTLE_BOOTSTRAP_ANTT", done.stderr)
+        self.assertEqual(list(self.out.glob("*")), [])
+
+    def test_a_supplied_antt_trace_is_refused_without_the_switch(self):
+        trace = self.root / "rattle/build/rattle.given-antt"
+        trace.write_text("")
+        done = self.release(self.commit)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(f"{trace} is there", done.stderr)
+        self.assertEqual(list(self.out.glob("*")), [])
+
+    def test_a_supplied_antt_trace_beside_another_checkouts_compiler_is_refused(self):
+        other = self.root / "other-checkout/build/rattle"
+        other.parent.mkdir(parents=True)
+        trace = other.with_name("rattle.given-antt")
+        trace.write_text("")
+        done = self.release(self.commit, compiler=other)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn(f"{trace} is there", done.stderr)
+        self.assertEqual(list(self.out.glob("*")), [])
+
+    def test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target(self):
+        link, other = self.linked_compiler()
+        for compiler in (link, other):
+            with self.subTest(compiler=compiler):
+                trace = compiler.with_name("rattle.given-antt")
+                trace.write_text("")
+                done = self.release(self.commit, compiler=link)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+                self.assertIn(f"{trace} is there", done.stderr)
+                self.assertEqual(list(self.out.glob("*")), [])
+                trace.unlink()
+
     def test_a_kept_image_trace_is_refused_even_without_the_switch(self):
         # bootstrap.sh leaves build/rattle.kept-image when RATTLE_IMAGE_CACHE was set; release.sh refuses
         # while it is there, whatever this shell's environment says — a release never carries a kept image.
