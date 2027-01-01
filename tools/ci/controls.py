@@ -579,8 +579,20 @@ CONTROLS = [
     # A cache entry is restored from another path than the one it was saved from.
     (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
      "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),
+    # --- a Markdown file that is not UTF-8 ends md_links.py in a traceback, or is read as something it doesn't say
+    (".github/scripts/md_links.py", 'read_bytes().decode("utf-8")',
+     'read_bytes().decode("utf-8", "replace")', "test_md_links.NotUtf8",
+     "test_a_file_that_is_not_utf8_is_an_error_with_its_name_and_the_others_are_still_read"),
     # --- tools/cache.py: the folder is private, the rc names it expanded, and off tells the truth
     ("tools/cache.py", "folder.chmod(0o700)", "", "test_cache", "test_the_folder_is_private"),
+    # --- git before 2.36 has no `worktree list -z`: without the fallback every command stops; with one for any failure, a real failure is hidden
+    ("tools/cache.py", "    if run.returncode == 129:", "    if False:",
+     "test_cache.OlderGit.test_the_usage_error_of_an_older_git_gives_the_list_without_z",
+     "test_the_usage_error_of_an_older_git_gives_the_list_without_z"),
+    ("tools/cache.py", 'if between == "\\n" and not whole_records(listed):',
+     "if False:", "test_cache.OlderGit",
+     "test_a_path_with_a_line_break_stops_where_git_has_no_z"),
+    ("tools/cache.py", "    if run.returncode == 129:", "    if run.returncode != 0:", "test_cache", "test_any_other_failure_of_git_still_stops"),
     ("tools/cache.py", 'f"build --disk_cache={folder}"', 'f"build --disk_cache={FOLDER}"', "test_cache",
      "test_the_rc_names_the_folder_expanded"),
     ("tools/cache.py", 'if own := OWN.search(text):\n                    print(f"{tree}: a line still sets a cache: {own.group().strip()!r}; the cache is on until that line is out", file=sys.stderr)\n                    status = 1',
@@ -2595,6 +2607,8 @@ CONTROLS = [
     ('tools/partners/check.py', 'if len(commit) == 64 else', 'if len(commit) == 65 else', 'test_check.Tests', 'test_a_commit_with_a_sha256_name'),
     ('tools/partners/check.py', '[0-9a-f]{40}|[0-9a-f]{64}"', '[0-9a-f]{40,64}"', 'test_check.Tests', 'test_a_commit_with_a_sha256_name'),
     ('tools/partners/check.py', 'if not VERSION.fullmatch(version):', 'if False:', 'test_check.TwoBuilds', 'test_only_a_release_number_names_bazel'),
+    ('tools/partners/check.py', 'lost = fewer or any(r["rc"] for r in runs)', 'lost = any(r["rc"] for r in runs)', 'test_check.Package', 'test_fewer_proved_functions_than_recorded_fail'),
+    ('tools/partners/check.py', 'd.box(mounts, PROVE, env=env, limits=True', 'd.box(mounts, PROVE, env=env, network=True, limits=True', 'test_check.Package', 'test_only_the_checkout_has_network'),
     ('stack/deploy/live/gcp-iac.sh', '--entrypoint sh "$tofu_image" -c', '--entrypoint sh ghcr.io/opentofu/opentofu:1.10 -c', 'test_live_scripts', 'test_an_image_that_gets_a_token_is_named_by_its_digest'),
     ('stack/deploy/live/gcp-iac.sh', 'tf init -lockfile=readonly -input=false', 'tf init -input=false', 'test_live_scripts', 'test_the_provider_is_the_one_of_the_lock_file'),
     # --- source_check.py and stage0.sh --check: what a build from source can't translate
