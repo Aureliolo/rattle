@@ -47,17 +47,38 @@ cargo = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.n
 loader.exec_module(cargo)
 
 
-def snapshot(root, patterns, *, third_party=None):
+def snapshot(root, *, core=False):
+    """Walk the selected trees explicitly: a recursive glob can skip a link or a read error."""
     files = {}
-    for pattern in patterns:
-        for path in sorted(root.glob(pattern)):
-            # core links vendored .rt and .antt files into its source tree. Freeze the
-            # content, not the link, and never silently omit a dangling input.
-            if path.is_symlink() and not (third_party and path.is_file()
-                                          and path.resolve().is_relative_to(third_party.resolve())):
+    vendor = (root.parent / 'third_party').resolve() if core else None
+    pending = [root]
+    while pending:
+        folder = pending.pop()
+        for path in folder.iterdir():
+            name = path.relative_to(root).as_posix()
+            if core:
+                if folder == root and path.name not in ('src', 'specs', 'proofs', 'BUILD.bazel'):
+                    continue
+                if folder == root / 'proofs' and path.name not in ('Impls.antt', 'Impls'):
+                    continue
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                if name.startswith(('specs/', 'proofs/')) and cargo.stray_hint(path.name, is_folder=True):
+                    raise ValueError(f'expected a file: {path}')
+                if not core or folder != root / 'proofs/Impls':
+                    pending.append(path)
+                continue
+            if name in ('src', 'specs', 'proofs', 'proofs/Impls'):
+                raise ValueError(f'expected a plain folder: {path}')
+            # Core links individual vendored files into src/ and specs/, never folders.
+            if not stat.S_ISREG(mode) and not (vendor and stat.S_ISLNK(mode) and path.is_file()
+                                               and path.resolve().is_relative_to(vendor)):
                 raise ValueError(f'not a regular input: {path}')
-            if path.is_file():
-                files[path.relative_to(root).as_posix()] = path.read_bytes()
+            # rattle_library refuses non-modules in proofs/; antt() alone would skip them.
+            if name.startswith('proofs/') and not name.endswith('.antt'):
+                raise ValueError(f'expected an .antt file: {path}')
+            if not core or name == 'BUILD.bazel' or name.startswith('src/') or name.endswith('.antt'):
+                files[name] = path.read_bytes()
     return files
 
 
@@ -179,10 +200,12 @@ def restore(report, limit, before, after, run):
 def refusal(text):
     blocks, rest = cargo._blocks_of(text)
     goals = {}
+    errors = 0
     for block in blocks:
         entry = cargo._parse_block(block)
         if entry['severity'] != 'error':
             continue
+        errors += 1
         match = cargo._GOALS_HEAD.fullmatch(entry['message'])
         if not match:
             return None
@@ -191,11 +214,16 @@ def refusal(text):
         if not parsed:
             return None
         for goal in parsed:
+            if not match[2].startswith('proofs/') and any(cargo._LIMIT_WORDS.search(n) for n in goal['notes']):
+                return None
             key = name + '::' + goal['name']
             if key in goals:
                 return None
             goals[key] = goal['text']
-    if any(cargo._BLOCK_HEAD.match(line) for line in rest):
+    # The compiler caps the diagnostics it prints. Count error blocks, not goals:
+    # a single declaration can have several open goals.
+    counts = [m[1] for line in rest if (m := re.match(r'found (\d+) errors?\b', line))]
+    if counts != [str(errors)] or any(cargo._BLOCK_HEAD.match(line) for line in rest):
         return None
     return goals or None
 
@@ -260,6 +288,10 @@ def check(kit, core, caller, name, logs, work, timeout):
                 result['status'] = 'timeout'
                 return False
         item['exit'] = cmd.returncode
+        with log.open(encoding='utf-8', errors='replace') as stream:
+            if any(cargo._COMPILER_NOTE.match(line) for line in stream):
+                result['error'] = f'{label}: compiler says this build checks no proof'
+                return False
         if cmd.returncode == 0:
             missing = [str(p) for p in outputs if not (work / p).is_file()]
             if not missing:
@@ -307,7 +339,7 @@ def review(args, report):
     if args.caller.is_absolute() or '..' in args.caller.parts or not re.fullmatch('[a-z][a-z0-9_]*', args.caller.name):
         raise ValueError('expected a relative path to a core test crate')
     roots = args.before, args.after
-    callers = [snapshot(root / args.caller, ['**/*']) for root in roots]
+    callers = [snapshot(root / args.caller) for root in roots]
     if callers[0] != callers[1]:
         report.update(status='caller changed', files=sorted(p for p in callers[0].keys() | callers[1].keys()
                                                            if callers[0].get(p) != callers[1].get(p)))
@@ -319,9 +351,12 @@ def review(args, report):
     if not re.fullmatch(r'\s*load\(\s*"//bazel:rules.bzl"\s*,\s*"rattle_library"\s*\)\s*'
                         rf'rattle_library\(\s*name\s*=\s*"{args.caller.name}"\s*,?\s*\)\s*', build):
         raise ValueError('unsupported caller build settings; expected just rattle_library(name = "...")')
-    inputs = ['src/**/*', 'specs/**/*.antt', 'proofs/Impls.antt', 'proofs/Impls/*.antt', 'BUILD.bazel']
-    cores = [snapshot(root, inputs, third_party=root.parent / 'third_party') for root in roots]
-    if cores[0].get('BUILD.bazel') != cores[1].get('BUILD.bazel'):
+    cores = [snapshot(root, core=True) for root in roots]
+    for root, core in zip(roots, cores):
+        for required in ('BUILD.bazel', 'src/lib.rt'):
+            if required not in core:
+                raise ValueError(f'missing core input: {root / required}')
+    if cores[0]['BUILD.bazel'] != cores[1]['BUILD.bazel']:
         raise ValueError('the core build changed; this tool holds the recipe fixed')
     kit = cargo.Kit.load(SimpleNamespace(exe=args.package.resolve() / 'rattle'), sealed=False)
     kit.check_replay()
@@ -345,7 +380,7 @@ def review(args, report):
     return code
 
 
-Inputs = namedtuple('Inputs', 'fixed library routes order library_path revision')
+Inputs = namedtuple('Inputs', 'fixed library routes order library_path revision targets')
 
 
 def load_graph(root, caller, work, *, planning=False):
@@ -424,7 +459,7 @@ def load_graph(root, caller, work, *, planning=False):
 
 def caller_routes(project, wanted, order, library):
     if library not in order or project.crates[library].kind != 'lib':
-        return {}
+        return {}, []
 
     # One shortest route per affected crate. A route is evidence of a dependency, not of
     # which clause a proof used. Only cargo-rattle decides what is in the build.
@@ -435,13 +470,13 @@ def caller_routes(project, wanted, order, library):
             if below:
                 routes[name] = [name, *min(below, key=len)]
     del routes[library]
-    return routes if any(name in routes for name in wanted) else {}
+    return routes, [routes[name] for name in wanted if name in routes]
 
 
 def freeze(root, caller, library, work):
     project, wanted, order, files = load_graph(root, caller, work)
-    routes = caller_routes(project, wanted, order, library)
-    if not routes:
+    routes, targets = caller_routes(project, wanted, order, library)
+    if not targets:
         raise ValueError(f'{caller} does not use library {library}')
 
     # A library and its package's binary may share src/. Shared files cannot be
@@ -460,7 +495,7 @@ def freeze(root, caller, library, work):
         if name != library:
             allowed.difference_update(inputs(project.crates[name]))
     variable = {p: files.pop(p) for p in allowed}
-    return Inputs(files, variable, routes, order, crate.folder.relative_to(work).as_posix(), revision)
+    return Inputs(files, variable, routes, order, crate.folder.relative_to(work).as_posix(), revision, targets)
 
 
 def proof_result(lines, exit_code, routes, order):
@@ -571,7 +606,7 @@ def prove_package(args, caller, work, log, inputs):
     return result
 
 
-def review_project(args, caller, logs, result, *, batch=None):
+def review_project(args, caller, logs, result, *, batch=None, planned=None):
     if caller.is_absolute() or '..' in caller.parts:
         raise ValueError('expected a relative path to a caller package')
     with tempfile.TemporaryDirectory(prefix='callers-') as tmp:
@@ -585,6 +620,9 @@ def review_project(args, caller, logs, result, *, batch=None):
             result.update(status='caller changed', files=sorted(
                 p for p in old.fixed.keys() | new.fixed.keys() if old.fixed.get(p) != new.fixed.get(p)))
             return 2
+        # Both trees can have changed in the same way since discovery.
+        if planned is not None and (old.targets != planned.get('before') or new.targets != planned.get('after')):
+            raise ValueError(f'{caller}: caller routes changed since discovery')
         # Explicit callers need the same identity check as discovery. Also pin
         # the bytes: we copy each caller separately, not at the same instant.
         if batch is not None:
@@ -648,10 +686,10 @@ def discover(args, report):
                     project, wanted, order, _ = load_graph(root, caller, work, planning=True)
                 except (OSError, ValueError, SystemExit) as exc:
                     raise ValueError(f'{side} {caller}: cannot determine dependencies: {exc}') from exc
-                routes = caller_routes(project, wanted, order, args.library)
-                if routes:
+                _, targets = caller_routes(project, wanted, order, args.library)
+                if targets:
                     library_paths.add(project.crates[args.library].folder.relative_to(work))
-                    selected.setdefault(caller, {})[side] = [routes[n] for n in wanted if n in routes]
+                    selected.setdefault(caller, {})[side] = targets
     if not selected:
         raise ValueError(f'no local caller of library {args.library} in either tree')
     if len(library_paths) != 1:
@@ -667,11 +705,13 @@ def review_packages(args, report):
     report.update(library=args.library, projects=[], kit=kit.json_sha, compiler=kit.data['compiler_sha256'],
                   target=cargo.PROOF_TARGET, scope='fresh cargo rattle prove of each named package; no tests executed')
     code = 0
+    plans = {row['caller']: row for row in report.get('selection', [])}
     for i, caller in enumerate(args.caller, 1):
         result = {'caller': caller.as_posix(), 'status': 'incomplete'}
         report['projects'].append(result)
         try:
-            code = max(code, review_project(args, caller, args.out / str(i), result, batch=report))
+            code = max(code, review_project(args, caller, args.out / str(i), result, batch=report,
+                                            planned=plans.get(result['caller'])))
         except (OSError, ValueError, SystemExit) as exc:
             result['error'] = str(exc)
             code = 2

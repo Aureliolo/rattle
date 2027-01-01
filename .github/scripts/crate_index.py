@@ -1444,8 +1444,8 @@ def build_version(manifest, *, url, sha256, size, license, from_address=None, de
     record["license"] = license
     if repository is not None:
         record["repository"] = repository
-    if imported:
-        record["imported"] = True
+    if imported is not False:
+        record["imported"] = imported
     check_record(record, name, "the record of %s" % q(name))
     return line_bytes(record)
 
