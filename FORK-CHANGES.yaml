@@ -917,6 +917,7 @@ files:
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "A tuple of 13 or more fields no longer has `Default`; the other traits stay in the gotcha"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about two routes to an impl to its new test (#22)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about a generic call in an operand to its new test (#22)"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about `Cow<'_, P>` at a parameter to its new test (#22)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about a `where` clause that hides an impl to its new test (#22)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about an impl that compares two types to its new test (#22)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the sentence about `==` and a bound to its new test (#22)"}
