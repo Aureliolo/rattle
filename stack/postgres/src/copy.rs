@@ -244,7 +244,8 @@ enum OutState {
 ///   are protocol errors.
 /// - After an `ErrorResponse` the machine reads on to `ReadyForQuery`, so
 ///   the connection is in a known state. A fatal error ends at once.
-/// - Notices, notifications and parameter changes are ignored in any state.
+/// - Notices and parameter changes are ignored in any state. `Connection`
+///   intercepts notifications before they reach this machine.
 /// - The bytes and the rows of the data are limited.
 pub struct CopyOutExchange {
     state: OutState,
@@ -343,7 +344,8 @@ enum InState {
 /// does about it. Pure: no I/O.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CopyInOutcome {
-    /// A notice, a notification or a parameter change: ignore it.
+    /// A notice or a parameter change: ignore it. (`Connection`
+    /// intercepts notifications before they get here.)
     More,
     /// The server ended the copy with an error. Read on to `ReadyForQuery`;
     /// the connection is usable again unless the error is fatal.
@@ -464,11 +466,11 @@ impl Connection {
         // 0: `ParseComplete` expected, 1: `BindComplete`, 2: the COPY response.
         let mut stage = 0;
         loop {
-            let m = self.wire.read_message(deadline)?;
+            let m = self.next_message(deadline)?;
             match m {
                 Backend::ParseComplete if stage == 0 => stage = 1,
                 Backend::BindComplete if stage == 1 => stage = 2,
-                Backend::Notice(_) | Backend::Notification { .. } | Backend::ParameterStatus { .. } | Backend::NegotiateProtocolVersion => {}
+                Backend::Notice(_) | Backend::ParameterStatus { .. } | Backend::NegotiateProtocolVersion => {}
                 Backend::CopyIn(body) if stage == 2 => {
                     check_text_formats(&body)?;
                     return Ok(());
@@ -487,13 +489,13 @@ impl Connection {
                     // none was sent yet: this is the copy's one.
                     self.wire.write(&SYNC, deadline)?;
                     loop {
-                        let m = self.wire.read_message(deadline)?;
+                        let m = self.next_message(deadline)?;
                         match m {
                             Backend::ReadyForQuery(status) => {
                                 self.tx = status;
                                 break;
                             }
-                            Backend::Notice(_) | Backend::Notification { .. } | Backend::ParameterStatus { .. } | Backend::NegotiateProtocolVersion => {}
+                            Backend::Notice(_) | Backend::ParameterStatus { .. } | Backend::NegotiateProtocolVersion => {}
                             Backend::Error(e2) if e2.is_fatal() => return Err(Error::Server(e2)),
                             _ => return Err(Error::Protocol("a message that does not belong after the error at the start of a COPY")),
                         }
@@ -513,7 +515,7 @@ impl Connection {
         self.wire.write(&bytes, deadline)?;
         let mut exchange = CopyOutExchange::new(Limits { max_rows: self.options.max_rows, max_bytes: self.options.max_result_bytes });
         loop {
-            let m = self.wire.read_message(deadline)?;
+            let m = self.next_message(deadline)?;
             match exchange.on_message(m)? {
                 CopyOutOutcome::More => {}
                 CopyOutOutcome::Fatal(e) => return Err(Error::Server(e)),
@@ -564,6 +566,11 @@ impl CopyIn<'_> {
     /// `ReadyForQuery` and gives the count from the command tag (`COPY n`).
     /// A server error in the middle of the copy is reported here, without
     /// `CopyDone` being sent, and the connection stays usable.
+    ///
+    /// On a connection that listens, the notifications that came during the
+    /// copy are queued first. If the queue is full, `finish` gives `TooLarge`
+    /// even when the rows were copied, and the connection is unusable. A
+    /// trigger that notifies for each row can fill the queue of its own copy.
     pub fn finish(mut self) -> Result<u64, Error> {
         if self.done {
             return Err(Error::BadRequest("the copy has ended"));
@@ -626,7 +633,10 @@ impl CopyIn<'_> {
     }
 
     fn poll_and_handle(&mut self, deadline: Instant) -> Result<(), Error> {
-        let polled = poll(&mut self.conn.wire, deadline)?;
+        let mut polled = Vec::new();
+        for message in poll(&mut self.conn.wire, deadline)? {
+            polled.extend(self.conn.without_notification(message)?);
+        }
         let mut at = 0;
         while at < polled.len() {
             let m = polled[at].clone();
@@ -658,7 +668,7 @@ impl CopyIn<'_> {
                     rest = tail;
                     first.clone()
                 }
-                None => self.conn.wire.read_message(deadline)?,
+                None => self.conn.next_message(deadline)?,
             };
             match self.exchange.on_message(m)? {
                 CopyInOutcome::More => {}
@@ -675,7 +685,7 @@ impl CopyIn<'_> {
         bytes.extend_from_slice(&SYNC);
         self.conn.wire.write(&bytes, deadline)?;
         loop {
-            let m = self.conn.wire.read_message(deadline)?;
+            let m = self.conn.next_message(deadline)?;
             match self.exchange.on_message(m)? {
                 CopyInOutcome::More => {}
                 CopyInOutcome::Tagged(tag) => {
@@ -698,7 +708,7 @@ impl CopyIn<'_> {
     fn send_fail_and_read(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), Error> {
         self.conn.wire.write(&[bytes, SYNC.as_slice()].concat(), deadline)?;
         loop {
-            let m = self.conn.wire.read_message(deadline)?;
+            let m = self.conn.next_message(deadline)?;
             match self.exchange.on_message(m)? {
                 CopyInOutcome::More => {}
                 CopyInOutcome::Aborted => {

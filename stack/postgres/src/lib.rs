@@ -770,14 +770,7 @@ impl Connection {
         self.wire.write(bytes, deadline)?;
         let mut exchange = Exchange::new(Limits { max_rows: self.options.max_rows, max_bytes: self.options.max_result_bytes });
         loop {
-            let message = match self.wire.read_message(deadline)? {
-                Backend::Notification { pid, channel, payload } => {
-                    self.notifications.push(Notification { pid, channel, payload })?;
-                    continue;
-                }
-                message => message,
-            };
-            match exchange.on_message(message)? {
+            match exchange.on_message(self.next_message(deadline)?)? {
                 Outcome::More => {}
                 Outcome::Fatal(e) => return Err(Error::Server(e)),
                 Outcome::Done(result, status) => {
@@ -785,6 +778,27 @@ impl Connection {
                     return result.map_err(Error::Server);
                 }
             }
+        }
+    }
+
+    /// The next message of a statement or a COPY. A notification can come before any of them.
+    fn next_message(&mut self, deadline: Instant) -> Result<Backend, Error> {
+        loop {
+            let message = self.wire.read_message(deadline)?;
+            if let Some(message) = self.without_notification(message)? {
+                return Ok(message);
+            }
+        }
+    }
+
+    /// `message`, or `None` for a notification, which goes to the queue for `next_notification`.
+    fn without_notification(&mut self, message: Backend) -> Result<Option<Backend>, Error> {
+        match message {
+            Backend::Notification { pid, channel, payload } => {
+                self.notifications.push(Notification { pid, channel, payload })?;
+                Ok(None)
+            }
+            message => Ok(Some(message)),
         }
     }
 
