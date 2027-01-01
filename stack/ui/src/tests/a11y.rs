@@ -227,6 +227,25 @@ fn a_mixed_checkbox_does_not_read_as_unchecked() {
 }
 
 #[test]
+fn only_the_first_summary_of_details_is_a_native_tab_stop() {
+    let page = el("main", &[], vec![
+        el("summary", &[], vec![]),
+        el("details", &[], vec![
+            text(" "),
+            el("summary", &[], vec![text("More")]),
+            el("button", &[], vec![text("Hidden until open")]),
+        ]),
+        el("details", &[("open", "")], vec![
+            el("div", &[], vec![el("summary", &[], vec![])]),
+            el("summary", &[("tabindex", "auto")], vec![]),
+            el("summary", &[], vec![]),
+            el("button", &[], vec![]),
+        ]),
+    ]);
+    assert_eq!(focus_order(&page), [vec![1, 1], vec![2, 1], vec![2, 3]]);
+}
+
+#[test]
 fn only_editable_values_add_a_tab_stop() {
     let page = el("main", &[], vec![
         el("div", &[("contenteditable", "false")], vec![text("Original title")]),
@@ -257,6 +276,13 @@ fn an_unparseable_tabindex_keeps_default_focusability() {
     let order = focus_order(&root);
     assert_eq!(order, [vec![4], vec![0], vec![1], vec![6]]);
     assert_eq!(next_focus(&order, Some(&vec![4]), false), Some(vec![0]));
+
+    let details = el("details", &[("open", "")], vec![
+        el("summary", &[("tabindex", "-1")], vec![]),
+        el("summary", &[], vec![]),
+        el("summary", &[("tabindex", "0")], vec![]),
+    ]);
+    assert_eq!(focus_order(&details), [vec![2]]);
 }
 
 #[test]

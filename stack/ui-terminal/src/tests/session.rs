@@ -203,7 +203,23 @@ fn a_form_checkbox_sends_its_state_and_another_its_value() {
 }
 
 #[test]
+fn tab_reaches_what_a_closed_details_shows() {
+    let button = |name: &str, index: &str| el("button", &[("data-on-click", name), ("tabindex", index)], vec![t(name)]);
+    let inner = el("details", &[], vec![el("summary", &[], vec![t("more")]), button("c", "0")]);
+    let outer = el("details", &[], vec![el("summary", &[], vec![t("some")]), button("b", "0"), inner, button("a", "1")]);
+    let mut session = one(vec![outer, button("d", "0")]);
+    press(&mut session, &["Tab", "Enter", "Tab", "Tab", "Enter", "Tab", "Tab", "Enter", "Tab", "Enter", "Tab"]);
+    assert_eq!(session.state().log, ["a:click", "b:click", "c:click", "d:click"]);
+    assert_eq!(session.focus(), Some(&vec![0, 3]));
+}
+
+#[test]
 fn a_disabled_control_takes_nothing() {
+    let more = el("details", &[], vec![el("button", &[("data-on-click", "b")], vec![t("Go")])]);
+    let mut session = one(vec![el("fieldset", &[("disabled", "")], vec![more])]);
+    press(&mut session, &["Tab", "Enter"]);
+    assert_eq!((session.state().log.len(), session.focus()), (0, None));
+
     let button = el("button", &[("data-on-click", "b"), ("data-on-mousedown", "b")], vec![t("Go")]);
     let mut session = one(vec![el("fieldset", &[("disabled", ""), ("style", "border: none")], vec![button])]);
     click(&mut session, 2, 0);
