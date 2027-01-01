@@ -10779,6 +10779,7 @@ CONTROLS = [
     ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if blocks == 0 => {", 'a_semicolon_inside_a_statement_does_not_end_it'),
     ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if parens == 0 => {", 'a_semicolon_inside_a_statement_does_not_end_it'),
     ('migrate', 'migrate/src/split.rs', '} else if is("case") {', '} else if false {', 'a_semicolon_inside_a_statement_does_not_end_it'),
+    ('migrate', 'migrate/src/split.rs', 'before.split(|c| !is_word(c)).filter(|word| !word.is_empty())', 'before.split_ascii_whitespace()', 'a_semicolon_inside_a_statement_does_not_end_it'),
 ]
 
 
