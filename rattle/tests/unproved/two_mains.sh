@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # A crate with a root `fn main` gets std's default allocator, so a build of a program whose library
