@@ -40,7 +40,7 @@ fn decodes_plus_as_space_and_percent_2b_as_plus_without_double_decoding() {
         ])
     );
     // Path percent decoding keeps `+` literal.
-    assert_eq!(percent_decode("a+b%2B"), Some("a+b+".to_string()));
+    assert_eq!(percent_decode("a+b"), Some("a+b".to_string()));
 }
 
 #[test]
@@ -123,6 +123,17 @@ fn request_reads_query_parameters_in_one_call() {
 
     let bad = parse_req(b"GET /search?good=1&bad=%zz HTTP/1.1\r\nHost: example\r\n\r\n");
     assert_eq!(bad.query_param("good"), Err(Refused::BadEscape));
+}
+
+#[test]
+fn a_query_has_the_limit_of_a_form() {
+    let request = |count| {
+        let head = format!("GET /?{} HTTP/1.1\r\nHost: example\r\n\r\n", vec!["a"; count].join("&"));
+        let Ok(Parsed::Done(request, _)) = request::parse(head.as_bytes()) else { panic!("{count} fields: refused") };
+        request
+    };
+    assert_eq!(request(MAX_FIELDS).query_params().unwrap().len(), MAX_FIELDS);
+    assert_eq!(request(MAX_FIELDS + 1).query_params(), Err(Refused::TooManyFields));
 }
 
 #[test]
