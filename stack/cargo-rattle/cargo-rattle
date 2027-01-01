@@ -18667,7 +18667,9 @@ def _st_one_crate(job, name, functions, types, examples=False):
                     number = value.strip("`") == "true"
                 if number is not None:
                     shown[term.strip()] = number
-        inputs = _StTypes.product(pinned, most=60)
+        # The inputs of the plain search keep their turn, then come those that an unusable value kept out of it.
+        inputs = [vs for vs in _StTypes.product(domains, most=60) if all(v in p for v, p in zip(vs, pinned))]
+        inputs += _StTypes.product(pinned, most=60)
         hinted = tuple(shown.get("known.args.%s" % p, shown.get("known.args.%s.%s" % (p, "old" if how == "mut" else "now")))
                        for p, _, how in f.params)
         if all(h is not None for h in hinted) and all(type(h) is type(d[0]) for h, d in zip(hinted, pinned)):
