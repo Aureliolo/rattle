@@ -54,9 +54,9 @@
     {
       "name": "clamp",
       "address": "https://github.com/mansoor-mamnoon/clamp.git",
-      "commit": "0cb7e1c9bf5da22ab76c943dee4d803f9a88ccef",
+      "commit": "e631540aa09d70986f38d959d3e2bc6a8164af7d",
       "layout": "package",
-      "proved": 206
+      "proved": 210
     }
   ]
 }
