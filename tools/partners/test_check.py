@@ -747,6 +747,10 @@ import json, os, sys
 command, args = sys.argv[1], sys.argv[2:]
 target = args[args.index("--target-dir") + 1]
 source = open("src/main.rt", encoding="utf-8").read()
+if command == "status" and "--offline" in args:  # Preview 4's `status` does not take it
+    sys.exit(2)
+if command != "status" and "--offline" not in args:
+    sys.exit(2)
 if command == "prove":
     if "x + x + 1" in source:
         print(json.dumps({"reason": "goal", "severity": "error", "crate": "tiny", "line": 4,

@@ -41,7 +41,7 @@ The listings of [Cascabel](https://github.com/rattle-foundation/rattle/issues/32
 
 [RattleSQL](https://github.com/RattleSQL/RattleSQL/issues/2) uses the `module` layout. Its repository names commits by SHA-256, so its pin has 64 digits. Its build files were read at that commit before the first fetch: they use only Rattle's rules and `rules_cc`, and define no repository rule of their own.
 
-[Clamp](https://github.com/rattle-foundation/rattle/issues/1519) uses the `package` layout: it has a `Rattle.json` and no Bazel files, and its dependencies are folders of its repository.
+[Clamp](https://github.com/rattle-foundation/rattle/issues/1519) uses the `package` layout: it has a `Rattle.json` and no Bazel files, and its dependencies are folders of its repository. Its number in the list is what `status` of a build of the 0.1.0 compiler counts. With the package of Preview 4 the check fails for it: its `prove` passes, but its `status` counts only 108 of these functions.
 
 "Proved" means that AnTT checks a stated property, and only that property; "tested" means that tests run it; "experiment" means that its author does not offer it for use yet. The words about a project are about the pinned commit.
 

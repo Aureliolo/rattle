@@ -2607,6 +2607,7 @@ CONTROLS = [
     ('tools/partners/check.py', 'if len(commit) == 64 else', 'if len(commit) == 65 else', 'test_check.Tests', 'test_a_commit_with_a_sha256_name'),
     ('tools/partners/check.py', '[0-9a-f]{40}|[0-9a-f]{64}"', '[0-9a-f]{40,64}"', 'test_check.Tests', 'test_a_commit_with_a_sha256_name'),
     ('tools/partners/check.py', 'if not VERSION.fullmatch(version):', 'if False:', 'test_check.TwoBuilds', 'test_only_a_release_number_names_bazel'),
+    ('tools/partners/check.py', 'cr status --json', 'cr status --offline --json', 'test_check.Tiny', ('test_the_tiny_package_is_proved_counted_and_tested', 'test_a_failed_test_fails_the_run_and_is_named')),
     ('tools/partners/check.py', 'lost = fewer or any(r["rc"] for r in runs)', 'lost = any(r["rc"] for r in runs)', 'test_check.Package', 'test_fewer_proved_functions_than_recorded_fail'),
     ('tools/partners/check.py', 'd.box(mounts, PROVE, env=env, limits=True', 'd.box(mounts, PROVE, env=env, network=True, limits=True', 'test_check.Package', 'test_only_the_checkout_has_network'),
     ('stack/deploy/live/gcp-iac.sh', '--entrypoint sh "$tofu_image" -c', '--entrypoint sh ghcr.io/opentofu/opentofu:1.10 -c', 'test_live_scripts', 'test_an_image_that_gets_a_token_is_named_by_its_digest'),
