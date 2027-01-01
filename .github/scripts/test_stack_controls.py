@@ -136,6 +136,12 @@ class WhatTestShBuilds(unittest.TestCase):
         self.root = root
         self.log = root / "built"
 
+    @staticmethod
+    def heed_signals():
+        """A script can't trap what it was started to ignore, as SIGINT in the background and SIGHUP under nohup."""
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(number, signal.SIG_DFL)
+
     def run_test_sh(self, *args, out="out", **env):
         # One at a time, so that what is built comes in the order of the list.
         env = {"STACK_JOBS": "1", "FAIL": "", "SLOW": "", "LEFT_OUT": "", "HANG": "", **env}
@@ -144,7 +150,9 @@ class WhatTestShBuilds(unittest.TestCase):
         result = subprocess.run(
             ["bash", str(self.root / "stack" / "test.sh"), *args], capture_output=True, text=True,
             env=dict(os.environ, PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
-                     BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / out), **env))
+                     BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / out),
+                     LC_ALL="C", **env),  # Bash's messages are read, and it translates them
+            preexec_fn=self.heed_signals)
         built = [tuple(line.split()) for line in self.log.read_text().splitlines()]
         return result, built
 
@@ -291,7 +299,7 @@ class WhatTestShBuilds(unittest.TestCase):
             out = said if read else subprocess.PIPE
             script = subprocess.Popen(
                 ["bash", str(self.root / "stack" / "test.sh"), "ui"], env=env, stdout=out, stderr=out,
-                start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                start_new_session=True, preexec_fn=self.heed_signals)
             if not read:
                 script.stdout.close()
                 script.stderr.close()
@@ -357,7 +365,8 @@ class WhatTestShBuilds(unittest.TestCase):
         mktemp.chmod(0o755)
         result, _ = self.run_test_sh("ui")
         self.assertNotEqual(result.returncode, 0)
-        self.assertRegex(result.stderr, r"test\.sh: line \d+: \S*/logs/0\.err: ")  # `cat` names it too, later
+        log = re.escape(f"{self.root}/logs/0.err")
+        self.assertRegex(result.stderr, rf"test\.sh: line \d+: {log}: ")  # `cat` names it too, later
 
     def test_what_bash_says_while_it_starts_a_step_is_not_shown(self):
         self.plant("      {\n        status=0", "      echo 'child setpgid (1 to 1): Operation not permitted' >&2\n      {\n        status=0")
