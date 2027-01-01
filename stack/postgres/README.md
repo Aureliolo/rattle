@@ -30,6 +30,7 @@ db.close()?;
 | `ToParam` | Strings, `bool`, the integer types, `f64`, `Bytea`, `Date`, `TimestampTz`, `Vec<T>` (a one-dimensional array), `&T` and `Option<T>` (`None` is NULL). A bare NULL has no type for the server to guess: write `$1::int` |
 | `Rows`, `Row` | Columns (name and type OID), rows, the command tag. `Row::get` gives `Option<&[u8]>` (`None` is NULL), `get_text`, `get_i32`, `get_i64` and `get_bool` read it and say `BadValue` when it does not fit; `value` adds `get_f64`, `get_bytea`, `get_date`, `get_timestamptz` and `get_array` |
 | `transaction` | `BEGIN`, and a guard that `ROLLBACK`s when dropped. `commit` says `RolledBack` when the transaction had failed and the server rolled it back instead. One inside another is refused |
+| `run_transaction` | Runs a function in a transaction and commits, and runs it again when the server ended the transaction because it met another one. See [below](#transactions-that-run-again) |
 | `Config::tls`, `Tls` | TLS 1.3 with the certificate checked. See "TLS" below |
 | `copy_from_stdin`, `copy_to_stdout` | `COPY ... FROM STDIN` and `COPY ... TO STDOUT` in text format (chapter 55 of the protocol docs; see [COPY](#copy)) |
 | `CopyIn` | The guard of a `COPY FROM STDIN`: `write` sends `CopyData`, `finish` sends `CopyDone` and gives the count from the `COPY n` tag, `fail` aborts with `CopyFail`. Dropping it without either aborts it too |
@@ -249,6 +250,15 @@ fn main() {
     assert_eq!(decode("Zh=="), None);  // non-zero spare bits
 }
 ```
+
+## Transactions that run again
+
+A database may end a transaction because it met another one: SQLSTATE `40001` (at the isolation levels `REPEATABLE READ` and `SERIALIZABLE`, and always possible with Aurora DSQL and Spanner) or `40P01` (a deadlock). Nothing of it was kept, and the answer is to run it again from the start. `run_transaction(attempts, work)` does that:
+
+- It sends `BEGIN`, calls `work`, and sends `COMMIT`. If a statement that `work` gives back the error of, or the `COMMIT`, fails with one of those two codes, it rolls back, waits, and starts over on the same connection, `attempts` times in all. Then it returns the server's error.
+- The wait is up to 10 ms after the first attempt and doubles up to 1 s. Half of it is random, so that two transactions don't keep meeting.
+- Any other error rolls back and is returned at once. So is a connection that breaks or runs out of time during `COMMIT`: the server may have kept the transaction, and running it again could do it twice.
+- `work` may run several times. Keep out of it what must happen once, such as sending an e-mail, and read again inside it whatever it decides on.
 
 ## After an error
 

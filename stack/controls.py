@@ -35,6 +35,13 @@ STACK = os.path.dirname(os.path.abspath(__file__))
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    ('postgres', 'postgres/src/lib.rs', 'if attempt >= attempts || !error', 'if attempt > attempts || !error', 'the_attempts_run_out_with_the_servers_error'),
+    ('postgres', 'postgres/src/lib.rs', '|| !error.is_conflict() ||', '|| !matches!(error, Error::Server(_)) ||', 'any_other_error_rolls_back_and_does_not_run_again'),
+    ('postgres', 'postgres/src/lib.rs', 'let clean = !self.unusable && self.tx == TxStatus::Idle;', 'let clean = !self.unusable;', 'a_rollback_that_fails_ends_it_with_the_first_error'),
+    ('postgres', 'postgres/src/lib.rs', 'if committed.is_err() && !self.unusable', 'if committed.is_ok() && !self.unusable', 'a_transaction_aborted_at_the_commit_runs_again_from_the_start'),
+    ('postgres', 'postgres/src/error.rs', '!e.is_fatal() && (e.sqlstate', '!e.severity.is_empty() && (e.sqlstate', 'a_conflict_is_a_server_error_that_leaves_the_session'),
+    ('postgres', 'postgres/src/error.rs', 'e.sqlstate == "40001" || e.sqlstate == "40P01"', 'e.sqlstate == "40001"', ('a_conflict_is_a_server_error_that_leaves_the_session', 'a_transaction_aborted_in_a_statement_runs_again_from_the_start')),
+    ('postgres', 'postgres/src/retry.rs', 'saturating_mul(1 << doublings).min(LONGEST)', 'saturating_mul(1 << doublings).max(FIRST.min(LONGEST))', 'the_pause_doubles_up_to_a_second_and_is_partly_random'),
     ('cbindgen', 'cbindgen/src/parse.rs', 'self.at = self.ends.get(self.at).map_or(self.end, |end| (end + 1).min(self.end));', 'self.at = (self.ends[self.at] + 1).min(self.end);', 'a_file_that_ends_in_the_middle_is_read_to_its_end'),
     ('bindgen', 'bindgen/src/lex.rs', '            line = line.saturating_add(1);  // a marker can name any line\n', '            line += 1;\n', 'a_line_marker_can_name_the_last_line'),
     ('bindgen', 'bindgen/src/lex.rs', '        line = line.saturating_add(1);\n    }\n    let mut macros', '        line += 1;\n    }\n    let mut macros', 'a_line_marker_can_name_the_last_line'),

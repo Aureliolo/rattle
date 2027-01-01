@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The properties the module docs claim: the pure parts on bytes, then the
 //! whole client over loopback sockets against a scripted fake server, which
 //! also plays the servers that misbehave.
@@ -2359,3 +2362,7 @@ fn one_real(db: &mut Connection) {
 // ---- COPY: the tests live beside the fake server they use ----
 
 mod copy_tests;
+
+// ---- transactions that run again ----
+
+mod retry_tests;
