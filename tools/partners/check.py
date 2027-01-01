@@ -26,13 +26,15 @@ For each project of projects.json it makes, in Docker volumes of its own:
 A project of layout `package` is one with a `Rattle.json` and no Bazel. It is checked with the
 package's own `cargo-rattle`, and steps 1 and 3 are not made for it. Each of its two runs, with new
 volumes, is a git checkout at the pinned commit with network (no code of the project runs), and
-then, in one container without network, `cargo rattle prove --no-cache`, `cargo rattle status` and
-`cargo rattle test`. The dependencies of such a project have to be folders in its repository:
-nothing is downloaded (`--offline`). The product is what `prove` leaves in target/prove/bin, taken
-before `test` runs any code of the project. `proved` of the list is the number of functions that
+then, in one container without network, `cargo rattle prove --no-cache` and `cargo rattle status`,
+and then, in a container of its own without network, `cargo rattle test`. The dependencies of such a
+project have to be folders in its repository: nothing is downloaded (`--offline`). The product is
+what `prove` leaves in target/prove/bin. `proved` of the list is the number of functions that
 `status` has to count as proved (`proved`, `proved-up-to` and `proved-alone` together): fewer is a
 failure, and the functions that no proof covers are named. When `prove` refuses the project, the
-functions of its open goals are named. Its line of results has also `proved` [2], `recorded`,
+functions of its open goals are named. `tests` and the names of failed tests are the project's own
+word, since its code writes the text that they are read from.
+Its line of results has also `proved` [2], `recorded`,
 `tests` (the tests that ran, doc tests among them) [2] and `counts` (`status`, first run).
 
 WHAT RUNS WHERE. `bazel fetch` runs with network and DOES evaluate the project's MODULE.bazel and its repository
@@ -41,6 +43,13 @@ sees only the volumes of that one project, holds no credential, and can write ne
 repository nor the Bazel binary. Every build runs without network, with the same limits, and limits of CPUs
 and memory. Nothing of a partner's runs outside a container. Hashes and sizes of the products and of Bazel are
 taken afterwards in a container that runs none of the project's code.
+
+THE RESULT IS THE RUNNER'S. Whether a step passed is the exit status of its container, never a line
+that it printed. For a `package` project the container whose output is read for the count of proved
+functions runs no code of the project, and the container that runs its tests mounts neither the
+product nor anything that a later step reads. For a Bazel project the build is the project's own
+definition, and its code runs beside the script that starts it: there the result is worth as much as
+that definition at the pinned commit.
 
 Each target is built twice, each time from an empty Bazel output folder (the downloaded repositories are
 kept), and one line of JSON per target goes to --out:
@@ -145,12 +154,12 @@ if [ $rc = 0 ]; then
 fi
 echo "@@RUN@@ rc=$rc t0=$t0 t1=$t1 peak=$(cat /tmp/peak 2>/dev/null || echo 0)"
 [ $rc = 0 ] || { echo "@@LOG@@"; tail -c 16384 /tmp/log | tail -n 25; }
+exit $rc
 """
 
-# Runs inside the proof container of a `package` project (no network): prove, status, then the
-# project's tests. The folders come from the environment only for the tests of this script. The
-# product and the count are taken before the tests run. Prints `@@PROVED@@ {json}` and then
-# `@@RUN@@ ...`, both before any text of the project's.
+# Runs inside the proof container of a `package` project (no network): prove and status, and no code
+# of the project. The folders come from the environment only for the tests of this script. Prints
+# `@@PROVED@@ {json}` and then `@@RUN@@ ...`, and ends with the status of the run.
 PROVE = r"""
 w=${W:-/w} o=${O:-/o} p=${P:-/p} k=${K:-/k/rattle-x86_64-linux}
 cd "$w/$NAME" || exit 3
@@ -168,7 +177,7 @@ cr prove --offline --no-cache --message-format json -j "$JOBS" --target-dir "$o/
   > "$o/goals" 2> "$o/log"
 rc=$?
 t1=$(date +%s.%N); kill $sp 2>/dev/null
-rm -rf "$p/files" "$p/complete" "$o/status" "$o/tests"
+rm -rf "$p/files" "$p/complete" "$o/status"
 if [ $rc = 0 ]; then
   cr status --json --target-dir "$o/target" > "$o/status" 2>> "$o/log" || rc=71
   mkdir -p "$p/files"
@@ -178,18 +187,25 @@ if [ $rc = 0 ]; then
     rm -rf "$p/files"; rc=70
   fi
 fi
-if [ $rc = 0 ]; then
-  cr test --offline -j "$JOBS" --target-dir "$o/test" > "$o/tests" 2>&1 || rc=$?
-fi
 python3 -I -c "$SAY" "$o"
 echo "@@RUN@@ rc=$rc t0=$t0 t1=$t1 peak=$(cat "$o/peak" 2>/dev/null || echo 0)"
-[ $rc = 0 ] || {
-  echo "@@LOG@@"; tail -c 16384 "$o/log" | tail -n 25; tail -c 4096 "$o/tests" 2>/dev/null
-}
+[ $rc = 0 ] || { echo "@@LOG@@"; tail -c 16384 "$o/log" | tail -n 25; }
+exit $rc
+"""
+
+# Runs the project's tests in a container of their own (no network), which has the checkout and the
+# compiler and nothing of the result. Only its exit status decides.
+TEST = r"""
+w=${W:-/w} t=${T:-/tmp/t} k=${K:-/k/rattle-x86_64-linux}
+cd "$w/$NAME" || exit 3
+mkdir -p "$t/home"
+export HOME="$t/home"
+unset CARGO_RATTLE_HOME XDG_CACHE_HOME
+exec python3 "$k/cargo-rattle" test --offline -j "$JOBS" --target-dir "$t/test" --compiler "$k" 2>&1
 """
 
 # The part of PROVE that reads what cargo rattle wrote: how many functions are proved, which ones no
-# proof covers, where `prove` has an open goal, and which tests ran and failed.
+# proof covers, and where `prove` has an open goal.
 SAY = r"""
 import json, os, re, sys
 o = sys.argv[1]
@@ -221,16 +237,7 @@ for line in lines("goals"):
     if d.get("reason") in ("goal", "error") and d.get("severity") == "error":
         where = (d.get("crate"), d.get("declaration") or "?", d.get("file"), d.get("line"))
         said["goals"].append("%s::%s (%s:%s): %s" % (*where, str(d.get("message"))[:200]))
-for line in lines("tests"):
-    ran = re.match(r"test result: .*?([0-9]+) passed; ([0-9]+) failed;", line)
-    failed = re.match(r"test (.+) \.\.\. FAILED", line)
-    if ran:
-        said["tests"] = (said["tests"] or 0) + int(ran[1]) + int(ran[2])
-    elif failed:
-        said["failed"].append(failed[1])
-if said["tests"] is None and os.path.exists(os.path.join(o, "tests")):
-    said["tests"] = 0
-for key in ("uncovered", "goals", "failed"):
+for key in ("uncovered", "goals"):
     said[key] = said[key][:50]
 print("@@PROVED@@ " + json.dumps(said))
 """
@@ -374,15 +381,40 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def run_line(output):
-    """Reads the `@@RUN@@` line of a build container: a dict with rc, seconds, peak and the log tail."""
+def run_line(output, rc):
+    """A run as a dict with rc, seconds, peak and the log tail. RC is the exit status of the container, which
+    decides: the `@@RUN@@` line only says how long it took and how much memory."""
     line = next((l for l in output.splitlines() if l.startswith("@@RUN@@")), None)
     if line is None:
-        return {"rc": 125, "seconds": 0.0, "peak": 0, "size": None, "sum": None, "log": output[-1500:]}
+        return {"rc": rc or 125, "seconds": 0.0, "peak": 0, "size": None, "sum": None, "log": output[-1500:]}
     kv = dict(w.split("=", 1) for w in line.split()[1:] if "=" in w)
     log = output.split("@@LOG@@\n", 1)[1][-1500:] if "@@LOG@@" in output else ""
-    return {"rc": int(kv.get("rc", 125)), "seconds": round(float(kv["t1"]) - float(kv["t0"]), 1),
-            "peak": int(kv.get("peak") or 0) * 1024, "size": None, "sum": None, "log": log}
+    try:
+        seconds, peak = round(float(kv["t1"]) - float(kv["t0"]), 1), int(kv.get("peak") or 0) * 1024
+    except (KeyError, ValueError):
+        seconds, peak = 0.0, 0
+    return {"rc": rc, "seconds": seconds, "peak": peak, "size": None, "sum": None, "log": log}
+
+
+def tests_said(output):
+    """How many tests ran and which failed, from what the test container printed: the project's own word."""
+    ran, failed = 0, []
+    for line in output.splitlines():
+        result = re.match(r"test result: .{0,200}?\b([0-9]{1,9}) passed; ([0-9]{1,9}) failed;", line)
+        name = re.match(r"test (.{1,200}) \.\.\. FAILED", line)
+        if result:
+            ran += int(result[1]) + int(result[2])
+        elif name:
+            failed.append(name[1])
+    return {"tests": ran, "failed": failed[:50]}
+
+
+def add_tests(run, said, rc, output):
+    """Adds the test container to a run whose proof passed. Its exit status RC decides."""
+    said |= tests_said(output)
+    run["rc"] = rc
+    if rc:
+        run["log"] = output[-1500:]
 
 
 def hashes(output):
@@ -398,7 +430,7 @@ def hashes(output):
 
 
 def proved_line(output):
-    """Reads the first `@@PROVED@@` line of a proof container: no code of the project came first."""
+    """Reads the `@@PROVED@@` line of a proof container, which runs no code of the project."""
     for l in output.splitlines():
         if l.startswith("@@PROVED@@ "):
             return json.loads(l[len("@@PROVED@@ "):])
@@ -583,11 +615,11 @@ class Docker:
         if not self.command or posixpath.basename(self.command[0].replace("\\", "/")).lower() in ("ssh", "ssh.exe"):
             raise ValueError('--docker may not start with ssh: use "docker -H ssh://host" (ssh would run half of a script on the host)')
 
-    def run(self, args, stdin=None, check=True):
+    def run(self, args, stdin=None, check=True, status=False):
         code, out, err = capture(self.command + args, stdin)
         if check and code:
             raise RuntimeError(f"docker {' '.join(args[:6])} ... failed ({code}): {(out + err)[-800:]}")
-        return out + err
+        return (code, out + err) if status else out + err
 
     def volume(self, name):
         self.run(["volume", "create", name])
@@ -605,11 +637,12 @@ class Docker:
             args += ["-v", f"{vol}:{path}{':ro' if ro else ''}"]
         return args
 
-    def box(self, mounts, script, network=False, env=None, limits=False, stdin=None, check=True, argv=(), seconds=None):
+    def box(self, mounts, script, network=False, env=None, limits=False, stdin=None, check=True, argv=(), seconds=None,
+            status=False):
         # the deadline is kept inside the container: ending the docker command would leave the container running
         deadline = ["timeout", "-s", "KILL", str(seconds)] if seconds else []
         args = self.args(mounts, network, env, limits, stdin) + [self.image, *deadline, "bash", "-c", script, "box"] + list(argv)
-        return self.run(args, stdin=stdin, check=check)
+        return self.run(args, stdin=stdin, check=check, status=status)
 
     def unpack(self, volume, package):
         """Streams the package, checked member by member, into /p of the volume."""
@@ -687,10 +720,13 @@ def prove_package(d, p, tag, pkg, made, jobs):
         mounts = [(vol[i]["w"], "/w", False), (pkg, "/k", True), (vol[i]["o"], "/o", False),
                   (vol[i]["p"], "/p", False)]
         env = {"NAME": n, "JOBS": jobs, "SAY": SAY}
-        output = d.box(mounts, PROVE, env=env, limits=True, check=False)
-        run = run_line(output)
+        code, output = d.box(mounts, PROVE, env=env, limits=True, check=False, status=True)
+        run = run_line(output, code)
         said.append(proved_line(output))
         files, _, refused = hash_product(d, [(vol[i]["p"], "/p", True)])
+        if run["rc"] == 0:  # the tests run the project's code: the checkout and the compiler, nothing of the result
+            add_tests(run, said[-1], *d.box(mounts[:2], TEST, env={"NAME": n, "JOBS": jobs}, limits=True,
+                                            check=False, status=True))
         for k in ("w", "o"):
             d.run(["volume", "rm", "-f", vol[i][k]], check=False)
             made.remove(vol[i][k])
@@ -825,7 +861,8 @@ def main(argv):
                         args = " ".join(filter(None, [module_flag(p), *target]))
                         d.box(mounts, f'mkdir -p /o/home && cd /w/{n} && bazel --output_user_root=/o/run fetch {args} '
                                       "--repository_cache=/c/repo 2>&1 | tail -3", network=True, env=bazel_env, check=False)
-                        run = run_line(d.box(mounts, BUILD, env=env, limits=True, check=False))
+                        code, output = d.box(mounts, BUILD, env=env, limits=True, check=False, status=True)
+                        run = run_line(output, code)
                         read = [(vol[i]["p"], "/p", True), (v["b"], "/b", True)]
                         files, bazel, refused = hash_product(d, read)
                         for k in ("w", "c", "o"):
