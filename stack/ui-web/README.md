@@ -99,6 +99,48 @@ and `schemes` so that a `web+notes:` link opens the app at all.
 address is the app's, and refuses the rest. The address bar stays as it is.
 [The opened example](examples/opened.rs) shows where each link leads.
 
+## Camera and microphone
+
+[`media`](src/media.rs) opens the devices for one element of the app, given by
+its `id`. A `<video>` shows the picture, without the sound, so that nobody
+hears themselves:
+
+```rust
+use ui_web::media::{self, Camera, Devices};
+
+let mut booth = Devices::new("view");
+booth.camera = Some(Camera::Front);
+booth.microphone = true;
+media::open("booth", &booth)?;
+```
+
+The browser asks the person at that moment and not before. Listen with
+`data-on-booth` and read each detail with `media::Update::read(detail)`:
+
+| Call | Updates on the channel |
+|---|---|
+| `media::open(channel, &devices)` | `Open { camera, microphone }`, or `Denied`, `NoDevice`, `Busy`, `Unsupported` or `Failed(reason)` |
+| `media::photo(channel)` | `Photo(photo)`: a JPEG as a `data:` address, with its size |
+| `media::record(channel, most_ms)` | `Recording(url)` after `finish`, after `most_ms`, or when the devices stop |
+| `media::finish(channel)` | Ends the recording |
+| `media::close(channel)` | `Closed` |
+
+`TakenBack` comes when the person takes the permission back or unplugs a device
+while it runs. If one of the two ends, both stop; the app can open the other one
+again. `NotNow` answers a photo or a recording that is not possible, such as a
+photo without a camera, or one that the browser refuses.
+
+The devices stop when their element leaves the page, also if the browser was
+still asking, and when its `id` changes, since the renderer can reuse an element
+for another component. They stop with the app too, and when the channel is used
+for something else. A recording stays in memory until it is given to the app as
+one text, so this is for short ones. Browsers open the devices only on HTTPS or
+loopback pages.
+
+[The camera example](examples/camera.rs) has a button for each call.
+`python3 -B stack/ui-web/test_media.py` drives it in headless Chrome with its
+test devices.
+
 ## Where the work happens
 
 - The app exports `ui_start` and calls `ui_web::start::<MyApp>(initial_state)`.
