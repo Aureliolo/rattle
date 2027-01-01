@@ -775,12 +775,25 @@ def changes(old, new, names):
     return "\n".join(lines) + "\n", len(lost), len(missing)
 
 
+def compiler_sum(docker, image, volume, top):
+    """The SHA-256 of the compiler in the volume. A volume that is filled again keeps its name, so the name says too little."""
+    done = subprocess.run(docker + ["run", *SAFE, "-v", volume + ":/p:ro", "--entrypoint", "sha256sum", image,
+                                    "/p/%s/rattle" % top], capture_output=True)
+    words = done.stdout.decode("utf-8", "replace").split()
+    if done.returncode or not words or not re.fullmatch("[0-9a-f]{64}", words[0]):
+        raise SystemExit("the volume %s: %s/rattle can't be read: %s" % (volume, top, done.stderr.decode("utf-8", "replace")[-200:]))
+    return words[0]
+
+
 def pin(out, what):
     """Keeps a resumed run from mixing the rows of two different questions."""
     path = out / "between.json"
     if path.exists():
         had = json.loads(path.read_text("utf-8"))
         if had != what:
+            if {k for k in set(had) | set(what) if had.get(k) != what.get(k)} <= {"old_sha256", "new_sha256"}:
+                raise SystemExit("%s: a volume holds another compiler than the one that made these results (its `rattle` has "
+                                 "another SHA-256): take another --out" % out)
             raise SystemExit("%s holds the results of another comparison (%s): take another --out" % (out, had))
     else:
         path.write_text(json.dumps(what) + "\n", "utf-8")
@@ -791,7 +804,10 @@ def between(args):
     1: something does. 2: a package has no result (run it again, the finished rows are kept)."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    pin(out, {"old": args.old, "new": args.new, "manifest": sha256_of(args.manifest),
+    docker = split_docker(args.docker)
+    sums = {side + "_sha256": compiler_sum(docker, args.image, volume, args.top)
+            for side, volume in (("old", args.old), ("new", args.new))}
+    pin(out, {**sums, "old": args.old, "new": args.new, "manifest": sha256_of(args.manifest),
               "image": args.image, "limit": args.limit, "memory": args.memory,  # with more time a package can pass
               "top": args.top, "cpus": args.cpus})
     manifest = load_jsonl(args.manifest)

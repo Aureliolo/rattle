@@ -1993,8 +1993,19 @@ CONTROLS = [
     ("tools/packages/crater.py", "    elif gone:\n", "    elif False:\n", "test_crater",
      "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
     # a package that fails for another reason is not told
-    ("tools/packages/crater.py", '!= (y.get("summary"), y["verdict"], y.get("cause")):', '!= (y.get("summary"), y["verdict"], x.get("cause")):',
+    ("tools/packages/crater.py", 'row["verdict"], row.get("cause"), [', 'row["verdict"], [',
      "test_crater", "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told"),
+    ("tools/packages/crater.py", '.get(name, {}).get("goal") for name in STEPS]', '.get(name, {}).get("no") for name in STEPS]',
+     "test_crater", "test_a_package_with_another_first_open_goal_is_told"),
+    # a step that is missing after one that failed is taken for the compiler's answer
+    ("tools/packages/crater.py", 'gone = next((name for name in STEPS if name not in out["steps"]), None)',
+     'gone = next((b for a, b in zip(STEPS, STEPS[1:]) if out["steps"].get(a, {}).get("verdict") == "ok" and b not in out["steps"]), None)',
+     "test_crater", "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
+    # a volume filled again under its old name counts as the old one
+    ("tools/packages/crater.py", "pin(out, {**sums, ", "pin(out, {", "test_crater",
+     "test_a_volume_that_holds_another_compiler_than_before_is_refused"),
+    ("tools/packages/crater.py", ' or not re.fullmatch("[0-9a-f]{64}", words[0]):', ":", "test_crater",
+     "test_a_volume_with_no_compiler_is_told"),
     # the rows of another package folder or another number of CPUs count for this comparison
     ("tools/packages/crater.py", '"top": args.top, ', "", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
     ("tools/packages/crater.py", ', "cpus": args.cpus})', "})", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
