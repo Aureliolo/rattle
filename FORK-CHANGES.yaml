@@ -2328,3 +2328,5 @@ files:
   - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Expose the derived payload equality check for proof advice (#452)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Keep missing payload bounds visible in derived equality advice (#452)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "A build that fails on two allocators names the libraries whose `fn main` brought one (#1537)"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`two_mains_test`: what a build says about a library's `fn main` (#1537)"}
