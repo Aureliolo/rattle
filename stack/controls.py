@@ -11055,6 +11055,10 @@ CONTROLS = [
     ('server', 'server/src/h2.rs', "value.trim_matches(|c: char| c == ' ' || c == '\\t')", "value.trim_start_matches(|c: char| c == ' ' || c == '\\t')", 'h2::spaces_and_tabs_around_a_value_are_not_sent'),
     ('server', 'server/src/h2.rs', 'field_value(value).as_bytes()', '{ let _ = field_value(value); value }.as_bytes()', 'h2::spaces_and_tabs_around_a_value_are_not_sent'),
     ('ui-state', 'ui-state/src/observe.rs', '            let ended = inner.borrow_mut().watches.remove(&self.id);\n            drop(ended);\n', '            let mut record = inner.borrow_mut();\n            record.watches.remove(&self.id);\n', 'observe::a_watch_whose_callback_owns_another_watch_ends_both'),
+    ('ui', 'ui/src/a11y.rs', 'if let Some(first) = attr(node, "role").and_then(|explicit| explicit.split_whitespace().next()) {', 'if let Some(first) = attr(node, "role").map(|explicit| explicit.split_whitespace().next().unwrap_or("")) {', 'a11y::an_empty_role_leaves_an_element_its_own'),
+    ('ui', 'ui/src/format.rs', "            skipped.push(source[..tokens[i].start].matches('\\n').count() + 1);\n            break;", '            break;', 'format::markup_that_is_never_closed_is_left_and_reported'),
+    ('ui', 'ui/src/html.rs', 'for grandchild in written(&node.children, keep) {', 'for grandchild in &node.children {', 'html::only_the_indentation_of_the_page_is_dropped'),
+    ('ui', 'ui/src/lint.rs', 'text.starts_with("use_") && call_at(self.source, self.tokens, i)', 'text.starts_with("use_") && self.text(i + 1) == "("', 'lint::hooks_called_through_brackets_or_a_turbofish_with_an_arrow_are_found'),
 ]
 
 

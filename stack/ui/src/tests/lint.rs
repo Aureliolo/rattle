@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The lint rules: one example per rule that must be reported, at the
 //! call, and clean code that must stay silent.
 
@@ -293,4 +296,14 @@ fn a_file_name_stays_on_its_line_of_the_report() {
     let report = report(name, "fn f() { if x { use_state(); } }");
     assert_eq!(report.lines().count(), 1, "{report:?}");
     assert!(!report.contains(['\x1b', '\u{202e}']) && report.starts_with("a.rs\\u{a}b.rs"), "{report:?}");
+}
+
+#[test]
+fn hooks_called_through_brackets_or_a_turbofish_with_an_arrow_are_found() {
+    for (source, column) in [
+        ("fn view() { if a { use_a::<fn() -> u8>(); } }", 20),
+        ("fn view() { if a { (use_a)(); } }", 21),
+    ] {
+        assert_eq!(rules(source), [(Rule::InCondition, "use_a".to_string(), 1, column)], "{source}");
+    }
 }

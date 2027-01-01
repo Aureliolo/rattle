@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The markup formatter: lays out every `markup!( ... )` in a Rust file.
 //!
 //! Owns: a small Rust tokenizer (enough to find strings, comments and
@@ -52,6 +55,7 @@ pub fn format(source: &str) -> Formatted {
         }
         let open = i + 2;
         let Some(close) = matching(&tokens, source, open) else {
+            skipped.push(source[..tokens[i].start].matches('\n').count() + 1);
             break;
         };
         // The layout and the skipped lines both refer to the original source.

@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! HTML to `markup!`: translate a page, compile the markup with rustc,
 //! render it, and get the page back.
 
@@ -140,4 +143,19 @@ fn html_nested_past_the_limit_stands_side_by_side() {
     assert!(out.flags.iter().any(|flag| matches!(flag, crate::html::Flag::TooDeep(name) if name == "div")));
     assert_eq!(out.code.matches("div {").count(), 100_000);
     assert!(out.code.lines().all(|line| line.len() < 4 * MAX_DEPTH + 40));
+}
+
+#[test]
+fn only_the_indentation_of_the_page_is_dropped() {
+    let code = |html| to_markup(html).code;
+    assert_eq!(
+        code("<div>\n  <my-box>\n    <b>x</b>\n  </my-box>\n</div>"),
+        "markup!(div {\n    // <my-box> is not a known tag; its children follow\n    b { \"x\" }\n})\n",
+        "also inside a tag that is not known"
+    );
+    assert_eq!(
+        code("<pre><b>\n</b><my-x>\n</my-x></pre>"),
+        "markup!(pre {\n    b { \"\\n\" }\n    // <my-x> is not a known tag; its children follow\n    \"\\n\"\n})\n",
+        "but nowhere inside pre"
+    );
 }

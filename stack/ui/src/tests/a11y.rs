@@ -251,3 +251,8 @@ fn an_unparseable_tabindex_keeps_default_focusability() {
     assert_eq!(order, [vec![4], vec![0], vec![1], vec![6]]);
     assert_eq!(next_focus(&order, Some(&vec![4]), false), Some(vec![0]));
 }
+
+#[test]
+fn an_empty_role_leaves_an_element_its_own() {
+    assert_eq!(tree(&el("button", &[("role", " ")], vec![])).role, Role::Button);
+}
