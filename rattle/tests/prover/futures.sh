@@ -253,6 +253,14 @@ pub fn visited<'a, C>(c: &'a C) -> impl Future<Output = ()> + 'a where &'a C: In
 pub fn added<'a, T: core::ops::Add<&'a T> + Drop>(t: T, u: &'a T) -> impl Future<Output = ()> + 'a { add(t, u) }
 pub fn array<'a>(c: &'a [u8; 3]) -> impl Future<Output = ()> + 'a { visit(c) }
 pub fn picked<'a, 'b: 'a>(s: u8, a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a { pick(s, a, b) }
+
+// The lifetime has another place in the caller's list than in that of the `async fn`.
+async fn choose<'b, S: Takes<&'b u8> + Drop>(s: S, b: &'b u8) { let _ = s; let _ = b; }
+pub fn chosen<'a, 'b: 'a>(a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a { let _ = a; choose(1u8, b) }
+// The bound has it as the trait's own, and not in a type.
+pub trait Reads<'r> { type Out; }
+async fn look<'b, S: Reads<'b> + Drop>(s: S, b: &'b u8) { let _ = s; let _ = b; }
+pub fn looked<'a, S: Reads<'a> + Drop + 'a>(s: S, b: &'a u8) -> impl Future<Output = ()> + 'a { look(s, b) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
