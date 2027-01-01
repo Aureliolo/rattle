@@ -2,6 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of crater.py: python3 -m unittest test_crater (no Docker, no network beyond localhost)."""
+import contextlib
 import hashlib
 import http.server
 import io
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 import crater
@@ -323,6 +325,94 @@ class CompareTests(unittest.TestCase):
         for bad in ("@", "<", "[", "**", "# title", "\n#"):
             self.assertNotIn(bad, text)
         self.assertEqual([line.count("`") for line in text.splitlines() if "someone" in line], [2, 2])
+
+
+class FirstGoalTests(unittest.TestCase):
+    def first_goal(self, log):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "log")
+            path.write_text(log, "utf-8")
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", crater.FIRST_GOAL, str(path)], capture_output=True,
+                                  encoding="utf-8", check=True)
+        return done.stdout.strip()
+
+    def test_the_first_goal_with_its_item_however_far_down(self):
+        log = ("error: `codec` has goals that its tactic doesn't prove\n" + "  |\n" * 200
+               + "    goal returns, line 21 : \u27e6x\u27e7\nerror: `other` has goals\n    goal later : y\n")
+        self.assertEqual(self.first_goal(log), "codec: returns, line 21 : \u27e6x\u27e7")
+
+    def test_a_log_with_no_goal(self):
+        self.assertEqual(self.first_goal("error: cannot find crate\n"), "")
+
+    def test_the_line_of_the_container_reaches_the_row(self):
+        out = crater.parse_output("@@ STEP prove 101 1.0\n@@ LOG prove\nx\n@@ END\n@@ GOAL prove codec: returns\n", "@@")
+        self.assertEqual(out["steps"]["prove"]["goal"], "codec: returns")
+
+
+class BetweenTests(unittest.TestCase):
+    """`between`: two compiler packages over the same packages, and only what changed is said."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        names = ["kept", "lost", "found"]
+        (self.dir / "m.jsonl").write_text("".join(json.dumps(
+            {"name": n, "vers": "1.0.0", "file": n + ".zip", "sha256": "0" * 64}) + "\n" for n in names), "utf-8")
+        self.asked = []
+        self.broken = set()
+
+    def answer(self, docker, args, entry, by_key):
+        self.asked.append((args.package_volume, entry["name"]))
+        ok = (args.package_volume, entry["name"]) not in {("new", "lost"), ("old", "found")}
+        steps = {n: {"rc": 0, "seconds": 1.0} for n in crater.STEPS}
+        if not ok:
+            steps["prove"] = {"rc": 101, "seconds": 1.0, "log": "error: no", "goal": "codec: returns, line 21 : \u27e6x \u2261 @y\u27e7"}
+        out = {"sha256": "0" * 64, "steps": steps}
+        if (args.package_volume, entry["name"]) in self.broken:
+            return crater.judge(entry, {"steps": {}}, entry["sha256"], "container: gone")
+        return crater.judge(entry, out, entry["sha256"])
+
+    def between(self, *more):
+        out = io.StringIO()
+        with mock.patch.object(crater, "run_one", self.answer), mock.patch.object(crater, "fill_volume"), \
+                mock.patch.object(crater.subprocess, "run"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            status = crater.main(["between", "--old", "old", "--new", "new", "--manifest", str(self.dir / "m.jsonl"),
+                                  "--archives", str(self.dir), "--out", str(self.dir / "cmp"), "--min-free-gb", "0", *more])
+        return status, out.getvalue()
+
+    def test_only_what_changed_with_the_first_open_goal(self):
+        status, text = self.between()
+        self.assertEqual(status, 1)
+        self.assertIn("No longer passes (1):\n- lost 1.0.0: prove refused:", text)
+        self.assertIn("first open goal: `codec: returns, line 21 : \u27e6x \u2261 @y\u27e7`", text)
+        self.assertIn("Passes now (1):\n- found 1.0.0", text)
+        self.assertNotIn("kept", text)
+        self.assertIn("3 packages compared: 1 no longer pass, 1 pass now, 0 fail differently.", text)
+
+    def test_the_same_compiler_twice_changes_nothing(self):
+        status, text = self.between("--only", "kept")
+        self.assertEqual(status, 0)
+        self.assertEqual(text, "1 packages compared: 0 no longer pass, 0 pass now, 0 fail differently.\n")
+
+    def test_a_second_run_asks_only_what_is_open(self):
+        self.broken = {("new", "kept")}
+        status, text = self.between()
+        self.assertEqual(status, 2)
+        self.assertIn("NOT RUN (1)", text)
+        self.broken, self.asked = set(), []
+        self.assertEqual(self.between()[0], 1)
+        self.assertEqual(self.asked, [("new", "kept")])
+
+    def test_a_folder_of_another_comparison_is_refused(self):
+        self.between()
+        with self.assertRaisesRegex(SystemExit, "another comparison"):
+            self.between("--new", "newer")
+
+    def test_no_package_starts_on_a_full_disk(self):
+        status, text = self.between("--min-free-gb", "1e12")
+        self.assertEqual((status, self.asked), (2, []))
+        self.assertIn("NOT RUN (3)", text)
 
 
 class SelectTests(unittest.TestCase):

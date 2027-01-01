@@ -2727,6 +2727,11 @@ CONTROLS = [
     # The controls run side by side and share one folder for temporary files.
     (CI + "controls.py", "env=dict(os.environ, " + "TMPDIR=own)", "env=dict(os.environ)", "test_controls_choice",
      "test_each_control_has_a_folder_for_temporary_files_of_its_own"),
+    # The comparison before a release misses a package that no longer passes, or starts packages on a full disk.
+    ("tools/packages/crater.py", 'if x["verdict"] == "ok" and y["verdict"] != "ok":', 'if x["verdict"] != "ok" and y["verdict"] != "ok":',
+     "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open")),
+    ("tools/packages/crater.py", "return None if disk_is_low(args) else run_one", "return run_one",
+     "test_crater", "test_no_package_starts_on_a_full_disk"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "antt/tools/par-tests", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
