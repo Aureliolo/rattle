@@ -860,7 +860,7 @@ files:
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call of a variadic import calls its own import (#879)"}
   - {"path": "rattle/compiler/elaborate/src/emit.rt", "change": "edited", "why": "Give a call its result type (#879)"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
-  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879). State when derived Option, Result, Poll, ControlFlow and range equality terminates (#452)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879). State when derived Option, Result, Poll and ControlFlow equality terminates (#452)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
   - {"path": "rattle/compiler/proving/descriptions/src/named.rt", "change": "edited", "why": "Describe a function pointer that binds a lifetime, such as `fn(&u8)`, where a bound asks for its Fn witness"}
   - {"path": "rattle/compiler/proving/descriptions/src/witnesses.rt", "change": "edited", "why": "Describe the `Output` of such a function pointer where a future's type mentions it (#1379)"}
