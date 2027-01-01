@@ -5,7 +5,7 @@
 //!
 //! The scan knows as much HTML as it needs to find attributes and no more:
 //! tags, their quoted and unquoted attribute values, comments and
-//! declarations (`<!...>`), and the raw text of `script` and `style`, where
+//! declarations (`<!...>`), and elements such as `title` where
 //! a `<` starts no tag. A name with a character reference (`&amp;`) is not
 //! looked up, and so is reported as missing rather than guessed at.
 
@@ -49,6 +49,8 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
     let mut out = String::with_capacity(html.len() + 256);
     let mut copied = 0;
     let mut map = import_map;
+    let mut foreign = 0usize;
+    let mut noscript_end = 0;
     let mut at = 0;
     while let Some(offset) = html[at..].find('<') {
         let start = at + offset;
@@ -56,6 +58,12 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
         if rest.starts_with("<!--") {
             at = rest.find("-->").map_or(html.len(), |end| start + end + 3);
             continue;
+        }
+        if rest.starts_with("</") {
+            let end = tag_name_end(bytes, start + 2);
+            if matches!(html[start + 2..end].to_ascii_lowercase().as_str(), "svg" | "math") {
+                foreign = foreign.saturating_sub(1);
+            }
         }
         if rest.starts_with("<!") || rest.starts_with("<?") || rest.starts_with("</") {
             at = rest.find('>').map_or(html.len(), |end| start + end + 1);
@@ -69,6 +77,13 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
         }
         let tag = html[start + 1..name_end].to_ascii_lowercase();
         if tag == "script" {
+            // With scripting off, noscript can need images but no script runs.
+            if start < noscript_end {
+                let fallback = &html[..noscript_end];
+                let body = attributes(fallback, name_end, &mut |_, _| Ok(()))?;
+                at = find_raw_text_end(fallback, body, &tag).unwrap_or(noscript_end);
+                continue;
+            }
             if let Some(text) = map.take() {
                 out.push_str(&html[copied..start]);
                 out.push_str("<script type=\"importmap\">");
@@ -93,18 +108,34 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
             Ok(())
         };
         at = attributes(html, name_end, &mut found)?;
-        if tag == "textarea" {
-            // Markup in the initial value is text until the matching end tag.
-            at = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
+        let empty = html[..at].ends_with("/>");
+        if matches!(tag.as_str(), "svg" | "math") && !empty {
+            foreign += 1;
+        }
+        // In SVG and MathML a title holds markup, and an element that closes itself has no end tag to look for.
+        if foreign > 0 && (tag == "title" || empty) {
+            continue;
+        }
+        if tag == "plaintext" {
+            break; // Even </plaintext> is text.
+        }
+        if tag == "noscript" && start >= noscript_end {
+            noscript_end = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
+        }
+        // Where scripts run, a `noscript` is text, and nothing in it goes on after its end.
+        let within = if start < noscript_end { &html[..noscript_end] } else { html };
+        if matches!(tag.as_str(), "title" | "textarea" | "iframe" | "xmp" | "noembed" | "noframes") {
+            // In HTML only the matching end tag ends the text.
+            at = find_raw_text_end(within, at, &tag).unwrap_or(within.len());
             continue;
         }
         if tag == "style" {
-            let end = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
+            let end = find_raw_text_end(within, at, &tag).unwrap_or(within.len());
             styles(html, at, end, &[], &mut found)?;
         }
         if tag == "script" || tag == "style" {
             // Raw text: nothing in it is a tag until its own end tag.
-            at = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
+            at = find_raw_text_end(within, at, &tag).unwrap_or(within.len());
         }
     }
     out.push_str(&html[copied..]);
@@ -138,7 +169,7 @@ fn asset_reference(value: &str) -> Option<(&str, String, String)> {
 fn tag_name_end(bytes: &[u8], from: usize) -> usize {
     let mut i = from;
     if i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-') {
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'/' | b'>') {
             i += 1;
         }
     }
