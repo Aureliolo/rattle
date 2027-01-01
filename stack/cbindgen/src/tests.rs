@@ -509,7 +509,7 @@ fn folder(name: &str) -> PathBuf {
 #[test]
 fn a_header_that_is_out_of_date_is_found() {
     let folder = folder("verify");
-    let root = folder.join("src/lib.rt");
+    let root = folder.join("src/lib.rs");
     fs::write(&root, "#[unsafe(no_mangle)] extern \"C\" fn one() {}").unwrap();
     let there = folder.join("a.h").display().to_string();
     let first = run::generate(&folder).unwrap().header;

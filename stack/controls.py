@@ -9979,9 +9979,6 @@ CONTROLS = [
      "if at <= chunk.len() {", "if at < chunk.len() {",
      "proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy"),
     ("client", "client/src/proxy.rs",
-     "Some(credentials) => Some(basic(credentials)?),", "Some(credentials) => { basic(credentials)?; None::<String> }",
-     "proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy"),
-    ("client", "client/src/proxy.rs",
      'strip_prefix("*.")', 'strip_prefix("*!")',
      "proxy::no_proxy_knows_a_star_before_a_domain_and_an_address_in_brackets"),
     ("client", "client/src/proxy.rs",
@@ -10778,6 +10775,9 @@ CONTROLS = [
     ("ui", "ui/src/a11y.rs",
      'Some("mixed") if *role == Role::CheckBox => Checked::Mixed,', 'Some("mixed") if *role == Role::CheckBox => Checked::False,',
      'a11y::a_mixed_checkbox_does_not_read_as_unchecked'),
+    ('client', 'client/src/proxy.rs', 'Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)', 'None::<String>', ('proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy', 'proxy::a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection')),
+    ('client', 'client/src/proxy.rs', 'Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)', 'basic(credentials)', 'proxy::a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection'),
+    ('client', 'client/src/proxy.rs', 'Proxy::with_authorization(&address, authorization.as_deref()).map(Some)', 'Ok(Proxy::with_authorization(&address, authorization.as_deref()).ok())', 'proxy::a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection'),
 ]
 
 
