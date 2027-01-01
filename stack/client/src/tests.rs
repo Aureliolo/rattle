@@ -793,13 +793,16 @@ fn a_peer_that_sends_a_broken_answer_gets_an_error() {
 fn an_answer_sent_before_the_body_was_read_still_counts() {
     let (listener, address) = bind();
     let peer = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream.read_exact(&mut [0u8; 1]).unwrap();
-        stream.write_all(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n").unwrap();
-        // Closes here, with most of the request unread: more than any socket buffers.
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.read_exact(&mut [0u8; 1]).unwrap();
+            stream.write_all(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n").unwrap();
+            // Closes here, with most of the request unread: more than any socket buffers.
+        }
     });
     let request = Request::new("POST", &format!("http://{address}/")).unwrap().body(&vec![b'x'; 64 << 20]);
     assert_eq!(send(&request, &options()).map(|r| r.status), Ok(413));
+    assert_eq!(open(&request, &options()).map(|r| r.head.status), Ok(413));
     peer.join().unwrap();
 }
 
