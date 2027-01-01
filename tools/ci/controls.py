@@ -588,7 +588,7 @@ CONTROLS = [
     (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
      "test_lanes", "test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned"),
     (".github/workflows/nightly.yml", '          if [ "$state" = red ]; then exit 1; fi\n', "",
-     "test_lanes", "test_a_red_night_makes_the_run_red_too"),
+     "test_lanes", ("test_a_red_night_makes_the_run_red_too", "test_in_our_repository_a_night_without_a_compiler_is_red")),
     # A cache entry is restored from another path than the one it was saved from.
     (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
      "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),
@@ -2827,6 +2827,11 @@ COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/b
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
 
+
+# a night of ours that found no compiler is green, so the commit counts as checked
+for lane in ("nightly.yml", "nightly-bench.yml"):
+    CONTROLS.append((".github/workflows/" + lane, 'if [ "$OURS" = true ] && [ "$PINNED" != true ]; then', "if false; then",
+                     "test_lanes", "test_in_our_repository_a_night_without_a_compiler_is_red"))
 
 def apply(base, rel, old, new):
     path = base / rel
