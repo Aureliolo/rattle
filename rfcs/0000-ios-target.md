@@ -2,7 +2,7 @@
 
 - Status: Rattle project proposal under discussion. No IETF status or approval.
 - Start date: 2026-12-29
-- RFC PR: (fill in after opening)
+- RFC PR: [#1296](https://github.com/rattle-foundation/rattle/pull/1296)
 - Tracking issue: [#1160](https://github.com/rattle-foundation/rattle/issues/1160), part of [#34](https://github.com/rattle-foundation/rattle/issues/34)
 
 # Summary
@@ -217,7 +217,7 @@ The test bundle MUST also call the same symbol through an independent ARM64 asse
 
 A prototype of this harness for ARM64 Linux, run under QEMU 10.2.4, accepted a correct leaf and detected all three. A prototype of the validator accepted the sum from Clang under two names, and refused the macOS object and every changed one at the step given above. The validator hasn't run on an Apple system. With an assembled leaf in place of Rattle's, saadfikri [ran the calls, the harness and the checks after the link](https://github.com/rattle-foundation/rattle/pull/1296#pullrequestreview-6563540072) in an iOS 26.3.1 Simulator with Xcode 26.2, with the same results.
 
-**Check the order of the arguments.** A sum hides swapped arguments. In a second build of the same fixture, change only the return expression to `a.wrapping_sub(b)` and the Swift comparison to `a &- b`. Keep the symbol and the ABI, link only this second archive, and compare the same pairs and `(23, 19)`. A control that returns `b.wrapping_sub(a)` MUST disagree for both `(19, 23)` and `(23, 19)`.
+**Check the order of the arguments.** A sum hides swapped arguments. In a second build of the same fixture, change only the return expression to `a.wrapping_sub(b)` and the Swift comparison to `a &- b`. Keep the symbol and the ABI, link only this second archive, and compare the same pairs and `(23, 19)`. The assembly harness MUST compare each of these eight pairs with `a &- b` too, once with the carry flag clear and once with it set. A control that returns `b.wrapping_sub(a)` MUST disagree for both `(19, 23)` and `(23, 19)`. A control that uses `sbc`, which also subtracts one when carry is clear, MUST agree for all eight pairs with carry set and disagree for all eight with carry clear.
 
 The test runner MUST require the named test to run, every comparison against the real export to pass and the harness to detect each incorrect leaf. Record the runtime and destination alongside both results. A build alone, zero tests, a skipped test or running the sum as a Mac program leaves this milestone open.
 
