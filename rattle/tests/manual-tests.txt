@@ -68,6 +68,9 @@
 //tests/dialect/mut_dyn_fn_lookup:mut_dyn_fn_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/mut_dyn_fn_lookup:mut_dyn_fn_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/mut_dyn_fn_lookup:mut_dyn_fn_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/mut_str_lookup:mut_str_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/mut_str_lookup:mut_str_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/mut_str_lookup:mut_str_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/operand_call_lookup:operand_call_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/operand_call_lookup:operand_call_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/operand_call_lookup:operand_call_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
