@@ -2348,3 +2348,19 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`two_mains_test`: what a build says about a library's `fn main` (#1537)"}
   - {"path": "rattle/compiler/resolve/proofs/Invariants/Headers/Impls.antt", "change": "edited", "why": "The loop invariants of `refuse_repeated_supertrait`"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What the functions of `build::mains` may do (#1537)"}
+  - {"path": "rattle/library/std/proofs/Lib.antt", "change": "edited", "why": "The proofs of `call_mode` and `call_owner` (#129)"}
+  - {"path": "rattle/library/std/proofs/System/Fs/OtherCalls.antt", "change": "edited", "why": "The proofs of `call_mode` and `call_owner`, as for `call_resize` (#129)"}
+  - {"path": "rattle/library/std/specs/Allows.antt", "change": "edited", "why": "The system calls of `Logged`'s `set_mode` and `set_owner` (#129)"}
+  - {"path": "rattle/library/std/specs/System/Files.antt", "change": "edited", "why": "A claim on files may allow `fchmod` and `fchown` of an open file (#129)"}
+  - {"path": "rattle/library/std/specs/System/Fs/Control.antt", "change": "edited", "why": "`IsModeChange`, `IsOwnerChange` and `or_unchanged` (#129)"}
+  - {"path": "rattle/library/std/specs/System/Fs/Models.antt", "change": "edited", "why": "A session may make `fchmod` and `fchown` (#129)"}
+  - {"path": "rattle/library/std/src/fs/file/other_calls.rt", "change": "edited", "why": "`call_mode`, `call_owner` and `or_unchanged` (#129)"}
+  - {"path": "rattle/library/std/src/fs/logged.rt", "change": "edited", "why": "`set_mode` and `set_owner`, which keep a claim (#129)"}
+  - {"path": "rattle/library/std/src/intrinsics.rt", "change": "edited", "why": "The system calls `fchmod` and `fchown` (#129)"}
+  - {"path": "rattle/library/third_party/rust/std/src/fs/file.rt", "change": "edited", "why": "`Logged`'s `set_mode` and `set_owner` for a `File` (#129)"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "`Logged` changes a file's mode and owner (#129)"}
+  - {"path": "rattle/tests/programs/BUILD.bazel", "change": "edited", "why": "The program `replace/private` (#129)"}
+  - {"path": "rattle/tests/programs/README.md", "change": "edited", "why": "The program `replace/private` (#129)"}
+  - {"path": "rattle/tests/programs/printers/proofs/Refutations.antt", "change": "edited", "why": "Its claim allows no `fchmod` and no `fchown` (#129)"}
+  - {"path": "rattle/tests/programs/reopen/proofs/Refutations.antt", "change": "edited", "why": "Its claim allows no `fchmod` and no `fchown` (#129)"}
+  - {"path": "rattle/tests/programs/replace/proofs/Refutations.antt", "change": "edited", "why": "Which `fchmod` and `fchown` every claim on files refuses (#129)"}
