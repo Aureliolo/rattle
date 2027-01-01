@@ -2686,6 +2686,9 @@ CONTROLS = [
     # A miss is said again at the end, where the log of CI still shows it.
     (CI + "controls.py", "    for line in said + missed:\n        print(line)\n", "",
      "test_controls_choice", ("test_a_miss_is_named_again_at_the_end", "test_a_miss_by_another_failing_test_shows_what_it_said")),
+    # A miss shows the end of the output, which is that of the tests that were to fail.
+    (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
+     "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),
     # A step above its figure does not fail the run.
     (CI + "step_memory.py", "1 if wrong else 0", "0",
      "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
@@ -2752,6 +2755,14 @@ SAID = {}  # row -> what unittest printed about its failing tests, for a miss to
 SHOWN = 30  # lines of it
 
 
+def said_of(stderr, want):
+    """The end of what unittest printed. A failing test that was not to fail is shown rather than those that were."""
+    text = stderr.rstrip()
+    blocks = re.split(r"^={70}\n", text.rsplit("\n" + "-" * 70 + "\nRan ", 1)[0], flags=re.M)[1:]
+    others = [b for b in blocks if (found := RESULT.match(b)) and found[2] not in want]
+    return "\n".join(("".join(others).rstrip() or text).splitlines()[-SHOWN:])
+
+
 def run(control):
     rel, old, new, module, test = control
     # The tests get a folder for temporary files of their own: a planted bug can remove what another control has in a shared one.
@@ -2782,7 +2793,7 @@ def run(control):
         last = (out.stderr.strip().splitlines() or ["?"])[-1]
         errors = {f"(the module did not run to its end, exit status {out.returncode}: {last})"}
     if out.returncode != 0:
-        SAID[control] = "\n".join(out.stderr.rstrip().splitlines()[-SHOWN:])
+        SAID[control] = said_of(out.stderr, set(test) if isinstance(test, tuple) else {test})
     return fails, errors, dict(SKIPPED.findall(out.stderr))
 
 

@@ -46,6 +46,14 @@ class Choice(unittest.TestCase):
         self.assertEqual(out.getvalue().splitlines()[-4:-2],
                          ["---- test_x.test_a, the end of its output:", "it said this"])
 
+    def test_a_miss_shows_the_test_that_was_not_to_fail(self):
+        def block(name, words):
+            return "=" * 70 + f"\nFAIL: {name} (test_x.T.{name})\n" + "-" * 70 + f"\n{words}\n\n"
+        out = block("test_other", "why the other failed") + block("test_a", "line\n" * 40)
+        out += "-" * 70 + "\nRan 2 tests in 1s\n\nFAILED (failures=2)\n"
+        self.assertIn("why the other failed", controls.said_of(out, {"test_a"}))
+        self.assertIn("FAILED (failures=2)", controls.said_of(out, {"test_a", "test_other"}))
+
     def test_a_skip_is_told_apart_on_windows_and_a_mac_and_is_a_miss_elsewhere(self):
         want, skipped = {"test_a"}, {"test_a": "'needs bash'"}
         self.assertEqual(controls.verdict(want, {"test_a"}, set(), {}, "linux")[0], "caught")
