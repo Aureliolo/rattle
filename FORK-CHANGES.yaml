@@ -2327,3 +2327,6 @@ files:
   - {"path": "rattle/compiler/resolve/src/headers/impls.rt", "change": "edited", "why": "Refuse an `impl dyn` that names a marker which its trait requires (test added)"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "The refusal of an `impl dyn` that names a marker which its trait requires"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `impl dyn A + Send`, which the compiler refuses now (test added)"}
+  - {"path": "rattle/third_party/rust/compiler/syntax/expand/src/built_in/stringify.rt", "change": "edited", "why": "A literal's CR LF is one line break, as in Rust (test added)"}
+  - {"path": "rattle/compiler/syntax/expand/src/matcher.rt", "change": "edited", "why": "A rule's literal matches one that differs only in CR LF, as in Rust (test added)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about the carriage return in a literal, which is fixed (test added)"}
