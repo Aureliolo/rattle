@@ -959,6 +959,36 @@ class Enums(unittest.TestCase):
             self.assertEqual(v.verdict, "loose", v.why)
             self.assertEqual(v.witness[0], ([],))
 
+    def test_a_slice_can_end_with_elements_that_no_clause_describes(self):
+        source = ("pub enum E { A, B }\n"
+                  "pub fn f(x: &mut [Option<E>]) ensures { length x.new ≡ length x.old } { }\n")
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums(source))
+        check = fake_checker(refused=("strength_canary_det", "_det", "_no"))
+        with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+            [v] = cargo_rattle._st_one_crate(job, "c", functions, types)
+        self.assertEqual(v.verdict, "loose", v.why)
+
+    def test_an_input_keeps_its_turn_when_others_cannot_be_written(self):
+        source = ("pub enum E { A, B }\n"
+                  "pub struct L { pub m: Option<E>, pub n: u8 }\n"
+                  "pub fn f(a: L, b: i8, c: Result<u8, E>) -> u8 ensures { result ≤ a.n } { 0 }\n")
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        types = cargo_rattle._StTypes(cargo_rattle._st_structs(source), [], enums=cargo_rattle._st_enums(source))
+        judge, sent = cargo_rattle._Strength.judge, []
+        with mock.patch.object(cargo_rattle._Strength, "judge", lambda job, name, helpers: (
+                sent.extend(" ".join(h[3].split()) for h in helpers), judge(job, name, helpers))[1]), \
+                mock.patch.object(cargo_rattle._Strength, "check_crate",
+                                  fake_checker(refused=("strength_canary_det", "_det", "_no"))):
+            cargo_rattle._st_one_crate(job, "c", functions, types)
+        # the fifth input of the plain search; only five are sent
+        wanted = "let a0: L = L { m: None, n: 1u8 }; let a1: i8 = 0i8; let a2: Result<u8, E> = Ok(2u8);"
+        self.assertTrue(any(wanted in text for text in sent), sent)
+
     def test_pair_payloads_vary_both_fields_within_the_same_budget(self):
         enums = cargo_rattle._st_enums("enum Quote { Line(u8, i8, ), Empty, Tax(u16) }")
         types = cargo_rattle._StTypes({}, [-1, 255, 256], enums=enums)
