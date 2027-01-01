@@ -167,11 +167,15 @@ for variant in Included Excluded; do
   compare="#![total] use core::ops::Bound;
     fn same<T: PartialEq + Copy>(x: T, y: T) -> bool"
   body="{ Bound::$variant(x) == Bound::$variant(y) }"
+  proved "$compare total_if {
+      T-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y })
+    } $body"
   told "$compare total_if { ⊤ } $body" 'goal eq-ends'
   told "$compare total_if {
       T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
     } $body" 'goal eq-ends'
 done
+proved "$compare total_if { ⊤ } { Bound::Included(x) == Bound::Excluded(y) }"
 
 # The name alone does not give a user type the library model.
 proved '#![total] #[derive(Clone, Copy, PartialEq)] struct Bound<T>(T, T);
