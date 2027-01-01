@@ -1475,7 +1475,7 @@ CONTROLS = [
      ('a11y::the_check_flags_unnamed_controls_and_tab_follows_document_order',
       'a11y::an_unparseable_tabindex_keeps_default_focusability')),
     ("ui", "ui/src/a11y.rs",
-     '.filter(|index: &i32| *index >= 0)', '.filter(|index: &i32| *index >= -1)',
+     '.filter(|index| *index >= 0)', '.filter(|index| *index >= -1)',
      ('a11y::the_check_flags_unnamed_controls_and_tab_follows_document_order',
       'a11y::an_unparseable_tabindex_keeps_default_focusability')),
     ("ui", "ui/src/a11y.rs",
@@ -1484,7 +1484,8 @@ CONTROLS = [
     ("ui", "ui/src/a11y.rs",
      '    if flag(node, "disabled") {\n        return None;', '    if flag(node, "inert") {\n        return None;',
      ('a11y::the_check_flags_unnamed_controls_and_tab_follows_document_order',
-      'a11y::an_unparseable_tabindex_keeps_default_focusability')),
+      'a11y::an_unparseable_tabindex_keeps_default_focusability',
+      'a11y::what_can_have_the_focus_keeps_its_role_under_presentation')),
     ("ui", "ui/src/a11y.rs",
      'Role::Image => Some(Problem::ImageWithoutText),', 'Role::Image => None,',
      'a11y::the_check_flags_unnamed_controls_and_tab_follows_document_order'),
@@ -11059,6 +11060,7 @@ CONTROLS = [
     ('ui', 'ui/src/format.rs', "            skipped.push(source[..tokens[i].start].matches('\\n').count() + 1);\n            break;", '            break;', 'format::markup_that_is_never_closed_is_left_and_reported'),
     ('ui', 'ui/src/html.rs', 'for grandchild in written(&node.children, keep) {', 'for grandchild in &node.children {', 'html::only_the_indentation_of_the_page_is_dropped'),
     ('ui', 'ui/src/lint.rs', 'text.starts_with("use_") && call_at(self.source, self.tokens, i)', 'text.starts_with("use_") && self.text(i + 1) == "("', 'lint::hooks_called_through_brackets_or_a_turbofish_with_an_arrow_are_found'),
+    ('ui', 'ui/src/a11y.rs', '!(matches!(first, "none" | "presentation") && focus_index(node).is_some())', 'true', 'a11y::what_can_have_the_focus_keeps_its_role_under_presentation'),
 ]
 
 

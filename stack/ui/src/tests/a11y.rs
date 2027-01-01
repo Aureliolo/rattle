@@ -256,3 +256,12 @@ fn an_unparseable_tabindex_keeps_default_focusability() {
 fn an_empty_role_leaves_an_element_its_own() {
     assert_eq!(tree(&el("button", &[("role", " ")], vec![])).role, Role::Button);
 }
+
+#[test]
+fn what_can_have_the_focus_keeps_its_role_under_presentation() {
+    for name in ["none", "presentation"] {
+        assert_eq!(tree(&el("button", &[("role", name)], vec![])).role, Role::Button, "{name}");
+        assert_eq!(tree(&el("h1", &[("role", name), ("tabindex", "-1")], vec![])).role, Role::Heading(1), "{name}");
+        assert_eq!(tree(&el("button", &[("role", name), ("disabled", "")], vec![])).role, Role::Group, "{name}");
+    }
+}
