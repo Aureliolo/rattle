@@ -45,13 +45,18 @@ impl<'a, 'p> Names<'a, 'p> {
         let (mut local, mut has_more) = (HashSet::new(), false);
         if let Some(tokens) = tokens {
             local = tokens.local_names(Vec::new());
-            has_more = (0..tokens.len()).any(
-                |index| {
-                    (tokens.text(index) == "*" && tokens.is_in_import(index))
-                        || (matches!(tokens.before(index, 1), "{" | "}" | ";" | "]" | "::")
-                            && may_write_anything(items, tokens, index))
-                },
-            );
+            let mut is_import = false;
+            for index in 0..tokens.len() {
+                match tokens.text(index) {
+                    // `use<..>` is a bound.
+                    "use" => is_import = tokens.text(index.saturating_add(1)) != "<",
+                    ";" => is_import = false,
+                    "*" if is_import => has_more = true,
+                    _ => {}
+                }
+                has_more |= matches!(tokens.before(index, 1), "{" | "}" | ";" | "]" | "::")
+                    && may_write_anything(items, tokens, index);
+            }
         }
         Names { page, items, module, local, has_more }
     }
@@ -354,7 +359,7 @@ pub fn is_snake_case(name: &str) -> bool {
 }
 
 #[never_panics]
-fn is_upper_case(name: &str) -> bool {
+pub fn is_upper_case(name: &str) -> bool {
     !name.as_bytes().iter().any(|it| it.is_ascii_lowercase())
 }
 

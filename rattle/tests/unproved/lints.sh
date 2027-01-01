@@ -756,6 +756,7 @@ fn patterns(at: (u32, u32), (First, b): (u32, u32), mut Count: u32, Header { Con
     //   ^ variable
     //            ^ variable
     // A field's own name is the struct's choice.
+    fn repeats(Header { ContentLength, ref _Kept, .. }: Header) {}
     let Header { ContentLength, .. } = new();
     let Header { ref ContentLength, _Kept: mut KeptHere, .. } = new();
     //                                         ^ variable
@@ -902,10 +903,28 @@ use std::f64::consts::*;
 fn unsure(it: f64) -> bool { match it { PI => true, OtherSeen => false } }
 END
 finds glob.rs
+cat > in_body.rs <<'END'
+#![allow(unused)]
+macro_rules! make { () => { const LIMIT: u32 = 1; } }
+fn unsure(it: u32) { make!(); match it { LIMIT => {} _ => {} } }
+mod more { pub mod deeper { pub struct Mark; } pub const LAST: u32 = 9; }
+fn by_a_star(it: u32) { use crate::more::{deeper::{Mark}, *}; match it { LAST => {} _ => {} } }
+END
+finds in_body.rs
+# But what `thread_local!` makes is known, and not every `*` is an import's.
+cat > local.rs <<'END'
+#![allow(unused)]
+thread_local! { static COUNT: u32 = 1; }
+fn sure(it: &mut u32) { use std::fmt; *it = 1; let OkSoFar = 1; }
+//                                                 ^
+fn sure2(it: &u32) -> impl Copy + use<> { let all = *it * 2; let OkSoFar = all; OkSoFar }
+//                                                               ^
+END
+marked local.rs non_snake_case
 
 # The warning is for the crate's own code, and not for a crate below it. A `deny` makes it an error, also by the group, which
 # `unused` has no part in.
-printf 'pub fn BadName() {}\npub struct bad_type;\n' > crates/styled.rs
+printf 'pub fn BadName() {}\npub struct bad_type;\npub const limit: u32 = 1;\n' > crates/styled.rs
 printf '#![allow(unused)]\nuse styled::{BadName, bad_type};\nfn main() { BadName(); let _it: bad_type = bad_type; }\n' > above.rs
 below=(styled=crates/styled.rs)
 finds above.rs
@@ -941,9 +960,32 @@ cat > expected_style.rs <<'END'
 #[expect(non_snake_case)] fn in_pointer(it: fn(InPointer: u32)) {}
 #[expect(non_snake_case)] fn in_for(it: for<'InFor> fn(&'InFor u32)) {}
 #[expect(nonstandard_style)] fn ByItsGroup() {}
+#[expect(non_snake_case)] fn empty() {}
+//       ^
+#[expect(non_upper_case_globals)] fn empty2() {}
+//       ^
+#[expect(non_snake_case)] fn lower(all: &'static [char]) { let it = [{ 'A' }; 2]; { } }
+//       ^
+// The step doesn't see these, so it has to be silent.
+#[allow(non_upper_case_globals)] const most: u32 = 3;
+#[expect(non_upper_case_globals)] fn in_matches(it: u32) -> bool { matches!(it, most) }
+#[expect(non_snake_case)] fn in_matches2(it: Option<u32>) -> bool { matches!(it, Some(Found) if Found > 1) }
+#[expect(non_snake_case)] fn in_println() { println!("{}", { let Deep = 1; Deep }); }
+#[expect(non_snake_case)] fn in_assert(all: &[u32]) { assert!(all.iter().any(|It| *It > 1)); }
+#[expect(non_snake_case)] extern "C" { fn in_extern<'Long>(it: &'Long u32); }
+#[expect(non_snake_case)] struct InLength { all: [u8; { let Size = 1; Size }] }
+#[expect(non_snake_case)] const IN_VALUE: u32 = { let Value = 1; Value };
+#[expect(non_snake_case)] fn unsure(it: f64) { use std::f64::consts::*; match it { Other => {} } }
+#[expect(non_upper_case_globals)] fn of_another_crate(it: u32) { match it { styled::limit => {} limit => {} _ => {} } }
+use styled::limit;
 fn main() {}
 END
+below=(styled=crates/styled.rs)
 marked expected_style.rs unfulfilled_lint_expectations
+below=()
+# Here the crate's name could be the one.
+printf '#![dialect(Rust)]\n#![expect(non_snake_case)]\nfn main() {}\n' > whole.rt
+finds whole.rt
 
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'

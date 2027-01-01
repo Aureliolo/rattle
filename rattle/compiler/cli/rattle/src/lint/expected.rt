@@ -10,7 +10,7 @@ use super::crate_items::{CrateItems, Found, Want};
 use super::imports::{globs_in, names_in};
 use super::levels::{Expectation, Lint, after_attributes, level_of, token_from};
 use super::mutable::{assigns, binds};
-use super::names::is_snake_case;
+use super::names::{is_snake_case, is_upper_case};
 use super::page::{Entry, Page, Place, end_of, start_of};
 use super::tokens::{Tokens, bare, is_name, only_reads};
 use super::unreachable::{Code, known_macro, panics};
@@ -117,7 +117,16 @@ pub fn may_be_missed<'a>(
         Lint::NonSnakeCase | Lint::NonCamelCaseTypes | Lint::NonUpperCaseGlobals => {
             it.end == page.text.len()
                 || seen.bound.iter().any(
-                    |&(name, _)| is_inside(start_of(name)) && !is_snake_case(word_at(page, name)),
+                    |&(name, _)| {
+                        let word = word_at(page, name);
+                        // Another crate's constant may have it.
+                        let may_warn = if it.lint == Lint::NonUpperCaseGlobals {
+                            !is_upper_case(word)
+                        } else {
+                            !is_snake_case(word)
+                        };
+                        is_inside(start_of(name)) && may_warn
+                    },
                 )
                 || (0..tokens.len()).any(|index| may_hide_names(&tokens, index))
         }
@@ -136,14 +145,20 @@ pub fn may_write_anything(items: &CrateItems<'_>, tokens: &Tokens<'_>, index: us
 }
 
 /// Whether names may be there that the lints about their case don't look at: in the type of a function's pointer, in
-/// `for<'a>`, or in the value of a constant or a static.
+/// `for<'a>`, in an `extern` block's lifetimes, in the value of a constant or a static, in a block that is an array's
+/// length, or in what a macro is given.
 #[never_panics]
 fn may_hide_names(tokens: &Tokens<'_>, index: usize) -> bool {
-    match tokens.text(index) {
-        "fn" => tokens.text(index.saturating_add(1)) == "(",
-        "for" => tokens.text(index.saturating_add(1)) == "<",
+    let (name, next) = (tokens.text(index), tokens.text(index.saturating_add(1)));
+    match name {
+        "fn" => next == "(",
         "const" | "static" => true,
-        _ => false,
+        "{" => {
+            let around = tokens.get(index).and_then(|it| it.around);
+            tokens.before(index, 1) == ";" && around.is_some_and(|open| tokens.text(open) == "[")
+        }
+        _ if name.starts_with('\'') => !name.ends_with('\'') && !is_snake_case(name),
+        _ => next == "!" && is_name(name),
     }
 }
 
