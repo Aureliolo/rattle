@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Accessible primitive components: dialog, popover, menu, tabs,
-//! accordion, slider, switch, tooltip, select, combobox, command palette and toast. Each is a plain
+//! accordion, slider, switch, tooltip, select, combobox, command palette, menu bar and toast. Each is a plain
 //! state value with a `key` method for the keyboard and a view that builds
 //! an element tree with the roles, states and relations a screen reader
 //! needs, so an app gets keyboard use, focus and announcements right by
@@ -23,6 +23,7 @@ pub mod command_palette;
 pub mod dialog;
 pub mod key;
 pub mod menu;
+pub mod menubar;
 mod part;
 pub mod popover;
 pub mod roving;

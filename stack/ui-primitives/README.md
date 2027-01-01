@@ -18,6 +18,7 @@ Moving focus belongs to the renderer. What a `key` method returns depends on the
 | [`src/dialog.rs`](src/dialog.rs) | A modal dialog: Tab and Shift+Tab stay inside, Escape closes, focus goes back to the opener |
 | [`src/popover.rs`](src/popover.rs) | A button and a panel; Escape or a click outside closes it |
 | [`src/menu.rs`](src/menu.rs) | A menu button: arrows go round the items, Home/End, typeahead, Enter chooses, Escape and Tab close, even with every item disabled |
+| [`src/menubar.rs`](src/menubar.rs) | A named row of menus: Left/Right move between names or open the next menu, Down opens at the first item, Up at the last |
 | [`src/tabs.rs`](src/tabs.rs) | Tabs: Left/Right select and go round, only the selected tab takes Tab, other panels hidden |
 | [`src/accordion.rs`](src/accordion.rs) | Headings with buttons that show or hide named regions, one or several open |
 | [`src/slider.rs`](src/slider.rs) | A whole-number slider: arrows, Page Up/Down, Home/End, clamped and snapped to steps |
@@ -75,6 +76,32 @@ may go to a suitable element there instead.
 The [rendering example](examples/command_palette.rs) shows the whole
 list with no argument, the filtered list with an argument such as
 `open`, and the empty state with a query matching nothing.
+
+## Menu bar
+
+`Menubar::new` takes an ID prefix and the names of the menus, each with
+its own list of (label, disabled) commands. Give `view` a name for the
+whole bar. This is a widget in the app's view, not a platform menu bar.
+
+Pass each key with the renderer's actual `Focus` (menu title or command)
+and cancel the default key action when `Reply::handled` is true. In a
+right-to-left view, swap `Key::Left` and `Key::Right` before passing
+them on. Send title clicks to `click_menu` and command
+clicks to `click_item`. Render before applying a returned focus target;
+if `chose` is set, run the command at that zero-based (menu, item) pair.
+Disabled commands can receive focus but cannot be chosen.
+
+Tab and Shift+Tab use the renderer's default focus movement. The bar
+keeps one Tab stop: the active command in an open popup, or the current
+title when no command has focus. If focus lands on a title other than
+the current Tab stop, Tab makes that title the stop and closes any
+old popup. Report focus leaving the bar to `leave`. From a popup
+command, the popup must stay open until focus moves, rather than
+closing between keydown and the default action.
+If a terminal page has no other Tab stop, focus may wrap to the same
+command without a focus event. Escape then closes the popup and
+returns focus to its title. Also call `leave` on an outside click.
+Hovering over another title does not switch the open menu.
 
 ## Tests
 

@@ -9,6 +9,7 @@ mod combobox;
 mod command_palette;
 mod dialog;
 mod menu;
+mod menubar;
 mod popover;
 mod roving;
 mod select;

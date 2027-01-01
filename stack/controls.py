@@ -1555,9 +1555,7 @@ CONTROLS = [
      'a11y::widget_roles_are_named_and_tabs_say_which_is_selected'),
     ('ui-primitives', 'ui-primitives/src/dialog.rs', '                next_focus(&stops, focus, key == Key::BackTab)', '                next_focus(&focus_order(page), focus, key == Key::BackTab)', ('dialog::focus_is_trapped_inside_and_returned_on_close', 'command_palette::the_dialog_starts_on_search_traps_tab_and_restores_its_opener')),
     ('ui-primitives', 'ui-primitives/src/dialog.rs', '        self.opener.take()', '        self.opener.clone()', ('dialog::an_open_dialog_is_a_named_modal_in_the_tree', 'command_palette::the_dialog_starts_on_search_traps_tab_and_restores_its_opener')),
-    ('ui-primitives', 'ui-primitives/src/menu.rs',
-     '.attr("tabindex", if active { "0" } else { "-1" })', '.attr("tabindex", "0")',
-     'menu::the_tree_has_a_button_a_menu_and_its_items'),
+    ('ui-primitives', 'ui-primitives/src/menu.rs', '.attr("tabindex", if active { "0" } else { "-1" })', '.attr("tabindex", "0")', ('menu::the_tree_has_a_button_a_menu_and_its_items', 'menubar::tab_from_a_popup_uses_neighboring_controls', 'menubar::the_tree_names_the_bar_and_one_popup_with_no_extra_tab_stops')),
     ('ui-primitives', 'ui-primitives/src/menu.rs',
      '            (Key::Tab | Key::BackTab, _) => {\n                self.close();\n                Reply::default()', '            (Key::Tab | Key::BackTab, _) => {\n                self.close();\n                Reply::focus(Target::Trigger)',
      'menu::choosing_or_escape_closes_and_returns_focus_to_the_button'),
@@ -11075,6 +11073,13 @@ CONTROLS = [
     ('ui-primitives', 'ui-primitives/src/command_palette.rs', 'if start == next {', 'if false {', 'command_palette::the_view_names_the_box_links_groups_and_announces_the_count'),
     ('ui-primitives', 'ui-primitives/src/command_palette.rs', '(words.matches)(matches.len())', '(words.matches)(0)', ('command_palette::the_view_names_the_box_links_groups_and_announces_the_count', 'command_palette::typing_filters_groups_and_arrows_skip_disabled_matches_then_enter_runs')),
     ('ui-primitives', 'ui-primitives/src/command_palette.rs', '.attr("aria-live", "polite")', '', ('command_palette::the_view_names_the_box_links_groups_and_announces_the_count', 'command_palette::typing_filters_groups_and_arrows_skip_disabled_matches_then_enter_runs', 'command_palette::no_results_or_only_disabled_results_cannot_run_a_command')),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', 'step_by(self.menus.len(), at, key, Orientation::Horizontal, true, |_| false)', 'step_by(self.menus.len(), at, match key { Key::Left => Key::Right, Key::Right => Key::Left, other => other }, Orientation::Horizontal, true, |_| false)', 'menubar::horizontal_arrows_wrap_and_switch_the_open_menu'),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', 'handled: true, ..Reply::default()', 'handled: false, ..Reply::default()', ('menubar::horizontal_arrows_wrap_and_switch_the_open_menu', 'menubar::title_keys_and_clicks_keep_the_bar_state_in_step')),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', 'if self.open() != Some(menu) {', 'if false {', 'menubar::disabled_and_stale_items_do_not_run_a_command'),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', 'let stop = at == self.current && menu.active().is_none();', 'let stop = at == self.current;', ('menubar::the_tree_names_the_bar_and_one_popup_with_no_extra_tab_stops', 'menubar::tab_from_a_popup_uses_neighboring_controls')),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', '            // The focused item must stay in the Tab order until focus moves.\n            return Reply::default();', '            self.leave();\n            return Reply::default();', ('menubar::tab_from_a_popup_uses_neighboring_controls', 'menubar::title_keys_and_clicks_keep_the_bar_state_in_step')),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', 'if matches!(from, Focus::Menu(_)) && (at != self.current || self.menus[at].1.active().is_some()) {', 'if false {', 'menubar::tab_from_a_title_restores_its_anchor_before_moving_focus'),
+    ('ui-primitives', 'ui-primitives/src/menubar.rs', '                self.leave();\n                self.current = at;', '                self.current = at;\n                self.leave();', 'menubar::tab_from_a_title_restores_its_anchor_before_moving_focus'),
 ]
 
 
