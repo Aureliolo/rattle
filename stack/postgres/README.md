@@ -2,7 +2,7 @@
 
 A blocking PostgreSQL client for the Rattle back end, on `std::net`. It connects, signs in with SCRAM-SHA-256, runs statements through the extended query protocol, copies data in and out in text format, listens on channels and delivers their notifications (`LISTEN`/`NOTIFY`), and ends the session in order. Every decision lives in pure modules with no I/O (`message`, `frontend`, `scram`, `login`, `exchange`, `copy`, `row`, `param`, `value`, `reuse`, `upgrade`, `notify`), so they can be proved; what remains in `lib.rs` is a small amount of trusted I/O (the socket, the deadlines, the system's random bytes on Unix).
 
-**TLS is on only when you ask for it** (`Config::tls`, below). Without it everything, the password proof included, crosses the network readable, so use that on a private network, never across the internet. A server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent.
+**TLS is on only when you ask for it** (`Config::tls`, below). Without it everything, the password proof included, crosses the network readable, so use that on a private network, never across the internet. A server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent. The one thing sent as it is is a short-lived [sign-in token](#sign-in-tokens) of a managed database, inside TLS.
 
 ```rust
 use postgres::{Config, Connection, Options};
@@ -32,6 +32,7 @@ db.close()?;
 | `transaction` | `BEGIN`, and a guard that `ROLLBACK`s when dropped. `commit` says `RolledBack` when the transaction had failed and the server rolled it back instead. One inside another is refused |
 | `run_transaction` | Runs a function in a transaction and commits, and runs it again when the server ended the transaction because it met another one. See [below](#transactions-that-run-again) |
 | `Config::tls`, `Tls` | TLS 1.3 with the certificate checked. See "TLS" below |
+| `Connection::connect_with_token`, `Pool::with_token` | Sign in with a [sign-in token](#sign-in-tokens) that your function makes, in place of a password |
 | `copy_from_stdin`, `copy_to_stdout` | `COPY ... FROM STDIN` and `COPY ... TO STDOUT` in text format (chapter 55 of the protocol docs; see [COPY](#copy)) |
 | `CopyIn` | The guard of a `COPY FROM STDIN`: `write` sends `CopyData`, `finish` sends `CopyDone` and gives the count from the `COPY n` tag, `fail` aborts with `CopyFail`. Dropping it without either aborts it too |
 | `CopyOut` | The data of a `COPY TO STDOUT` and its command tag; `rows_affected` reads the count |
@@ -231,6 +232,23 @@ SCRAM-SHA-256 as in RFC 5802 with the details of RFC 7677 and the PostgreSQL doc
 - when a password was given and there is no TLS, a server that says `AuthenticationOk` at once and never starts SCRAM is an error too (`Error::Auth`): nothing else shows that it is the server that was meant. With TLS the certificate has shown it, and with no password given a server that trusts the connection is as good as before.
 
 Not done: SASLprep (RFC 4013/7613). The password is used as its UTF-8 bytes. For an ASCII password that is identical. For one with characters that SASLprep would change (such as a no-break space or a compatibility form), the proof differs from the server's and sign-in fails with `28P01`; it never succeeds wrongly. The user name is sent empty in the SCRAM message, as libpq does: PostgreSQL takes it from the start-up message. Channel binding (`SCRAM-SHA-256-PLUS`) is not done: the client never asks for it, so it sends `n,,` as before. With TLS and a checked certificate the server is already known; binding would also tie the password proof to this TLS connection.
+
+## Sign-in tokens
+
+Managed databases also take a short-lived token in place of a password, and ask for it in clear text. `Connection::connect_with_token` and `Pool::with_token` take the function that makes one:
+
+```rust
+let config = Config::new(host, 5432, "app").tls(roots);
+let make = move || fresh_token().map_err(|_| "no token");
+let mut db = Connection::connect_with_token(&config, &Options::default(), make)?;
+```
+
+- A token needs TLS. Both refuse a `Config` without `Config::tls` or with a password, before they connect.
+- It is made after the certificate has been checked and only when the server asks for clear text. A server that asks for SCRAM or MD5 doesn't get it.
+- Every new connection asks for a new one, those of a `Pool` too, so a token that has run out is never used again. The function runs on the thread that connects: the connect deadline can't stop it, but the time it takes counts.
+- A password is still never sent in clear text, inside TLS either.
+
+[`db-token`](../db-token/README.md) makes the tokens of AWS. **Nobody has run this against a managed database yet.**
 
 ## Base64 for SCRAM
 

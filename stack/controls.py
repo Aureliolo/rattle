@@ -35,6 +35,16 @@ STACK = os.path.dirname(os.path.abspath(__file__))
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    ('object-store', 'object-store/src/sigv4.rs', 'service, host, expires, UNSIGNED_PAYLOAD)', 'service, host, expires, EMPTY_PAYLOAD)', ('a_presigned_get_carries_the_session_token_and_signs_it', 'a_presigned_get_of_the_documented_request_is_signed_right')),
+    ('postgres', 'postgres/src/lib.rs', 'if config.tls.is_none() {', 'if config.tls.is_none() && config.port == 0 {', 'a_token_without_tls_or_next_to_a_password_is_refused_before_connecting'),
+    ('postgres', 'postgres/src/lib.rs', 'if config.password.is_some() {\n        return Err', 'if false {\n        return Err', 'a_token_without_tls_or_next_to_a_password_is_refused_before_connecting'),
+    ('postgres', 'postgres/src/pool.rs', 'Connection::connect_as(&shared.config, &options, shared.token.as_ref())', 'Connection::connect_as(&shared.config, &options, shared.token.as_ref().filter(|_| false))', 'secure::a_pool_signs_its_connections_in_with_the_token'),
+    ('postgres', 'postgres/src/login.rs', 'let Some(source) = &self.token else {', 'let password = self.password.clone().map(|p| -> TokenSource { std::sync::Arc::new(move || Ok(p.clone())) });\n                let Some(source) = self.token.as_ref().or(password.as_ref()) else {', ('a_clear_text_or_md5_password_request_is_refused_and_says_why', 'a_clear_text_request_is_refused_and_the_password_is_never_sent', 'secure::a_password_is_not_sent_in_clear_text_inside_tls_either')),
+    ('postgres', 'postgres/src/login.rs', '                if token.is_empty() {', '                if false {', 'a_token_that_cannot_be_made_or_sent_ends_the_sign_in'),
+    ('db-token', 'db-token/src/lib.rs', '            EMPTY_PAYLOAD,\n', '            if EMPTY_PAYLOAD.is_empty() { "" } else { sigv4::UNSIGNED_PAYLOAD },\n', ('the_dsql_tokens_are_the_published_ones', 'the_rds_token_is_the_published_one')),
+    ('db-token', 'db-token/src/lib.rs', 'if user == ADMIN {', 'if user != ADMIN {', ('the_dsql_tokens_are_the_published_ones', 'a_config_makes_the_token_for_its_own_host_port_and_user')),
+    ('db-token', 'db-token/src/lib.rs', 'move || self.rds(&host, port,', 'move || self.rds(&host, port.min(5432),', 'a_config_makes_the_token_for_its_own_host_port_and_user'),
+    ('db-token', 'db-token/src/lib.rs', "if host.len() > 253 || !host.contains('.') || !host.split('.').all(label) {", "if host.len() > 253 || !host.contains('.') || !host.split('.').any(label) {", 'what_cannot_be_right_is_refused'),
     ('postgres', 'postgres/src/lib.rs', 'if attempt >= attempts || !error', 'if attempt > attempts || !error', 'the_attempts_run_out_with_the_servers_error'),
     ('postgres', 'postgres/src/lib.rs', '|| !error.is_conflict() ||', '|| !matches!(error, Error::Server(_)) ||', 'any_other_error_rolls_back_and_does_not_run_again'),
     ('postgres', 'postgres/src/lib.rs', 'let clean = !self.unusable && self.tx == TxStatus::Idle;', 'let clean = !self.unusable;', 'a_rollback_that_fails_ends_it_with_the_first_error'),
@@ -4952,7 +4962,8 @@ CONTROLS = [
      "Err(tls::stream::ConnectError::Tls(e)) => return Err(Error::Tls(e)),", "Err(tls::stream::ConnectError::Tls(_)) => return Err(Error::Io(io::ErrorKind::Other)),",
      ("secure::a_pem_file_with_the_wrong_root_does_not_let_a_server_in",
       "secure::the_name_to_check_is_the_host_unless_another_is_given",
-      "secure::a_certificate_that_does_not_verify_is_refused_before_anything_is_sent")),
+      "secure::a_certificate_that_does_not_verify_is_refused_before_anything_is_sent",
+      "secure::no_token_is_made_for_a_server_whose_certificate_is_refused")),
     ("postgres", "postgres/src/lib.rs",
      "            return Error::Tls(tls);", "            let _ = tls;",
      ("secure::a_connection_cut_without_close_notify_is_an_error_and_the_connection_unusable",

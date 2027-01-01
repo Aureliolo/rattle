@@ -13,7 +13,8 @@
 //! roots and the host name, and a server that does not do TLS is an error,
 //! never a fall back to plain text. Without `Config::tls` the connection is
 //! plain: use that on a private network only. Clear-text and MD5 password
-//! requests are refused.
+//! requests are refused. A sign-in token of a managed database
+//! (`Connection::connect_with_token`) answers a clear-text request, inside TLS only.
 //!
 //! Everything it decides is in the pure modules: `message` decodes what the
 //! server sends, `frontend` writes what we send, `scram` and `login` sign
@@ -85,6 +86,7 @@ use login::{Login, Step};
 use message::{Backend, Decoder};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -106,6 +108,11 @@ pub type NonceSource = fn(&mut [u8]) -> io::Result<()>;
 pub fn urandom(buf: &mut [u8]) -> io::Result<()> {
     crypto::random::fill(buf).map_err(io::Error::other)
 }
+
+/// Makes the sign-in token for one connection, or says why it can't. It runs on the thread that connects, once for each
+/// connection whose server asks for one. The connect deadline doesn't stop it, but the time it takes counts.
+/// (The two unwind bounds keep `Login` and `Pool` as unwind-safe as they were without a token.)
+pub type TokenSource = Arc<dyn Fn() -> Result<String, &'static str> + Send + Sync + UnwindSafe + RefUnwindSafe>;
 
 /// Where and who. The password is kept out of `Debug`.
 #[derive(Clone)]
@@ -472,12 +479,42 @@ pub struct Connection {
     channels: Vec<String>,
 }
 
+/// Why a sign-in token can't be used with `config`, before anything is connected.
+pub(crate) fn check_token(config: &Config) -> Result<(), Error> {
+    if config.tls.is_none() {
+        return Err(Error::BadRequest("a sign-in token is sent as it is, so it needs TLS (Config::tls)"));
+    }
+    if config.password.is_some() {
+        return Err(Error::BadRequest("a sign-in token and a password were both given"));
+    }
+    Ok(())
+}
+
 impl Connection {
     /// Connects and signs in.
     pub fn connect(config: &Config, options: &Options) -> Result<Connection, Error> {
+        Connection::connect_as(config, options, None)
+    }
+
+    /// Connects and signs in with a short-lived token in place of a password, as the managed databases of the clouds
+    /// take one. `token` is asked for it only once the certificate has been checked and the server asks for clear
+    /// text. The token goes to the server as it is, so this needs TLS: it refuses a `config` without `Config::tls`, or
+    /// with a password, before it connects.
+    pub fn connect_with_token(
+        config: &Config,
+        options: &Options,
+        token: impl Fn() -> Result<String, &'static str> + Send + Sync + UnwindSafe + RefUnwindSafe + 'static,
+    ) -> Result<Connection, Error> {
+        Connection::connect_as(config, options, Some(&(Arc::new(token) as TokenSource)))
+    }
+
+    pub(crate) fn connect_as(config: &Config, options: &Options, token: Option<&TokenSource>) -> Result<Connection, Error> {
         // The TLS settings are checked first: a name that no certificate can be for is refused before any
         // connection is made.
         let secure = config.tls.as_ref().map(|tls| secure_config(config, tls)).transpose()?;
+        if token.is_some() {
+            check_token(config)?;
+        }
         let deadline = Instant::now().checked_add(options.connect_timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
         let startup = {
             let mut pairs = vec![("user", config.user.as_str()), ("client_encoding", "UTF8")];
@@ -528,7 +565,10 @@ impl Connection {
         let mut wire = Wire { transport, decoder: Decoder::new(options.max_message.min(login::MAX_MESSAGE)) };
         wire.write(&startup, deadline)?;
         let mut notifications = notify::Queue::new(options.max_notifications, options.max_notification_bytes);
-        let mut login = Login::new(config.password.clone(), options.nonce, options.max_iterations);
+        let mut login = match token {
+            Some(token) => Login::with_token(token.clone(), options.nonce, options.max_iterations),
+            None => Login::new(config.password.clone(), options.nonce, options.max_iterations),
+        };
         login.min_iterations = options.min_iterations;
         let tx = loop {
             let message = match wire.read_message(deadline)? {
