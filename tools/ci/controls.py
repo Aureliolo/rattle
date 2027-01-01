@@ -79,10 +79,10 @@ CONTROLS = [
     (CI + "proof_reuse.py", "2 * option(\"optimize_too\")", "option(\"optimize_too\")",
      "test_proof_reuse", "test_bazel_variants_and_globs"),
     # --- plan.py: the mounts' source must select the AnTT proofs job
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.spec_checks or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.spec_checks or self.rechecked or self.full),',
      "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
     # --- plan.py: the everyday spec-checks project must select it too, and the job must check it with no axiom
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.rechecked or self.full),',
      "test_plan", ("test_the_everyday_spec_checks_select_the_library_check_and_no_antt_test",
                    "test_the_everyday_spec_checks_rule_and_the_unread_rule_meet_without_taking_from_each_other",
                    "test_a_green_ci_ok_needs_the_everyday_spec_checks_checked_never_a_silent_skip")),
@@ -91,7 +91,7 @@ CONTROLS = [
     (WF, '          if got != ("accepted", [], []):\n', '          if False:\n',
      "test_plan", "test_the_antt_job_checks_the_everyday_spec_checks_with_the_checker_it_built"),
     # --- plan.py: the PostgreSQL crate must select it too, for the framing proof, and the job must check that proof
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.spec_checks or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.spec_checks or self.rechecked or self.full),',
      "test_plan", ("test_the_postgres_crate_selects_the_library_check_and_no_antt_test",
                    "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip",
                    "test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other")),
@@ -2686,6 +2686,9 @@ CONTROLS = [
     # A miss is said again at the end, where the log of CI still shows it.
     (CI + "controls.py", "    for line in said + missed:\n        print(line)\n", "",
      "test_controls_choice", ("test_a_miss_is_named_again_at_the_end", "test_a_miss_by_another_failing_test_shows_what_it_said")),
+    # A change to the logic alone does not run the job in which the proved kernel rechecks its proofs.
+    (CI + "plan.py", "self.rechecked = " + "True", "pass",
+     "test_plan", "test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check"),
     # A miss shows the end of the output, which is that of the tests that were to fail.
     (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
      "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),

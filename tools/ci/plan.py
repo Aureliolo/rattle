@@ -61,6 +61,9 @@ ANTT_MOUNTS = re.compile(r"^rattle/(reference/mounts/|compiler/[^/]+/(.*/)?src/)
 # The PostgreSQL crate: the AnTT job also checks its proof about the first message in a buffer (src/framing), which is written
 # after the decoder by hand, so a change to either selects it. Prose does not.
 ANTT_POSTGRES = re.compile(r"^stack/postgres/(?!.*\.md$)")
+# The Rattle logic, the reference front end and the compiler backend: the AnTT job has the proved kernel recheck what antt
+# admits of their proofs (.github/scripts/recheck_proved.sh). Prose does not.
+ANTT_RECHECKED = re.compile(r"^rattle/(logic|reference|compiler/backend)/(?!.*\.md$)")
 # The second-spec checks under rattle/benchmarks/everyday/: the AnTT job checks them with the release checker. Prose does not.
 ANTT_SPEC_CHECKS = re.compile(r"^rattle/benchmarks/everyday/spec-checks/(?!.*\.md$)")
 # Paths that reach proofs (tools/proofs/reach.py: antt builds the checker that every proof runs, the models are read by a
@@ -149,6 +152,7 @@ class Plan:
         self.mounts = False            # the reference mounts, and what they are generated from, changed
         self.postgres = False          # the PostgreSQL crate, and so its framing proof, changed
         self.spec_checks = False       # the second-spec checks under rattle/benchmarks/everyday/ changed
+        self.rechecked = False         # proofs that the proved kernel rechecks changed
         self.antt_any = False
         self.stack_files = []
         self.bazel_pkgs = set()
@@ -257,6 +261,8 @@ class Plan:
             self.mounts = True
         if ANTT_SPEC_CHECKS.match(path):
             self.spec_checks = True
+        if ANTT_RECHECKED.match(path):
+            self.rechecked = True
         pkg = bazel_package(path, self.root)
         why = unread.reason(path, self.root_build(), pkg, self.labels, self.tree)
         if why:
@@ -302,7 +308,7 @@ class Plan:
         slow = [c for c in crates if c not in fast]
         run = bool(crates) or self.antt_any or self.antt_lib or bool(self.full)
         return {"run": run, "all": bool(self.antt_all or self.full), "crates": crates, "fast": sorted(fast), "slow": sorted(slow),
-                "lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full), "seconds": round(sum(sec(c) for c in crates))}
+                "lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full), "seconds": round(sum(sec(c) for c in crates))}
 
     def stack(self, everything):
         """Which stack crates to test, whether controls run, on how many parts."""
