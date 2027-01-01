@@ -14,6 +14,7 @@ d") => {
     };
 }
 
+#[macro_use]
 mod unix;
 
 fn main() {
@@ -23,4 +24,11 @@ b"
     );
     println!("{} {}", text.len(), text);
     println!("{}", unix::call());
+    println!(
+        "{}",
+        from_unix!(
+            "e
+f"
+        )
+    );
 }

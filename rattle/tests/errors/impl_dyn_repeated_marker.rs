@@ -16,6 +16,17 @@ impl dyn Named + Send {
     }
 }
 
+// The marker may come from a trait further up, and it may be `Sync` or `Unpin`.
+trait Shared: Sync {}
+
+trait Pinned: Unpin {}
+
+trait Far: Shared + Pinned {}
+
+impl dyn Far + Sync {}
+
+impl dyn Far + Unpin {}
+
 trait Which {
     fn which(&self) -> u8;
 }

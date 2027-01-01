@@ -7,3 +7,13 @@ pub fn call() -> u8 {
 d"
     )
 }
+
+macro_rules! from_unix {
+    ("e
+f") => {
+        1
+    };
+    ($($other:tt)*) => {
+        2
+    };
+}
