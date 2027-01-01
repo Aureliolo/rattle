@@ -519,25 +519,28 @@ fn focus_index(node: &Node) -> Option<i32> {
 /// is also left out, even when it can be focused programmatically.
 pub fn focus_order(root: &Element) -> Vec<Path> {
     let mut stops = Vec::new();
-    collect_stops(root, false, &mut Vec::new(), &mut stops);
+    collect_stops(root, false, false, &mut Vec::new(), &mut stops);
     // Stable: equal tabindex values keep document order.
     stops.sort_by_key(|(index, _)| if *index > 0 { *index } else { i32::MAX });
     stops.into_iter().map(|(_, path)| path).collect()
 }
 
-fn collect_stops(element: &Element, first_summary: bool, path: &mut Path, out: &mut Vec<(i32, Path)>) {
+fn collect_stops(element: &Element, in_disabled_fieldset: bool, first_summary: bool, path: &mut Path, out: &mut Vec<(i32, Path)>) {
     let Element::Node(node) = element else {
         return;
     };
     if hidden(node) {
         return;
     }
-    if let Some(index) = tab_stop(node, first_summary) {
+    let disabled = in_disabled_fieldset && matches!(node.tag(), "input" | "button" | "select" | "textarea" | "fieldset");
+    if !disabled && let Some(index) = tab_stop(node, first_summary) {
         out.push((index, path.clone()));
     }
     // Only the first summary is shown when details is closed.
     let mut needs_summary = node.tag() == "details";
     let closed = needs_summary && !flag(node, "open");
+    let fieldset = node.tag() == "fieldset" && flag(node, "disabled");
+    let mut needs_legend = fieldset;
     for (position, child) in node.children().iter().enumerate() {
         let summary = needs_summary && matches!(child, Element::Node(n) if n.tag() == "summary");
         if summary {
@@ -545,8 +548,14 @@ fn collect_stops(element: &Element, first_summary: bool, path: &mut Path, out: &
         } else if closed {
             continue;
         }
+        // The first legend is exempt from this fieldset, but not from an outer one.
+        let legend = needs_legend && matches!(child, Element::Node(n) if n.tag() == "legend");
+        if legend {
+            needs_legend = false;
+        }
+        let in_group = in_disabled_fieldset || (fieldset && !legend);
         path.push(position);
-        collect_stops(child, summary, path, out);
+        collect_stops(child, in_group, summary, path, out);
         path.pop();
     }
 }

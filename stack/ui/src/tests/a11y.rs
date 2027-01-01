@@ -194,6 +194,23 @@ fn explicit_hidden_labels_name_controls_without_exposing_hidden_nodes() {
 }
 
 #[test]
+fn a_disabled_fieldset_leaves_links_and_its_first_legend_in_the_tab_order() {
+    let page = el("fieldset", &[("disabled", "")], vec![
+        text(" "),
+        el("legend", &[], vec![
+            el("span", &[], vec![el("input", &[("type", "checkbox")], vec![])]),
+            el("fieldset", &[("disabled", "")], vec![el("input", &[], vec![])]),
+        ]),
+        el("button", &[("tabindex", "1")], vec![text("Save")]),
+        el("div", &[], vec![el("select", &[], vec![]), el("textarea", &[], vec![])]),
+        el("legend", &[], vec![el("input", &[], vec![])]),
+        el("fieldset", &[], vec![el("legend", &[], vec![el("button", &[], vec![])])]),
+        el("a", &[("href", "/help")], vec![text("Help")]),
+    ]);
+    assert_eq!(focus_order(&page), [vec![1, 0, 0], vec![6]]);
+}
+
+#[test]
 fn tabindex_does_not_make_hidden_inputs_tab_stops() {
     let page = el("main", &[], vec![
         el("input", &[("type", "hidden"), ("tabindex", "1")], vec![]),
@@ -283,6 +300,12 @@ fn an_unparseable_tabindex_keeps_default_focusability() {
         el("summary", &[("tabindex", "0")], vec![]),
     ]);
     assert_eq!(focus_order(&details), [vec![2]]);
+}
+
+#[test]
+fn a_fieldset_that_is_not_disabled_changes_no_tab_stop() {
+    let page = el("fieldset", &[], vec![el("legend", &[], vec![text("Name")]), el("input", &[], vec![])]);
+    assert_eq!(focus_order(&page), [vec![1]]);
 }
 
 #[test]
