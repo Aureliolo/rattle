@@ -724,7 +724,7 @@ def _ignored_by_git(folder):
 
 def _refuse_unreadable(path, error=None):
     """Stop at a folder that may not be read, or that gave ERROR to `_paths_below`, which leaves out what is in it."""
-    if not os.path.isdir(path):
+    if not os.path.isdir(path) and (not error or isinstance(error, NotADirectoryError)):  # False on a failing disk too
         return
     if not error:
         try:
