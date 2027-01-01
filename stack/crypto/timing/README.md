@@ -24,6 +24,7 @@ that needs Linux on x86-64, Python 3.11, Valgrind and `objdump`. It puts six sec
 each copy under Valgrind, and compares every instruction address and memory address from the start of `main`.
 
 ```sh
+cd stack/crypto/timing
 cargo-rattle build --release
 python3 timing_leaks.py --crate crypto:: --coverage target/release/sealing
 python3 timing_leaks.py --expect-leak target/release/leaky
