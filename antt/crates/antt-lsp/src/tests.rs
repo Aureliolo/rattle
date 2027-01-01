@@ -1969,7 +1969,7 @@ fn what_a_glob_brings_has_a_key_of_its_own() {
 
 #[test]
 fn uris_and_paths() {
-    use crate::server::{path_to_uri, uri_to_path};
+    use crate::server::{path_to_uri, path_to_uri_for, uri_to_path, uri_to_path_for};
     assert_eq!(uri_to_path("file:///a/b%20c.antt"), "/a/b c.antt");
     // (RFC 8089 §2: the authority may be left out, empty or `localhost`, and all three name the same file)
     assert_eq!(uri_to_path("file:/a/b%20c.antt"), "/a/b c.antt");
@@ -1979,7 +1979,15 @@ fn uris_and_paths() {
     assert_eq!(uri_to_path("FiLe://LocalHost/A%20B.antt"), "/A B.antt");
     // a file on another host is no local path, least of all a relative one
     for other in ["file://server/a/b.antt", "file://localhosts/a.antt"] {
-        assert_eq!(uri_to_path(other), other);
+        assert_eq!(uri_to_path_for(other, false), other);
+    }
+    // on Windows it is a share's path, and the address of that path is the one it came from
+    let there = "file://server/share/a%20b.antt";
+    assert_eq!(uri_to_path_for(there, true), "//server/share/a b.antt");
+    assert_eq!(path_to_uri_for(&uri_to_path_for(there, true), true), there);
+    // (no host name: it would name a device)
+    for device in ["file://./pipe/x", "file://%3F/C:/x", "file://a%5Cb/x"] {
+        assert_eq!(uri_to_path_for(device, true), device);
     }
     assert_eq!(uri_to_path("untitled:Untitled-1"), "untitled:Untitled-1");
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
@@ -2014,16 +2022,16 @@ fn a_uri_has_no_dot_segments() {
     }
 }
 
-/// Two leading slashes are not an empty segment: POSIX leaves `//` to the system, and Windows names a share host.
+/// Two leading slashes name a share host on Windows. Elsewhere they are one, since VS Code refuses `file:////x`.
 #[test]
-fn leading_double_slash_is_kept() {
-    use crate::server::{path_to_uri, path_to_uri_for, uri_to_path};
+fn a_leading_double_slash_is_a_host_on_windows() {
+    use crate::server::{path_to_uri, path_to_uri_for};
     let posix_cases = [
-        ("//x", "file:////x"),
-        ("//x/a/../b.antt", "file:////x/b.antt"),
-        ("//x/./a//b.antt", "file:////x/a/b.antt"),
-        ("//x/b c.antt", "file:////x/b%20c.antt"),
-        ("//", "file:////"),
+        ("//x", "file:///x"),
+        ("//x/a/../b.antt", "file:///x/b.antt"),
+        ("//x/./a//b.antt", "file:///x/a/b.antt"),
+        ("//x/b c.antt", "file:///x/b%20c.antt"),
+        ("//", "file:///"),
         ("///a/b.antt", "file:///a/b.antt"),
     ];
     let windows_cases = [
@@ -2049,6 +2057,9 @@ fn leading_double_slash_is_kept() {
         (r"\\server\share", "file://server/share"),
         ("//x", "file://x"),
         ("///a/b.antt", "file:///a/b.antt"),
+        (r"C:\d\..\..\f.antt", "file:///C%3A/f.antt"),
+        (r"\\?\C:\d\f.antt", "file:///C%3A/d/f.antt"),
+        (r"\\?\UNC\server\share\f.antt", "file://server/share/f.antt"),
     ];
     for (path, uri) in posix_cases {
         assert_eq!(path_to_uri_for(path, false), uri, "posix: {path}");
@@ -2064,7 +2075,5 @@ fn leading_double_slash_is_kept() {
         for (path, uri) in posix_cases {
             assert_eq!(path_to_uri(path), uri, "{path}");
         }
-        assert_eq!(uri_to_path(&path_to_uri("//x/b c.antt")), "//x/b c.antt");
-        assert_eq!(uri_to_path(&path_to_uri("//x")), "//x");
     }
 }

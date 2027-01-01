@@ -635,12 +635,14 @@ fn the_stopwatch_counts_work_and_not_waiting() {
     #[cfg(target_os = "macos")]
     assert!(used_so_far().is_some(), "missing macOS thread clock");
     if used_so_far().is_some() {
+        // Another thread of this process computes while this one waits for it: a clock of the whole process counts that.
+        let other = std::thread::spawn(move || work_for(some * 15));
         let watch = OnCpu::start();
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        other.join().expect("the other thread computes to its end");
         let asleep = watch.elapsed();
         assert!(
             asleep < some * 5,
-            "[needs a calm machine] a sleep of 300 ms counted as {asleep:?}"
+            "[needs a calm machine] a wait for 300 ms of another thread's work counted as {asleep:?}"
         );
     }
 }
