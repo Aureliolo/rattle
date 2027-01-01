@@ -10565,6 +10565,9 @@ CONTROLS = [
     ("mail", "mail/src/smtp.rs",
      "Err(Error::Server(code, _)) => Err(Error::Server(code, \"the server refused AUTH PLAIN\".to_string()))", "Err(Error::Server(code, text)) => Err(Error::Server(code, text))",
      "a_refused_sign_in_keeps_the_code_and_not_the_servers_words"),
+    ("ui", "ui/src/a11y.rs",
+     'Some("mixed") if *role == Role::CheckBox => Checked::Mixed,', 'Some("mixed") if *role == Role::CheckBox => Checked::False,',
+     'a11y::a_mixed_checkbox_does_not_read_as_unchecked'),
 ]
 
 
