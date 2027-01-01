@@ -70,6 +70,7 @@ fn main() {
 |---|---|
 | The event is not JSON, or does not fit the input type | An error of type `BadEvent`. In a type declared with `record!` or `wire_struct!`, a field that is missing or does not fit is named, the innermost one. An unknown key is not named, and at the top level the error has no field |
 | The handler returns `Err(HandlerError(reason))` | An error of type `HandlerError` with the reason, so keep internal details out of it |
+| The output as JSON exceeds 6 MiB, including quotes and escapes | An error of type `HandlerError` |
 | A number in the output is NaN or infinite | `null`, as `json::encode` writes it everywhere. A reader takes it back with an `Option<f64>` field. If you want an error instead, check `is_finite()` and return `Err` |
 | The handler panics | The process ends, so return `Err` instead |
 

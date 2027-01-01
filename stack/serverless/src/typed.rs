@@ -3,6 +3,7 @@
 //! Owns: what the caller is told when there is no answer.
 //! Never absorbs: the runtime loop, which is `runtime`'s.
 
+use crate::event::MAX_ANSWER;
 use crate::runtime::failure;
 use json::Wire;
 
@@ -16,5 +17,9 @@ pub struct HandlerError(pub &'static str);
 pub(crate) fn call<I: Wire, O: Wire>(event: &str, handler: impl Fn(I) -> Result<O, HandlerError>) -> Result<String, String> {
     let input = json::from_str(event).map_err(|unreadable| failure("BadEvent", &format!("{unreadable:?}")))?;
     let output = handler(input).map_err(|HandlerError(reason)| failure("HandlerError", reason))?;
-    Ok(json::to_string(&output))
+    let text = json::to_string(&output);
+    if text.len() > MAX_ANSWER {
+        return Err(failure("HandlerError", "the JSON answer exceeds 6 MiB"));
+    }
+    Ok(text)
 }

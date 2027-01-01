@@ -16,7 +16,7 @@ use server::Handler;
 use std::io::{self, Cursor, Read, Write};
 
 /// The largest answer Lambda takes from a function (6 MB).
-const MAX_ANSWER: usize = 6 * 1024 * 1024;
+pub(crate) const MAX_ANSWER: usize = 6 * 1024 * 1024;
 
 /// Why an event got no answer from the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
