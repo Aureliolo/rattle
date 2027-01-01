@@ -1296,9 +1296,13 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "                if self.unchanged(order):\n                    self.mark_foreign",
      "                if True:\n                    self.mark_foreign", "test_libc_image",
      ("test_no_marker_is_left_by_a_save_that_is_undone", "test_a_source_that_was_put_back_after_a_build_read_another_tries_the_short_way")),
-    # --- cargo-rattle: `status` does not read AnTT's comments, which in code can hide a foreign function
-    ("stack/cargo-rattle/cargo-rattle", "    blanked = _blank(text)\n", '    blanked = _blank(text, antt=file.suffix != ".rs")\n',
-     "test_status", "test_a_double_minus_or_a_brace_and_a_minus_in_code_hides_no_foreign_function"),
+    # --- cargo-rattle: `status` reads AnTT's comments only in AnTT's text: in code they can hide a foreign function
+    ("stack/cargo-rattle/cargo-rattle", '        elif finder and c == "{" and finder.opens():\n', '        elif finder and c == "{":\n',
+     "test_status", ("test_a_double_minus_or_a_brace_and_a_minus_in_code_hides_no_foreign_function",
+                     "test_what_reads_as_a_clause_or_as_its_end_hides_no_foreign_function",
+                     "test_a_label_with_the_name_of_a_clause_hides_no_foreign_function",
+                     "test_an_extern_block_that_the_scan_does_not_look_into_is_said",
+                     "test_an_operator_before_the_name_of_a_clause_hides_no_foreign_function")),
     # --- tests that a macro makes are not counted, and that is said
     ("stack/cargo-rattle/cargo-rattle", "                scan.item_calls += 1\n", "                pass\n",
      "test_prove_json", "test_tests_that_a_macro_makes_are_not_passed_over_in_silence"),
