@@ -260,13 +260,11 @@ impl<'a, 'p> Names<'a, 'p> {
     #[never_panics]
     fn is_new(&self, name: &'a str) -> bool {
         // The prelude has just one such name.
-        if name == "None" || self.has_more || self.items.has_unseen || self.local.contains(&name) {
-            return false;
-        }
-        match self.items.find(self.module, &[name], Want::Any) {
-            Found::Outside(path) => path == [name],
-            _ => false,
-        }
+        name != "None"
+            && !self.has_more
+            && !self.items.has_unseen
+            && !self.local.contains(&name)
+            && !self.items.may_have(self.module, name)
     }
 
     /// Most names are no constant's, so the crate's names are asked first.

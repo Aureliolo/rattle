@@ -466,6 +466,17 @@ fn empty() { return;; }
 END
 marked reachable.rs unreachable_code
 
+# A name that no crate here has is `std`'s, also behind a `*` import that leads to another crate through an own module.
+printf 'pub struct Kept;\n' > crates/lower.rs
+cat > behind.rs <<'END'
+mod above { pub use lower as it; }
+mod ends { use crate::above::it::*; fn help() {} fn all() { std::process::exit(0); help(); } }
+//                                                                                 ^
+END
+below=(lower=crates/lower.rs)
+marked behind.rs unreachable_code
+below=()
+
 # In a `.rt` file a proof may come after it.
 cat > proof.rt <<'END'
 pub fn one() -> u32
@@ -965,6 +976,48 @@ END
 below=(writes=crates/writes.rs)
 finds star.rs 'star.rs:5:73 warning: variable `Other` should have a snake case name [non_snake_case]'
 below=()
+
+# A module sees what its parent imports, by a `*` or by name, and the variants of an enum of its own.
+cat > parents.rs <<'END'
+mod by_star { use writes::inner::*; mod it { use super::*; fn unsure(it: u32) { match it { LIMIT => {} _ => {} } } } }
+mod by_name {
+    use std::f64::consts::PI;
+    mod it { use super::*; fn sure(it: f64) { match it { PI => {} Name => {} } } }
+//                                                                ^
+}
+mod of_enum {
+    pub enum Kind { One, Two }
+    use self::Kind::*;
+    fn sure(it: Kind) { match it { One => {} Two => {} } let Variant = 1; }
+//                                                           ^
+}
+END
+below=(writes=crates/writes.rs)
+marked parents.rs non_snake_case
+below=()
+
+# The usual prelude of a crate's own, with what a `*` brings in from `std`.
+cat > prelude.rs <<'END'
+mod prelude { pub use std::cmp::Ordering::*; }
+mod s { use crate::prelude::*; pub fn f(a: std::cmp::Ordering) -> u8 { match a { Less => 0, Equal => 1, Greater => 2 } } }
+fn main() { s::f(std::cmp::Ordering::Less); }
+END
+finds prelude.rs
+
+# Modules that import each other have many ways to each name, and a name that comes from a sibling is a constant all the same.
+{
+    echo '#![allow(unused)]'
+    for number in {0..7}; do
+        echo "pub use child$number::*;"
+        echo "mod child$number { use super::*; pub const LAST$number: u32 = $number;" \
+            "fn f(it: u32) { match it { LAST$(((number + 1) % 8)) => {} Other$number => {} } } }"
+    done
+} > siblings.rs
+others=()
+for number in {0..7}; do
+    others+=("siblings.rs:$((number * 2 + 3)):93 warning: variable \`Other$number\` should have a snake case name [non_snake_case]")
+done
+finds siblings.rs "${others[@]}"
 
 # The warning is for the crate's own code, and not for a crate below it. A `deny` makes it an error, also by the group, which
 # `unused` has no part in.

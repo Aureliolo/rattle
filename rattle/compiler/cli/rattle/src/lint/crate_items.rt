@@ -39,6 +39,8 @@ pub struct CrateItems<'a> {
     types: HashMap<(ItemId, &'a str), usize>,
     /// The names of all of the crate's own, wherever they are.
     pub names: HashSet<&'a str>,
+    /// The crate's own modules and named items.
+    own: HashSet<ItemId>,
     /// Those of the traits and the named impls, which work without being named.
     pub works_unnamed: HashSet<&'a str>,
     /// Whether it has a `Result` that is no alias.
@@ -125,6 +127,7 @@ impl<'a> CrateItems<'a> {
             methods: HashMap::new(),
             types: HashMap::new(),
             names: HashSet::new(),
+            own: HashSet::new(),
             works_unnamed: HashSet::new(),
             has_own_result: false,
             has_unseen: may_write_items(pages),
@@ -138,12 +141,14 @@ impl<'a> CrateItems<'a> {
         };
         for (position, page) in pages.iter().enumerate() {
             all.add_page(page);
-            for &Entry { item, .. } in &page.items {
+            all.own.insert(page.module.id());
+            for &Entry { item, module, .. } in &page.items {
                 let Some(name) = name_of(item) else {
                     continue;
                 };
                 let name = name.bare();
                 all.names.insert(name);
+                all.own.insert(module.child(name));
                 if matches!(item.kind(), ItemKind::Trait(_) | ItemKind::Impl(_)) {
                     all.works_unnamed.insert(name);
                 }
@@ -450,15 +455,13 @@ impl<'a> CrateItems<'a> {
             return Found::Nothing;
         };
         let (mut found, want) = (None, if is_last { want } else { Want::Holder });
-        let mut is_sure = true;
         for path in paths {
             let mut longer = path.clone();
             longer.push(name);
             // The glob itself has to lead somewhere, or it may have the name.
-            let Found::Here(holder) = self.find_within(module, path, Want::Holder, globs, steps) else {
+            let Found::Here(_) = self.find_within(module, path, Want::Holder, globs, steps) else {
                 return Found::Nothing;
             };
-            is_sure &= self.root_of(holder) == self.root_of(module);
             if let Found::Here(inner) = self.find_within(module, &longer, want, globs, steps) {
                 if found.is_some_and(|it| it != inner) {
                     return Found::Nothing;
@@ -468,10 +471,33 @@ impl<'a> CrateItems<'a> {
         }
         match found {
             Some(inner) => Found::Here(inner),
-            // A macro of another crate may have written it there.
-            None if !is_sure => Found::Nothing,
             None => Found::Outside(Vec::new()),
         }
+    }
+
+    /// Whether a name may mean something in `module`, for all that is known here. It may unless the module, and each
+    /// that `*` imports lead to from it, is the crate's own and lacks it.
+    #[never_panics]
+    pub fn may_have(&self, module: ItemId, name: &'a str) -> bool {
+        // Modules may import each other.
+        let (mut pending, mut seen) = (vec![module], HashSet::new());
+        while let Some(here) = pending.pop() {
+            if !seen.insert(here) {
+                continue;
+            }
+            let inner = here.child(name);
+            // In another crate a macro may have written the name.
+            if !self.own.contains(&here) || self.has(inner, Want::Any) || self.imports.contains_key(&inner) {
+                return true;
+            }
+            for path in self.globs.get(&here).into_iter().flatten() {
+                match self.find(here, path, Want::Holder) {
+                    Found::Here(holder) => pending.push(holder),
+                    _ => return true,
+                }
+            }
+        }
+        false
     }
 
     /// The functions that a call of a path in `module` may mean. The path may end in a type's function.
