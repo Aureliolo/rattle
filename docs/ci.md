@@ -449,10 +449,10 @@ maintainers. Signing the zip, and a release page that takes its Windows file fro
 `nightly.yml` runs on `main` once a night, only if `main` changed since its last green run: the compiler built from the tree
 (and stored in the cache), every test of Rattle in shards of about 90 minutes, and every Lean model. The proofs run too, a
 package at a time (below). `platforms.yml`
-(AnTT on Linux arm64, macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
+(AnTT on Linux arm64, macOS and Windows, and the tests of `stack/` and of `cargo-rattle` on macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
 a pull request only if it changes their own files. A red lane that counts opens or updates one issue, titled `CI lane red: NAME`,
-with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The Windows lanes of `platforms.yml` are
-experimental and open no issue. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
+with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The builds of AnTT on Windows are
+experimental and open no issue; the tests of `stack/` and `cargo-rattle` there do. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
 
 The job `variants` runs the groups of the library's variants that `rattle/tests/programs/variants.sh` does not run by
 itself, a few to a shard. A new group needs a shard: the repo check `variant-edits` (`tools/ci/variant_edits.py`) says so,

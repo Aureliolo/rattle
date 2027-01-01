@@ -1,7 +1,8 @@
 # AnTT on more platforms: each lane builds the release binary and checks the standard library.
+# And the tests of stack/ and of cargo-rattle on macOS and Windows; ci.yml runs them on Linux.
 # Nightly on main when main changed since the last green run, on a pull request only when it touches
 # this file, and by hand. A red lane that counts opens (or updates) one issue; it is closed when green again.
-# Windows is an unproved preview, so its lanes are experimental: a red one is a to-do and opens no issue.
+# Windows is an unproved preview, so its AnTT lanes are experimental: a red one is a to-do and opens no issue.
 name: platforms
 
 on:
@@ -98,10 +99,61 @@ jobs:
           cat err.txt
           if grep -q 'cannot tell which build it is' err.txt; then exit 1; fi
 
+  tests:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.changed != 'false' }}
+    permissions:
+      contents: read
+    name: stack and cargo-rattle (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS arm64, os: macos-latest, stack: stack/test.sh }
+          - { name: Windows x86-64, os: windows-latest, stack: 'stack\test.ps1' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      # Some files of rattle/ are links; without this, Windows checks them out as text
+      - name: Keep symlinks
+        run: git config --global core.symlinks true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tests of cargo-rattle read files of the compiler, of its library and of its tests
+          sparse-checkout: |
+            /*
+            !/antt/
+            !/x86-model/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python: "true"
+      # The tests of https don't get along with the LibreSSL of macOS
+      - name: Put OpenSSL first
+        if: ${{ runner.os == 'macOS' }}
+        run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      # The image's policy lets Windows' own TLS, which curl uses, offer P-384 and P-256 alone. The server of stack/tls takes
+      # X25519 and its hybrid alone, so they would share no group. To go when that server has P-256
+      - name: Let Windows offer X25519
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002 EccCurves @('curve25519', 'NistP256', 'NistP384') -Type MultiString
+      - name: Tests of stack/
+        env:
+          STACK_KEEP_GOING: "1" # test.ps1 lists every failure; test.sh stops at the first
+        run: |
+          rustc --version
+          ${{ matrix.stack }}
+      - name: Tests of cargo-rattle
+        # also when those of stack/ failed: one night names both
+        if: ${{ !cancelled() }}
+        run: python -B -m unittest discover -s stack/cargo-rattle/tests -p "test_*.py"
+
   # One issue per lane: opened when the lane is red, commented while it stays red, closed when it is green again.
   report:
     name: tell people when the lane is red
-    needs: [changed, build]
+    needs: [changed, build, tests]
     # A lane that runs into its time limit ends in the state the clock gives it, and that is red at night too.
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && contains(fromJSON('["success", "failure", "cancelled"]'), needs.build.result) }}
     runs-on: ubuntu-latest
@@ -118,12 +170,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          RESULT: ${{ needs.build.result }}
+          RESULTS: ${{ needs.build.result }} ${{ needs.tests.result }}
           EVENT: ${{ github.event_name }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # a person who cancels a run by hand has not found a fault; a run that the clock cancelled has
-          if [ "$RESULT" = cancelled ] && [ "$EVENT" != schedule ]; then echo "cancelled by hand: nothing to report"; exit 0; fi
+          case " $RESULTS " in *" cancelled "*) if [ "$EVENT" != schedule ]; then echo "cancelled by hand: nothing to report"; exit 0; fi;; esac
           state=red
-          if [ "$RESULT" = success ]; then state=green; fi
+          if [ "$RESULTS" = "success success" ]; then state=green; fi
           python3 -B tools/ci/lanes.py report --repo "$REPO" --title "CI lane red: platforms" --state "$state" --url "$URL" --sha "$SHA"

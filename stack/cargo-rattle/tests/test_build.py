@@ -1717,7 +1717,8 @@ class WindowsStarters(unittest.TestCase):
         for name in ("python.exe", "py.exe"):
             shutil.copy(sys.executable, self.project / name)
         system = os.environ.get("SystemRoot", "C:\\Windows")
-        self.path = ";".join([system + "\\System32", system])
+        # Without the folder above it: an installer that serves all users puts py.exe there
+        self.path = system + "\\System32"
 
     def start(self, program, path=None, cwd=None, argument="--version", **more):
         env = dict(os.environ, PATH=path if path is not None else self.path, **more)
