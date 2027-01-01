@@ -83,6 +83,17 @@ changes is a multiple of 16. `SpAlign.antt` has the cases, `tools/sp_tie.py` com
 
 `tools/scale.py` measures how the tool and `antt check` grow with the length of a function.
 
+## Keeping the words of the programs current
+
+The modules that hold a program's words are written by `tools/check_programs.py --write` from what a compiler builds, never by hand. Those of
+`main` (Linux and macOS), the mended `sum` and `largest` and the wrapping example are the words that the compiler of `test/mac-joined-3` at
+`3e22653e68` builds. `SumCode` and `LargestCode` stay as they are: they are the faulty words from before the mend of #192. The words of a call
+or a branch into the runtime move whenever the runtime changes size, so a compiler with the backend should be checked on every change:
+
+    RATTLE=/path/to/rattle python3 -I tools/check_programs.py --require
+
+`--require` makes a compiler without the ARM64 backend a failure, so that a skip is never read as a pass.
+
 ## The frame of every function (`Frame.antt`)
 
 `framed` is about a shape of code, not one program. The shape is what the ARM64 backend on the branch `test/mac-joined-3` writes around
