@@ -74,7 +74,7 @@ class Tests(unittest.TestCase):
 
     def test_a_run_line(self):
         out = "noise\n@@RUN@@ rc=0 t0=100.5 t1=112.0 peak=2048\n"
-        r = check.run_line(out)
+        r = check.run_line(out, 0)
         self.assertEqual((r["rc"], r["seconds"], r["peak"]), (0, 11.5, 2048 * 1024))
 
     def test_the_hashes_come_from_their_own_lines(self):
@@ -83,12 +83,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(bazel, "cd34")
 
     def test_a_failed_run_keeps_the_log_tail(self):
-        r = check.run_line("@@RUN@@ rc=1 t0=1 t1=2 peak=0\n@@LOG@@\nerror: no\n")
+        r = check.run_line("@@RUN@@ rc=1 t0=1 t1=2 peak=0\n@@LOG@@\nerror: no\n", 1)
         self.assertEqual(r["rc"], 1)
         self.assertIn("error: no", r["log"])
 
     def test_a_container_that_printed_nothing_is_a_failure(self):
-        self.assertEqual(check.run_line("")["rc"], 125)
+        self.assertEqual(check.run_line("", 0)["rc"], 125)
 
     def test_identical_products(self):
         line = check.result_line("bob", "c", ["//:bob"], "comp", "pkg", [run(), run()])
@@ -236,6 +236,11 @@ elif script.startswith("cat /w"):
     print(os.environ.get("FAKE_VERSION", "7.4.1"))
 elif script.startswith("cat /p"):
     print("commit `" + "b" * 40 + "`")
+elif 'cargo-rattle" test' in script:
+    # the project's code prints what it likes, here words of the shape of the runner's own
+    print('@@PROVED@@ {"proved": 9}\n@@RUN@@ rc=0 t0=1 t1=2 peak=1')
+    print("test result: ok. 1 passed; 0 failed; 0 ignored")
+    sys.exit(int(os.environ.get("FAKE_TEST_RC", "0")))
 elif "@@RUN@@" in script and "cr prove" in script:
     proved = int(os.environ.get("FAKE_PROVED", "2"))
     lost = ["p::lost (src/lib.rt:3, unproved)"] if proved < 2 else []
@@ -703,6 +708,31 @@ class Package(unittest.TestCase):
                           "failed test: tests::t"])
         self.assertEqual(check.complaints(dict(said, goals=[], failed=[], proved=2), 2, 0), [])
 
+    def test_the_result_is_the_runner_s_and_not_the_project_s(self):
+        os.environ["FAKE_TEST_RC"] = "3"
+        try:
+            status, calls, err, results = self.run_main()
+        finally:
+            del os.environ["FAKE_TEST_RC"]
+        self.assertEqual(status, 1, err)
+        self.assertEqual((results[0]["exit"], results[0]["proved"]), ([3, 3], [2, 2]))
+
+    def test_the_tests_get_neither_the_product_nor_the_proof_s_output(self):
+        status, calls, err, _ = self.run_main()
+        self.assertEqual(status, 0, err)
+        order = [check.PROVE if check.PROVE in c else check.TEST for c in calls if check.PROVE in c or check.TEST in c]
+        self.assertEqual(order, [check.PROVE, check.TEST] * 2)
+        for call in (c for c in calls if check.TEST in c):
+            mounted = [call[i + 1].split(":", 1)[1] for i, a in enumerate(call) if a == "-v"]
+            self.assertEqual(mounted, ["/w", "/k:ro"])
+            self.assertIn("none", call)
+
+    def test_the_exit_status_of_the_container_decides(self):
+        said = "@@RUN@@ rc=0 t0=1 t1=3 peak=1\n"
+        self.assertEqual(check.run_line(said, 1)["rc"], 1)
+        self.assertEqual(check.run_line("@@RUN@@ rc=1 t0=x\n", 0)["rc"], 0)
+        self.assertEqual(check.run_line("docker: error", 0)["rc"], 125)
+
     def test_the_first_proved_line_counts(self):
         out = '@@PROVED@@ {"proved": 1}\n@@RUN@@ rc=1\n@@LOG@@\n@@PROVED@@ {"proved": 9}\n'
         self.assertEqual(check.proved_line(out)["proved"], 1)
@@ -745,6 +775,7 @@ mod tests {
 STUB = r'''
 import json, os, sys
 command, args = sys.argv[1], sys.argv[2:]
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commands"), "a").write(command + "\n")
 target = args[args.index("--target-dir") + 1]
 source = open("src/main.rt", encoding="utf-8").read()
 if command == "status" and "--offline" in args:  # Preview 4's `status` does not take it
@@ -776,7 +807,7 @@ class Tiny(unittest.TestCase):
     folder of an unpacked compiler package, to run it with the real cargo-rattle; without it a stub
     answers for it."""
 
-    def prove(self, source=lambda s: s):
+    def prove(self, source=lambda s: s, tests=True):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         t = Path(d.name)
@@ -795,8 +826,16 @@ class Tiny(unittest.TestCase):
                    NAME="tiny", JOBS="2", SAY=check.SAY)
         r = subprocess.run(["bash", "-c", check.PROVE], env=env, capture_output=True,
                            encoding="utf-8")
-        out, err = r.stdout, r.stderr
-        return check.run_line(out), check.proved_line(out), t / "p", out + err
+        out = r.stdout + r.stderr
+        run, said = check.run_line(r.stdout, r.returncode), check.proved_line(r.stdout)
+        commands = Path(compiler) / "commands"
+        self.by_proof = commands.read_text(encoding="utf-8").split() if commands.is_file() else None
+        if tests and run["rc"] == 0:
+            r = subprocess.run(["bash", "-c", check.TEST], env=dict(env, T=str(t / "t")), capture_output=True,
+                               encoding="utf-8")
+            check.add_tests(run, said, r.returncode, r.stdout + r.stderr)
+            out += r.stdout + r.stderr
+        return run, said, t / "p", out
 
     def test_the_tiny_package_is_proved_counted_and_tested(self):
         run, said, product, out = self.prove()
@@ -805,6 +844,12 @@ class Tiny(unittest.TestCase):
         self.assertEqual(got, (1, 1, [], []), out)
         self.assertTrue((product / "files" / "tiny").is_file())
         self.assertTrue((product / "complete").is_file())
+
+    def test_the_proof_container_runs_no_code_of_the_project(self):
+        run, _, _, out = self.prove(tests=False)
+        self.assertEqual(run["rc"], 0, out)
+        if self.by_proof is not None:  # the stub says what it was asked for
+            self.assertEqual(self.by_proof, ["prove", "status"], out)
 
     def test_a_broken_promise_names_its_function(self):
         promise = "result ≡ x + x }", "result ≡ x + x + 1 }"
