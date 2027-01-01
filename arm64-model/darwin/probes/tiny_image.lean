@@ -71,7 +71,10 @@ def main (args : List String) : IO Unit := do
     | .withConst =>
         [176,488,568].flatMap (fun a => [a+32,a+40,a+48,a+64])
   let fields := [24,32,40,48].map (l.linkCmd + ·) ++ [20,0xa8,l.mainCmd+8,l.dataCmd+32,l.dataCmd+64,l.linkCmd+84,
-                 0x10080,0x1800c,0x18010] ++ extra
+                 0x10080,0x1800c,0x18010,
+                 l.dataCmd+56,l.dataCmd+60,
+                 40,0x70,l.dataCmd+8,l.linkCmd+8,l.dataCmd-80,l.dataCmd+72,
+                 l.dataCmd-48,l.dataCmd-40,l.dataCmd-32] ++ extra
   for i in fields do
     unless (mapped l (b.set! i (b[i]! ^^^ 1)) 2 1).isNone do
       throw (IO.userError s!"changed field accepted at {i}")

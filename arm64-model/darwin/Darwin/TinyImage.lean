@@ -72,6 +72,7 @@ def sections (l : Layout) (b : ByteArray) : Bool :=
   matchesBytes b text "__text" && matchesBytes b got "__got" &&
   decide (field b 0x80 8 = base ∧ field b 0x88 8 = 0x10000 ∧
     field b 0x90 8 = 0 ∧ field b 0x98 8 = 0x10000 ∧ field b 0xa4 4 = 5 ∧
+    field b (l.dataCmd+56) 4 = 3 ∧ field b (l.dataCmd+60) 4 = 3 ∧
     field b (text+32) 8 = base + 0xc000 ∧ field b (text+40) 8 = 0x4000 ∧ field b (text+48) 4 = 0xc000 ∧
     field b (l.dataCmd+32) 8 = 0x14000 ∧ field b (l.dataCmd+24) 8 = base + 0x10000 ∧ field b (l.dataCmd+40) 8 = 0x10000 ∧
     field b (l.dataCmd+48) 8 = 0x8000 ∧ field b (got+32) 8 = base + 0x10000 ∧
