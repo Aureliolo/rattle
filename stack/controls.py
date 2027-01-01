@@ -61,6 +61,9 @@ CONTROLS = [
      "[(a, m, k), (b, k, n), (c, m, n)]", "[(a, m, k), (b, k, n), (c, c, 1)]",
      ("a_product_takes_only_buffers_of_its_sizes", "?cublas_multiplies_and_adds_as_the_host_does")),
     # (the names with a "?" also fail where there is a GPU or spirv-val)
+    ("serverless", "serverless/src/event.rs",
+     "if text.len() > MAX_ANSWER {", "if answer.body.len() > MAX_ANSWER {",
+     "an_answer_is_measured_as_the_json_that_lambda_gets"),
     ("vulkan", "vulkan/src/spirv.rs",
      "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 188;", "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 186;",
      ("spirv_instructions_and_decorations_are_valid", "?executes_compute_kernels_when_vulkan_available")),
