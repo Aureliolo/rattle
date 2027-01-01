@@ -1014,6 +1014,19 @@ mod c { use crate::r#enum::*; fn c(it: crate::r#enum) { match it { One => {} Nam
 END
 marked raw.rs non_snake_case
 
+# What such a module has is found from outside, and what is outside from in it. A function may share its name.
+cat > raws.rs <<'END'
+mod k { pub const LOUD: u32 = 1; }
+mod r#type { mod k {} use crate::k::*; fn a(it: u32) { match it { LOUD => {} _ => {} } } }
+mod r#fn { pub mod inner { pub const WIDE: u32 = 2; } }
+fn r#fn() {}
+mod b { use crate::r#fn::*; fn b(it: u32) { match it { Other => {} } } }
+//                                                     ^
+mod c { use crate::r#fn::inner::*; fn c(it: u32) { match it { WIDE => {} Other => {} } } }
+//                                                                       ^
+END
+marked raws.rs non_snake_case
+
 # The usual prelude of a crate's own, with what a `*` brings in from `std`.
 cat > prelude.rs <<'END'
 mod prelude { pub use std::cmp::Ordering::*; }
