@@ -69,7 +69,8 @@ ANTT_POSTGRES = re.compile(r"^stack/postgres/(?!.*\.md$)")
 # admits of their proofs. So does all that its script (.github/scripts/recheck_proved.sh) reads besides them: bootstrap/proof,
 # bootstrap/mounts, functions of bootstrap/steps.sh, the x86 model, from which the table of system calls is cut, and the
 # script itself. Prose does not. The backend's proofs import specs of other crates too: bootstrap/mounts/sources names their
-# folders, and the generator takes specs/ and lemmas/ from them.
+# folders, and the generator takes specs/ and lemmas/ from them. A link in one of these paths leads the script to what it
+# points to: Plan.read_through_a_link follows the links of the tree.
 ANTT_RECHECKED = re.compile(r"^(?:\.github/scripts/recheck_proved\.sh$|(?:x86-model|rattle/(?:logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts))/(?!.*\.md$)|rattle/bootstrap/steps\.sh$|rattle/(?:compiler/(?:base|limits|lemmas/std)|library/std)/(?:specs|lemmas)/(?!.*\.md$))")
 # The second-spec checks under rattle/benchmarks/everyday/: the AnTT job checks them with the release checker. Prose does not.
 ANTT_SPEC_CHECKS = re.compile(r"^rattle/benchmarks/everyday/spec-checks/(?!.*\.md$)")
@@ -177,7 +178,7 @@ class Plan:
         self.areas[path] = area
 
     def add(self, path):
-        if ANTT_RECHECKED.match(path):
+        if ANTT_RECHECKED.match(path) or self.read_through_a_link(path):
             self.rechecked = True
         if INERT.match(path):
             return self.note(path, "inert")
@@ -252,6 +253,17 @@ class Plan:
         if not hasattr(self, "_labels"):
             self._labels = unread.Labels(self.root)
         return self._labels
+
+    def read_through_a_link(self, path):
+        """Whether the recheck reads `path` through a link of the tree. When git cannot tell, every AnTT file of rattle/ counts,
+        but for the benchmarks, which no link of the recheck leads to."""
+        if path.endswith(".md"):
+            return False
+        if not hasattr(self, "_reached"):
+            self._reached = self.tree.reached_by(ANTT_RECHECKED)
+        if self._reached is None:
+            return path.startswith("rattle/") and not path.startswith("rattle/benchmarks/") and path.endswith((".antt", "/antt-project.json"))
+        return unread._under(path, self._reached)
 
     def root_build(self):
         """The text of rattle/BUILD.bazel, or None when it cannot be read."""
