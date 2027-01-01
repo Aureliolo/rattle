@@ -1481,6 +1481,11 @@ CONTROLS = [
      "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
     (CI + "plan.py", "|rattle/bootstrap/steps\\.sh$", "",
      "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    # a spec that the mount generator takes from a crate outside the backend starts no recheck
+    (CI + "plan.py", "|rattle/(?:compiler/(?:base|limits|lemmas/std)|library/std)/(?:specs|lemmas)/(?!.*\\.md$)", "",
+     "test_plan", "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check"),
+    (CI + "plan.py", "(?:base|limits|lemmas/std)|library/std)/", "(?:base|limits|lemmas/std)|library/no)/",
+     "test_plan", "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check"),
     # --- a folder or a tag that the selection's queries name and that is gone skipped its tests without a word
     (CI + "bazel_select.py", 'errors += [f"{ws}: {e}" for e in errs if "no targets found beneath" in e]', "pass",
      "test_bazel_select", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error"),
@@ -1984,6 +1989,24 @@ CONTROLS = [
     # the version of a tool (`Claude Code 2.1 (claude-opus-5-6)`) stays in the harness, and the trailer's model is then refused
     ('.github/scripts/model_declaration.py', '    text = re.sub(r"\\s+v?\\d+(\\.\\d+)*\\s*$", "", text)  # the tool\'s own version (PrivacyOnion)\n', '',
      "test_model_declaration", "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool"),
+    # a container that stops after a step that passed reads as a compiler's refusal, and is kept
+    ("tools/packages/crater.py", "    elif gone:\n", "    elif False:\n", "test_crater",
+     "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
+    # a package that fails for another reason is not told
+    ("tools/packages/crater.py", '!= (y.get("summary"), y["verdict"], y.get("cause")):', '!= (y.get("summary"), y["verdict"], x.get("cause")):',
+     "test_crater", "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told"),
+    # the rows of another package folder or another number of CPUs count for this comparison
+    ("tools/packages/crater.py", '"top": args.top, ', "", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
+    ("tools/packages/crater.py", ', "cpus": args.cpus})', "})", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
+    # Python 3.9 has no newline= in write_text
+    ("tools/packages/crater.py", """            with open(one.out, "w", encoding="utf-8", newline="\\n") as f:
+                f.write(""", """            if True:
+                Path(one.out).write_text(newline="\\n", data=""", "test_crater",
+     "test_the_files_are_written_as_python_3_9_can"),
+    ("tools/packages/crater.py", """    with open(out / "changes.md", "w", encoding="utf-8", newline="\\n") as f:
+        f.write(text)
+""", """    (out / "changes.md").write_text(text, "utf-8", newline="\\n")
+""", "test_crater", "test_the_files_are_written_as_python_3_9_can"),
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),
@@ -2783,7 +2806,8 @@ CONTROLS = [
     # A change to the logic alone does not run the job in which the proved kernel rechecks its proofs.
     (CI + "plan.py", "self.rechecked = " + "True", "pass",
      "test_plan", ("test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check",
-                   "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check")),
+                   "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check",
+                   "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check")),
     # A miss shows the end of the output, which is that of the tests that were to fail.
     (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
      "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),
@@ -2819,6 +2843,17 @@ CONTROLS = [
     # The controls run side by side and share one folder for temporary files.
     (CI + "controls.py", "env=dict(os.environ, " + "TMPDIR=own)", "env=dict(os.environ)", "test_controls_choice",
      "test_each_control_has_a_folder_for_temporary_files_of_its_own"),
+    # A change of the compiler no longer runs what the default tactic closes: no edge of the build graph leads there.
+    ("tools/proofs/reach.py", 'plan.packages[RATTLE].update(p for p in FOR_THE_COMPILER if has_build(f"{RATTLE}/{p}"))', "pass",
+     "test_reach", "test_a_change_of_the_compiler_runs_what_the_default_tactic_closes"),
+    # The comparison before a release misses a package that no longer passes, or starts packages on a full disk.
+    ("tools/packages/crater.py", 'if x["verdict"] == "ok" and y["verdict"] != "ok":', 'if x["verdict"] != "ok" and y["verdict"] != "ok":',
+     "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open",
+                     "test_a_package_that_fails_in_another_step_is_told",
+                     "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told",
+                     "test_the_files_are_written_as_python_3_9_can")),
+    ("tools/packages/crater.py", "return None if disk_is_low(args) else run_one", "return run_one",
+     "test_crater", "test_no_package_starts_on_a_full_disk"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "antt/tools/par-tests", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
@@ -2833,6 +2868,8 @@ COPY += ["rattle/tests/defs.bzl", "rattle/tests/errors/BUILD.bazel", "rattle/tes
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
+# test_plan.py holds the recheck's paths against the folders that the mount generator names.
+COPY.append("rattle/bootstrap/mounts/sources")
 
 
 # a night of ours that found no compiler is green, so the commit counts as checked

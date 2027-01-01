@@ -22,7 +22,7 @@ fn mixed<T: PartialEq + Copy, E: PartialEq + Copy>(x: T, y: E) -> bool
     !(a == b) && !(b == a)
 }
 
-// Both variants use the same type. The default proof must compose through Option.
+// Both variants use the same type. Exercise nested Option comparisons.
 fn nested<T: PartialEq>(a: &Result<Option<T>, Option<T>>, b: &Result<Option<T>, Option<T>>) -> bool {
     *a == *b
 }

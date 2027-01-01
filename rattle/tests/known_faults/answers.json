@@ -122,8 +122,8 @@
   "program": "024",
   "documented": "If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.",
   "rustc": "status 2",
-  "today": "differs",
-  "ours": "status 1"
+  "today": "refused",
+  "ours": "error: not supported yet: an `impl dyn` that names a marker which its trait already requires, as in `impl dyn A + Send` where `A: Send` (leave the marker out)"
  },
  {
   "program": "025",

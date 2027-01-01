@@ -327,7 +327,7 @@ Such a program can get a verdict, which is about the code that runs.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - In a generic function, a call through a borrowed table of functions, as in `&[block_on]`, can trap if one is used at a closure's or an async block's type. No case that we tried gets a theorem.
 - A constant may read a writable static through a raw pointer, and one that isn't a scalar can then see later writes.
-- If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.
+- If `A: Send`, `dyn A + Send` and `dyn A` are one type, so a method for a type that holds the first, as `S<Box<dyn A + Send>>` or `&(dyn A + Send)`, can run on one that holds the second. An `impl` for the bare `dyn A + Send` is refused.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.
 - A `Display` impl's `fmt` is gathered whole before a writer sees it. So a writer that caps its output can't stop that impl from filling memory, and one that acts on each write, as an indenter does, gives other output.
@@ -335,7 +335,7 @@ Such a program can get a verdict, which is about the code that runs.
 - A `Display` impl's writes reach the writer as one text, so a writer sees fewer calls of `write_str` than in Rust, as when the impl writes twice, and a writer that fails on the second of them is not reached.
 - In a closure that writes through a `&mut` whose variable `p` has no `mut`, `&p` is the address of the closure's own copy.
 - A glob import can swap `core`'s silent `panic!` and assertions with `std`'s, which print. A dependency's macro can replace a prelude macro by writing a `macro_rules!` or a `use`.
-- A macro's fragment goes by Rattle's grammar, so `pin x` matches a `$p:pat`. `local_inner_macros` doesn't reach a macro that another crate's macro writes. `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line. `stringify!` keeps the carriage return of a line break inside a literal, and a macro's rule can fail to match such a literal or doc comment, so that another rule runs.
+- A macro's fragment goes by Rattle's grammar, so `pin x` matches a `$p:pat`. `local_inner_macros` doesn't reach a macro that another crate's macro writes. `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line.
 - If an argument changes a `&mut` through a raw pointer, a method that is called on it can get the new target. So can `+=` of a reference.
 - What is left of an array after a pattern is dropped in an order that goes by the elements which that pattern moved. In rustc, those count too that another pattern of the function moves, even one that never runs. A derived `==` compares fields in their written order.
 - A `move` closure can reborrow captured `&mut`s in place of moving them, if the first arm of a `match` or element of an array is coerced to a later one's type. It then isn't `FnOnce`, so its captures drop at its scope's end, and not in its call.

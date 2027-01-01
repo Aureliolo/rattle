@@ -73,9 +73,23 @@ told 'fn g() {} fn some(a: u8) total_if { a ≡ 0 } panics_only_if { a ≡ 1 } {
 but_not 'lets it' 'to let'
 
 # A derived comparison that ends by default leaves no goal, even without a tactic.
+proved '#![total] fn same<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool { *a == *b }'
 proved '#![total] fn nested<T: PartialEq>(a: &Result<Option<T>, Option<T>>, b: &Result<Option<T>, Option<T>>) -> bool { *a == *b }'
 proved '#![total] use core::task::Poll; fn same<T: PartialEq>(a: &Poll<T>, b: &Poll<T>) -> bool { *a == *b }'
 proved '#![total] use core::ops::ControlFlow; fn same<B: PartialEq, C: PartialEq>(a: &ControlFlow<B, C>, b: &ControlFlow<B, C>) -> bool { *a == *b }'
+
+range_eq() {
+  echo "#![total] use core::ops::$1;
+    fn same<T: PartialEq>(a: &$1<T>, b: &$1<T>) -> bool"
+}
+
+for ty in Range RangeInclusive RangeFrom RangeTo RangeToInclusive Bound; do
+  proved "$(range_eq "$ty") { *a == *b }"
+done
+
+wrapped='#![total] use core::mem::ManuallyDrop;
+  fn same<T: PartialEq>(a: &ManuallyDrop<T>, b: &ManuallyDrop<T>) -> bool'
+proved "$wrapped { *a == *b }"
 
 # ---- The default tactic
 
@@ -111,6 +125,72 @@ told '#![total] use core::task::Poll;
     (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
     T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
   } { *left == *right }' 'goal eq-ends'
+proved '#![total] use core::task::Poll;
+  fn same<T: PartialEq>(left: &Poll<T>, right: &Poll<T>) -> bool total_if {
+    (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
+    T-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y })
+  } { *left == *right }'
+
+# A comparison always needs the starts, and needs the ends when the starts match.
+starts='T-PartialEq.eq-total_if this-call (record { now = a.now.start }) (record { now = b.now.start })'
+ends='T-PartialEq.eq-total_if this-call (record { now = a.now.end }) (record { now = b.now.end })'
+for ty in Range RangeInclusive; do
+  range=$(range_eq "$ty")
+  told "$range total_if { $starts } { *a == *b }" 'goal eq-ends'
+  told "$range total_if { $ends } { *a == *b }" 'goal eq-ends'
+  proved "$range total_if {
+      $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
+    } { *a == *b }"
+  proved "$range total_if {
+      $starts × (T-PartialEq.eq a.now.start b.now.start ≡ false)
+    } { *a == *b }"
+done
+
+# Exhaustion is compared after the endpoints, so it cannot excuse either call.
+told "$(range_eq RangeInclusive) total_if {
+    a.now.is_exhausted ≡ false →
+      $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
+  } { *a == *b }" 'goal eq-ends'
+
+# A single endpoint still needs the comparison in the caller's order.
+for ty in RangeFrom RangeTo RangeToInclusive; do
+  field=end
+  if [[ $ty == RangeFrom ]]; then field=start; fi
+  proved "$(range_eq "$ty") total_if {
+      T-PartialEq.eq-total_if this-call (record { now = a.now.$field }) (record { now = b.now.$field })
+    } { *a == *b }"
+  told "$(range_eq "$ty") total_if {
+      T-PartialEq.eq-total_if this-call (record { now = b.now.$field }) (record { now = a.now.$field })
+    } { *a == *b }" 'goal eq-ends'
+done
+
+# The wrapper compares the two stored values in operand order.
+proved "$wrapped total_if {
+    T-PartialEq.eq-total_if this-call (record { now = a.now.value }) (record { now = b.now.value })
+  } { *a == *b }"
+told "$wrapped total_if { ⊤ } { *a == *b }" 'goal eq-ends'
+told "$wrapped total_if {
+    T-PartialEq.eq-total_if this-call (record { now = b.now.value }) (record { now = a.now.value })
+  } { *a == *b }" 'goal eq-ends'
+
+# Both payload variants of Bound use the same witness, in operand order.
+for variant in Included Excluded; do
+  compare="#![total] use core::ops::Bound;
+    fn same<T: PartialEq + Copy>(x: T, y: T) -> bool"
+  body="{ Bound::$variant(x) == Bound::$variant(y) }"
+  proved "$compare total_if {
+      T-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y })
+    } $body"
+  told "$compare total_if { ⊤ } $body" 'goal eq-ends'
+  told "$compare total_if {
+      T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
+    } $body" 'goal eq-ends'
+done
+proved "$compare total_if { ⊤ } { Bound::Included(x) == Bound::Excluded(y) }"
+
+# The name alone does not give a user type the library model.
+proved '#![total] #[derive(Clone, Copy, PartialEq)] struct Bound<T>(T, T);
+  fn same<T: PartialEq + Copy>(a: &Bound<T>, b: &Bound<T>) -> bool { *a == *b }'
 
 # ---- Just the measure of a loop
 
