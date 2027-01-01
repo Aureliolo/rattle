@@ -8,6 +8,7 @@ Run: python3 -m unittest discover -s tests -v
 """
 
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -35,7 +36,10 @@ class OldPython(unittest.TestCase):
              "import sys\nsys.version_info = (3, 10, 12, 'final', 0)\nsrc = open(sys.argv[1], encoding='utf-8').read()\n"
              "exec(compile(src[:src.index('\\nimport argparse\\n')], sys.argv[1], 'exec'), {'__name__': '__main__'})\n"
              "print('went on')", str(SCRIPT)],
-            capture_output=True, text=True, timeout=60, env={"PATH": str(path_dir)})
+            capture_output=True, text=True, timeout=60,
+            # Windows starts no `.cmd` without SystemRoot
+            env={"PATH": str(path_dir),
+                 **{k: os.environ[k] for k in ("SystemRoot",) if k in os.environ}})
 
     def check_sentence(self, run):
         self.assertNotEqual(run.returncode, 0)
