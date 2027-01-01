@@ -126,3 +126,10 @@ fn markup_that_is_never_closed_is_left_and_reported() {
     let formatted = format(source);
     assert_eq!((formatted.text.as_str(), formatted.skipped), (source, vec![2]));
 }
+
+#[test]
+fn an_element_without_children_counts_the_brace_that_closes_it() {
+    let text = "a".repeat(81);
+    let formatted = format(&format!("markup!(p{{id:\"{text}\"}})"));
+    assert_eq!(formatted.text, format!("markup!(p {{\n    id: \"{text}\",\n}})"));
+}

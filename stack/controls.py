@@ -1526,8 +1526,9 @@ CONTROLS = [
      '                    self.at = start;\n', '                    let _ = start;\n',
      'html::unsupported_parts_are_flagged_and_the_rest_is_kept'),
     ('ui', 'ui/src/format.rs',
-     'one_line_attrs && column + open.len() + attr_line.len() <= WIDTH', 'one_line_attrs && column + open.len() + attr_line.len() <= 2 * WIDTH',
-     'format::golden_files_format_to_their_expected_layout'),
+     'one_line_attrs && column + open.len() + attr_line.len() + brace <= WIDTH', 'one_line_attrs && column + open.len() + attr_line.len() + brace <= 2 * WIDTH',
+     ('format::golden_files_format_to_their_expected_layout',
+      'format::an_element_without_children_counts_the_brace_that_closes_it')),
     ('ui', 'ui/src/format.rs',
      '            && !(i >= 2 && tokens[i - 1].text(source) == "::" && tokens[i - 2].text(source) == "crate")\n', '',
      'format::formatting_every_example_twice_changes_nothing_and_keeps_its_tokens'),
@@ -11062,6 +11063,7 @@ CONTROLS = [
     ('ui', 'ui/src/lint.rs', 'text.starts_with("use_") && call_at(self.source, self.tokens, i)', 'text.starts_with("use_") && self.text(i + 1) == "("', 'lint::hooks_called_through_brackets_or_a_turbofish_with_an_arrow_are_found'),
     ('ui', 'ui/src/a11y.rs', '!(matches!(first, "none" | "presentation") && focus_index(node).is_some())', 'true', 'a11y::what_can_have_the_focus_keeps_its_role_under_presentation'),
     ('ui', 'ui/src/lint.rs', '"{" | ";" | "=" | "," | "(" | "["', '"{" | "}" | ";" | "=" | "," | "(" | "["', 'lint::a_hook_handed_to_what_a_block_gives_is_not_called'),
+    ('ui', 'ui/src/format.rs', 'attr_line.len() + brace <= WIDTH', 'attr_line.len() + 0 * brace <= WIDTH', 'format::an_element_without_children_counts_the_brace_that_closes_it'),
 ]
 
 
