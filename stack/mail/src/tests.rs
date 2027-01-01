@@ -796,6 +796,51 @@ fn each_message_built_without_an_id_gets_its_own() {
 }
 
 #[test]
+fn a_default_message_id_has_the_bare_domain_of_from() {
+    for (from, domain) in [
+        ("alice@example.com", "example.com"),
+        ("Alice <alice@example.com>", "example.com"),
+        ("alice@example.com (Alice)", "example.com"),
+        ("Alice <alice@example.com (work)>", "example.com"),
+        ("Alice <alice@example.com > (at home)", "example.com"),
+        ("alice@example.com ", "example.com"),
+        ("alice@example.com (or a@b)", "example.com"),
+        (r"alice@example.com (a \) or a@b)", "example.com"),
+        ("alice@example.com (one (two) a@b)", "example.com"),
+        ("\"<odd> (\" <bob@example.com>", "example.com"),
+        ("\"a@b\" <jane>", "localhost"),
+        (r#""x\"@y" <jane>"#, "localhost"),
+        ("(5\" disks) alice@example.com", "example.com"),
+        ("Jane @ Work <jane>", "localhost"),
+        ("Jane @ Work <jane@example.com>", "example.com"),
+        ("alice@[IPv6:2001:db8::1]", "[IPv6:2001:db8::1]"),
+        ("undisclosed-recipients:;", "localhost"),
+        ("alice@", "localhost"),
+        ("x> <alice@example.com>", "example.com"),
+        ("alice@example.com>", "example.com"),
+        ("alice@example.com)", "example.com"),
+        ("alice@example.com Alice A. Smith", "example.com"),
+        ("alice@example.com(home)Alice", "example.com"),
+        ("alice@example(home).com", "example.com"),
+        ("alice@example. com", "example.com"),
+        ("alice@[192.0.2.1 ] Alice", "[192.0.2.1]"),
+        ("Jane @ Work Ltd <jane@example.com>", "example.com"),
+        ("Jane @ Work alice@example.com", "example.com"),
+    ] {
+        let message = Message {
+            from: from.to_string(),
+            subject: "s".to_string(),
+            date: "Tue, 22 Dec 2026 00:00:00 +0000".to_string(),
+            text: Some("x".to_string()),
+            ..Message::default()
+        };
+        let built = String::from_utf8(message.build().unwrap()).unwrap();
+        let id = built.lines().find(|l| l.starts_with("Message-ID: <")).unwrap();
+        assert_eq!(id.split_once('@').unwrap().1, format!("{domain}>"), "{from}");
+    }
+}
+
+#[test]
 fn a_server_error_is_returned_with_its_code() {
     let (addr, _handle) = fake_server(
         "220 ready",
