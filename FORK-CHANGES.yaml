@@ -2326,7 +2326,6 @@ files:
   - {"path": "antt/crates/antt-values/src/term.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/names.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
-  - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Expose the derived payload equality check for proof advice (#452)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Keep missing payload bounds visible in derived equality advice (#452)"}
   - {"path": "rattle/compiler/resolve/src/headers/impls.rt", "change": "edited", "why": "Refuse an `impl dyn` that names a marker which its trait requires (test added)"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "The refusal of an `impl dyn` that names a marker which its trait requires"}
