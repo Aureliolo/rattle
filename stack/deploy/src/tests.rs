@@ -792,9 +792,30 @@ const LAMBDA: &str = "arn:aws:lambda:eu-north-1:123456789012:function:report";
 const ROLE: &str = "arn:aws:iam::123456789012:role/scheduler";
 
 #[test]
+fn both_schedulers_check_the_numbers_in_a_cron_line() {
+    let schedule = |cron| Schedule::new("ok", "my-gcp-project", cron, "https://a.test");
+    for cron in [
+        "60  1 * * *", "60 1 * * *", "*/0 1 * * *", "0,15-59/0\t1 * * *", "0 24 * * *",
+        "0 0 0 * *", "0 0 1-32 * *", "0 0 * 0 *", "0 0 * 1,13 *", "0 0 * * 8",
+        "1,,2 * * * *", "5/2/1 * * * *", "0 * * * 1-8", "0 1 * * +1", "0 0 * JAN *", "0 0 * * MON",
+    ] {
+        assert_eq!(schedule(cron), Err(ScheduleError::BadCron(cron.into())), "{cron}");
+        assert_eq!(eventbridge::aws_cron(cron), None, "{cron}");
+    }
+    let cron = "0,59  1-23/2\t* 1,12 0-6";
+    assert!(schedule(cron).is_ok());
+    assert_eq!(eventbridge::aws_cron(cron).as_deref(), Some("cron(0,59 1-23/2 ? 1,12 SUN-SAT *)"));
+    assert!(schedule("0 0 * * 7").is_ok());
+    for cron in ["*/60 * * * *", "0 20-2 * * *", "0 1-1 * * *"] {
+        assert!(matches!(schedule(cron), Err(ScheduleError::BadCron(_))), "{cron}");
+    }
+}
+
+#[test]
 fn a_unix_cron_line_is_written_as_aws_reads_it() {
     for (unix, aws) in [
         ("0 3 * * *", "cron(0 3 * * ? *)"),
+        ("0 20-2 * * *", "cron(0 20-2 * * ? *)"),
         ("*/15 * * * *", "cron(0/15 * * * ? *)"),
         ("30  8\t* * 1-5", "cron(30 8 ? * MON-FRI *)"),
         ("30 8 * * 1-5", "cron(30 8 ? * MON-FRI *)"),
