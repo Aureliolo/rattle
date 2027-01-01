@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -78,6 +79,7 @@ class Selection(unittest.TestCase):
                   ".github/scripts/recheck_proved.sh"):
             self.assertIn("antt-proofs", plan([f])["required"], f)
 
+    @mock.patch.object(P.unread.Tree, "reached_by", lambda tree, pattern: set())  # by the path alone, not through a link
     def test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check(self):
         self.assertIn("antt-proofs", plan(["rattle/compiler/base/specs/Text.antt"])["required"])
         sources = (Path(__file__).resolve().parents[2] / "rattle/bootstrap/mounts/sources").read_text("utf-8")
@@ -87,6 +89,30 @@ class Selection(unittest.TestCase):
             for sub in ("specs", "lemmas"):
                 self.assertTrue(plan([f"rattle/{folder}/{sub}/X.antt"])["antt"]["lib"], (folder, sub))
         self.assertFalse(plan(["rattle/compiler/base/specs/README.md"])["antt"]["lib"])
+
+    def test_what_a_link_leads_the_recheck_to_selects_the_library_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *words, **kw: subprocess.run(["git", *words], cwd=folder, check=True, capture_output=True, **kw).stdout
+            git("init", "-q")
+            # a link to a folder, a link in that folder to a file, and a link to a link
+            for path, target in (("rattle/logic/assertions/src/iris", "../../../third_party/iris"),
+                                 ("rattle/third_party/iris/Deep.antt", "../deep/Deep.antt"),
+                                 ("rattle/reference/mounts/body/src/Checking.antt", "../../../../compiler/hop/Checking.antt"),
+                                 ("rattle/compiler/hop", "body/specs"),
+                                 ("rattle/compiler/limits/src/aside", "../../../aside")):
+                sha = git("hash-object", "-w", "--stdin", input=target.encode()).decode().strip()
+                git("update-index", "--add", "--cacheinfo", "120000,%s,%s" % (sha, path))
+            for path in ("rattle/third_party/iris/Assertion.antt", "rattle/third_party/deep/Deep.antt",
+                         "rattle/compiler/body/specs/Checking.antt"):
+                self.assertIn("antt-proofs", plan([path], root=Path(folder))["required"], path)
+            for path in ("rattle/third_party/iris/README.md", "rattle/third_party/other/Other.antt", "rattle/aside/A.antt"):
+                self.assertFalse(plan([path], root=Path(folder))["antt"]["lib"], path)
+
+    def test_when_git_cannot_tell_the_links_every_antt_file_of_rattle_selects_the_library_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIn("antt-proofs", plan(["rattle/third_party/a/A.antt"], root=Path(folder))["required"])
+            for path in ("rattle/compiler/limits/BUILD.bazel", "rattle/benchmarks/everyday/a.antt"):
+                self.assertFalse(plan([path], root=Path(folder))["antt"]["lib"], path)
 
     def test_the_postgres_crate_selects_the_library_check_and_no_antt_test(self):
         for f in ("stack/postgres/src/message.rs", "stack/postgres/src/pool.rs", "stack/postgres/src/framing/src/Frame.antt",

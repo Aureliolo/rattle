@@ -1486,6 +1486,17 @@ CONTROLS = [
      "test_plan", "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check"),
     (CI + "plan.py", "(?:base|limits|lemmas/std)|library/std)/", "(?:base|limits|lemmas/std)|library/no)/",
      "test_plan", "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check"),
+    # what the recheck reads through a link starts no recheck
+    (CI + "plan.py", " or self.read_through_a_link(path):", ":",
+     "test_plan", ("test_what_a_link_leads_the_recheck_to_selects_the_library_check",
+                   "test_when_git_cannot_tell_the_links_every_antt_file_of_rattle_selects_the_library_check")),
+    (CI + "unread.py", "todo += [p for p in self.links if p == step or p.startswith(step + \"/\")]", "pass",
+     "test_plan", "test_what_a_link_leads_the_recheck_to_selects_the_library_check"),
+    (CI + "plan.py", 'return path.startswith("rattle/") and not path.startswith', 'return False and path.startswith',
+     "test_plan", "test_when_git_cannot_tell_the_links_every_antt_file_of_rattle_selects_the_library_check"),
+    (CI + "plan.py", ' and not path.startswith("rattle/benchmarks/")', "", "test_plan",
+     ("test_when_git_cannot_tell_the_links_every_antt_file_of_rattle_selects_the_library_check",
+      "test_the_everyday_spec_checks_select_the_library_check_and_no_antt_test")),
     # --- a folder or a tag that the selection's queries name and that is gone skipped its tests without a word
     (CI + "bazel_select.py", 'errors += [f"{ws}: {e}" for e in errs if "no targets found beneath" in e]', "pass",
      "test_bazel_select", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error"),
@@ -1993,8 +2004,19 @@ CONTROLS = [
     ("tools/packages/crater.py", "    elif gone:\n", "    elif False:\n", "test_crater",
      "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
     # a package that fails for another reason is not told
-    ("tools/packages/crater.py", '!= (y.get("summary"), y["verdict"], y.get("cause")):', '!= (y.get("summary"), y["verdict"], x.get("cause")):',
+    ("tools/packages/crater.py", 'row["verdict"], row.get("cause"), [', 'row["verdict"], [',
      "test_crater", "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told"),
+    ("tools/packages/crater.py", '.get(name, {}).get("goal") for name in STEPS]', '.get(name, {}).get("no") for name in STEPS]',
+     "test_crater", "test_a_package_with_another_first_open_goal_is_told"),
+    # a step that is missing after one that failed is taken for the compiler's answer
+    ("tools/packages/crater.py", 'gone = next((name for name in STEPS if name not in out["steps"]), None)',
+     'gone = next((b for a, b in zip(STEPS, STEPS[1:]) if out["steps"].get(a, {}).get("verdict") == "ok" and b not in out["steps"]), None)',
+     "test_crater", "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
+    # a volume filled again under its old name counts as the old one
+    ("tools/packages/crater.py", "pin(out, {**sums, ", "pin(out, {", "test_crater",
+     "test_a_volume_that_holds_another_compiler_than_before_is_refused"),
+    ("tools/packages/crater.py", ' or not re.fullmatch("[0-9a-f]{64}", words[0]):', ":", "test_crater",
+     "test_a_volume_with_no_compiler_is_told"),
     # the rows of another package folder or another number of CPUs count for this comparison
     ("tools/packages/crater.py", '"top": args.top, ', "", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
     ("tools/packages/crater.py", ', "cpus": args.cpus})', "})", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
@@ -2807,7 +2829,9 @@ CONTROLS = [
     (CI + "plan.py", "self.rechecked = " + "True", "pass",
      "test_plan", ("test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check",
                    "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check",
-                   "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check")),
+                   "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check",
+                   "test_what_a_link_leads_the_recheck_to_selects_the_library_check",
+                   "test_when_git_cannot_tell_the_links_every_antt_file_of_rattle_selects_the_library_check")),
     # A miss shows the end of the output, which is that of the tests that were to fail.
     (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
      "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),
@@ -2851,7 +2875,8 @@ CONTROLS = [
      "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open",
                      "test_a_package_that_fails_in_another_step_is_told",
                      "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told",
-                     "test_the_files_are_written_as_python_3_9_can")),
+                     "test_the_files_are_written_as_python_3_9_can", "test_a_package_with_another_first_open_goal_is_told",
+                    "test_a_volume_that_holds_another_compiler_than_before_is_refused")),
     ("tools/packages/crater.py", "return None if disk_is_low(args) else run_one", "return run_one",
      "test_crater", "test_no_package_starts_on_a_full_disk"),
 ]

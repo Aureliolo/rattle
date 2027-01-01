@@ -265,6 +265,8 @@ class OutputTests(unittest.TestCase):
         cut = self.text().split(self.M + " STEP prove")[0]
         row = crater.judge({"name": "x", "vers": "0.1.0"}, crater.parse_output(cut, self.M), "a" * 64)
         self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of prove"))
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, {"sha256": "a" * 64, "steps": {"check": {"rc": 1, "log": "error: no"}}}, "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of build"))
 
     def test_wrong_hash(self):
         out = crater.parse_output(self.text(), self.M)
@@ -369,6 +371,7 @@ class BetweenTests(unittest.TestCase):
             {"name": n, "vers": "1.0.0", "file": n + ".zip", "sha256": "0" * 64}) + "\n" for n in names), "utf-8")
         self.asked = []
         self.broken = set()
+        self.sums = {"old": "a" * 64, "new": "b" * 64}
 
     def answer(self, docker, args, entry, by_key):
         self.asked.append((args.package_volume, entry["name"]))
@@ -384,6 +387,7 @@ class BetweenTests(unittest.TestCase):
     def between(self, *more):
         out = io.StringIO()
         with mock.patch.object(crater, "run_one", self.answer), mock.patch.object(crater, "fill_volume"), \
+                mock.patch.object(crater, "compiler_sum", lambda docker, image, volume, top: self.sums.get(volume, "c" * 64)), \
                 mock.patch.object(crater.subprocess, "run"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             status = crater.main(["between", "--old", "old", "--new", "new", "--manifest", str(self.dir / "m.jsonl"),
                                   "--archives", str(self.dir), "--out", str(self.dir / "cmp"), "--min-free-gb", "0", *more])
@@ -420,6 +424,15 @@ class BetweenTests(unittest.TestCase):
             with self.subTest(more), self.assertRaisesRegex(SystemExit, "another comparison"):
                 self.between(*more)
 
+    def test_a_volume_that_holds_another_compiler_than_before_is_refused(self):
+        self.between()
+        for side in ("old", "new"):
+            before, self.sums[side] = self.sums[side], "d" * 64
+            with self.subTest(side), self.assertRaisesRegex(SystemExit, "another compiler"):
+                self.between()
+            self.sums[side] = before
+        self.assertEqual(self.between()[0], 1)
+
     def test_a_name_that_is_not_in_the_manifest_is_no_pass(self):
         status, text = self.between("--only", "kept", "kpet")
         self.assertEqual(status, 2)
@@ -445,6 +458,12 @@ class BetweenTests(unittest.TestCase):
                              "steps": {"prove": {"verdict": "refused", "error": ["", cause]}}}
         text, lost, missing = crater.changes([row("prove: unproved-goal")], [row("prove: moved-value")], ["x"])
         self.assertEqual((lost, missing), (0, 0))
+        self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
+
+    def test_a_package_with_another_first_open_goal_is_told(self):
+        row = lambda goal: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": "ok/ok/refused", "cause": "prove: `_` has goals",
+                            "steps": {"prove": {"verdict": "refused", "error": ["", "`f` has goals"], "goal": goal}}}
+        text, _, _ = crater.changes([row("f-ends : x")], [row("g-overflow : y")], ["x"])
         self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
 
     def test_the_files_are_written_as_python_3_9_can(self):
@@ -555,6 +574,18 @@ class VolumeTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     crater.fill_volume(self.docker(program), "img", "vol:/p", self.folder, ["top"])
                 self.assertEqual(caught.exception.returncode, 3)
+
+    def test_the_sum_of_the_compiler_is_read_in_the_volume(self):
+        docker = self.docker("print('%s  /p/top/rattle')" % ("e" * 64))
+        self.assertEqual(crater.compiler_sum(docker, "img", "vol", "top"), "e" * 64)
+        words = crater.load_jsonl(self.folder / "calls")[0]
+        self.assertEqual(words[words.index("-v") + 1], "vol:/p:ro")
+        self.assertEqual(words[-2:], ["img", "/p/top/rattle"])
+
+    def test_a_volume_with_no_compiler_is_told(self):
+        for program in ("sys.exit(1)", "print('no such file')"):
+            with self.subTest(program), self.assertRaisesRegex(SystemExit, "the volume vol: top/rattle"):
+                crater.compiler_sum(self.docker(program), "img", "vol", "top")
 
     def test_a_file_that_is_missing_is_told(self):
         with self.assertRaises(FileNotFoundError):
