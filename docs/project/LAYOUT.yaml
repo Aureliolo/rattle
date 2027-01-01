@@ -83,6 +83,7 @@ stack_crates:
   - middleware
   - migrate
   - monitoring
+  - mysql
   - no-panic
   - notes
   - number

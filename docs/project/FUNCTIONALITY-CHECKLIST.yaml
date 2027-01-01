@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 358
+  row_count: 359
   rattle_state_counts:
-    "Yes": 268
+    "Yes": 269
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -1607,6 +1607,16 @@ rows:
     test_file: stack/postgres/src/tests.rs
     test_name: a_session_signs_in_with_scram_asks_and_ends_in_order
     achieved_at: 2026-12-20
+  - id: db-mysql
+    area: backend
+    feature: "A MySQL client"
+    rust: "mysql_async, sqlx"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/mysql]
+    test_file: stack/mysql/src/tests.rs
+    test_name: recorded_mysql_session_checks_each_client_frame
+    achieved_at: 2027-01-02
   - id: backend-logging
     area: backend
     feature: "Structured logs and traces"

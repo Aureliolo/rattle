@@ -66,6 +66,7 @@ words:
   - {"word": "middleware", "meaning": "Layers around request handlers"}
   - {"word": "migrate", "meaning": "Schema migrations (the word sqlx and Diesel use for the command)"}
   - {"word": "monitoring", "meaning": "Cloud logs and metrics ingestion"}
+  - {"word": "mysql", "meaning": "The MySQL database server, and clients for its protocol"}
   - {"word": "no", "meaning": "Not, as in `no-panic` (no panic)"}
   - {"word": "notes", "meaning": "The example notes app"}
   - {"word": "number", "meaning": "Numbers, including large integers and exact decimals"}
