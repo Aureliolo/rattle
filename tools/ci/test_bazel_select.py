@@ -37,6 +37,7 @@ def fake_graph(expr, cwd, bazel="bazel"):
 
 VERDICTS = set()     # what `kind("_verdict_test rule", ...)` answers
 CRATES = {}          # {package: the proved crates in it}, what `reach.UNTESTED_CRATES` answers for
+LOOPBACK = {}        # {package: its `manual` network tests}, the answer for `reach.LOOPBACK_TESTS`
 
 
 def fake_query(expr, cwd, bazel="bazel"):
@@ -46,6 +47,8 @@ def fake_query(expr, cwd, bazel="bazel"):
         return set(PROVED), []
     if expr == B.reach.UNTESTED_CRATES:
         return {l for ls in CRATES.values() for l in ls}, []
+    if expr == B.reach.LOOPBACK_TESTS:
+        return {l for ls in LOOPBACK.values() for l in ls}, []
     every = {l for ls in (*TESTS.values(), *CRATES.values()) for l in ls}
     if expr == B.reach.ALL_RATTLE or "set(//" not in expr:
         return every, []
@@ -57,7 +60,7 @@ def fake_query(expr, cwd, bazel="bazel"):
             if u not in named:
                 named.add(u)
                 todo.append(u)
-    return {l for p in named for l in (*TESTS[p], *CRATES.get(p, []))}, []
+    return {l for p in named for l in (*TESTS[p], *CRATES.get(p, []), *LOOPBACK.get(p, []))}, []
 
 
 def repo(changed):
@@ -183,6 +186,8 @@ class Local(unittest.TestCase):
                 return {"//:example"}, []
             if expr == B.reach.UNTESTED_CRATES:
                 return {"//library/core:standalone"}, []
+            if expr == B.reach.LOOPBACK_TESTS:
+                return set(), []
             return tests | {"//library/core:standalone"}, []
 
         def run(command, cwd):
@@ -237,6 +242,22 @@ class Local(unittest.TestCase):
         self.assertIn("nothing run", self.said.getvalue())
 
 
+    def test_local_runs_a_reached_loopback_test_not_its_program(self):
+        def ask(expr, cwd, bazel, *, local_lockfile):
+            if expr == B.reach.UNTESTED_CRATES:
+                return {"//tests/x:server"}, []
+            if expr == B.reach.LOOPBACK_TESTS:
+                return {"//tests/x:server_test", "//tests/y:far_test"}, []
+            if expr == B.reach.ALL_RATTLE:
+                return {"//tests/x:one_test", "//tests/x:server"}, []
+            return {"//tests/x:one_test", "//tests/x:server", "//tests/x:server_test"}, []
+
+        self.assertEqual(B.local(self.root, "HEAD~1", "bazel", False, ask), 0)
+        listed = [l for l in self.said.getvalue().splitlines() if l.startswith("rattle:")]
+        self.assertEqual(listed, ["rattle: test //tests/x:one_test",
+                                  "rattle: test //tests/x:server_test"])
+
+
 class Selection(unittest.TestCase):
     def test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it(self):
         sel = selection(["rattle/library/core/a.rt"])
@@ -253,6 +274,23 @@ class Selection(unittest.TestCase):
         self.assertNotIn(("rattle", "//library/core:alone"), sel["tests"])
         planned = sum(s["seconds"] for s in B.split(sel, timings={"defaults": {"proofs": 1000}})["proofs"])
         self.assertEqual(planned, B.CRATE_SECONDS)
+
+    def test_a_reached_loopback_test_runs_and_proves_its_program(self):
+        with mock.patch.dict(CRATES, {"tests/x": ["//tests/x:server"]}), \
+                mock.patch.dict(LOOPBACK, {"tests/x": ["//tests/x:server_test"]}):
+            reached = selection(["rattle/library/core/a.rt"])
+            full = selection([], everything=True)
+        for sel in (reached, full):
+            self.assertIn(("rattle", "//tests/x:server_test"), sel["proofs"])
+            self.assertNotIn(("rattle", "//tests/x:server"), sel["proofs"])
+            self.assertNotIn(("rattle", "//tests/x:server_test"), sel["tests"])
+        shards = B.split(reached, timings={"defaults": {"proofs": 1000}})["proofs"]
+        self.assertEqual(sum(s["seconds"] for s in shards), B.CRATE_SECONDS)
+
+    def test_a_loopback_test_that_the_change_does_not_reach_is_not_run(self):
+        with mock.patch.dict(LOOPBACK, {"tests/x": ["//tests/x:server_test"]}):
+            sel = selection(["rattle/compiler/c.rt"])
+        self.assertNotIn("//tests/x:server_test", [l for _, l in sel["proofs"] + sel["tests"]])
 
     def test_the_members_of_the_proved_set_are_proofs_not_tests(self):
         sel = selection(["rattle/compiler/c.rt"])
