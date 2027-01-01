@@ -1228,6 +1228,7 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/build/incremental.rt", "change": "edited", "why": "The same note in a kept session"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say where the edition note is printed"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about a usual impl that the library lacks to its new test (#22)"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about a method that takes `&mut str` to its new test (#22)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link the gotcha about `self: Pin<&mut Self>` to its new test (#22); Note the limit of method lookup for a bound on the target of Deref (#673)"}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "The test of the edition note"}
   - {"path": "rattle/compiler/cli/rattle/proofs/Invariants.antt", "change": "edited", "why": "The loop over the crates with no edition"}
