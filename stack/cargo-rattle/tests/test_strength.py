@@ -882,15 +882,31 @@ class Enums(unittest.TestCase):
         self.assertTrue(cargo_rattle._st_has_call(("Ok", values[1])))
         self.assertEqual(len(set(values)), 6)
 
+    def test_boolean_fields_keep_their_type_even_with_integer_hints(self):
+        enums = cargo_rattle._st_enums("enum Quote { Line(u8, bool), Flag(bool), Tax(bool, i8) }")
+        types = cargo_rattle._StTypes({}, [1], enums=enums)
+        values = types.values("Quote")
+        self.assertEqual([types.code("Quote", v) for v in values],
+                         ["Quote::Line(1u8, false)", "Quote::Flag(false)", "Quote::Tax(false, 1i8)",
+                          "Quote::Line(1u8, true)", "Quote::Flag(true)", "Quote::Tax(false, 0i8)"])
+        self.assertEqual(cargo_rattle._st_show(values[3]), "Quote::Line(1, true)")
+
+    def test_two_boolean_fields_give_exactly_four_values(self):
+        enums = cargo_rattle._st_enums("enum Flags { Both(bool, bool) }")
+        values = cargo_rattle._StTypes({}, [], enums=enums).values("Flags")
+        self.assertCountEqual([cargo_rattle._st_show(v) for v in values],
+                              ["Flags::Both(false, false)", "Flags::Both(false, true)",
+                               "Flags::Both(true, false)", "Flags::Both(true, true)"])
+
     def test_unsupported_payloads_do_not_become_unit_variants(self):
-        enums = cargo_rattle._st_enums("enum Generic<T> { A(T) } enum Pair { X(u8,u8,u8), Y { value: u8 }, Z(u8,bool) } "
-                                       "enum Mixed { Empty, Flag(bool), Next(Box<Mixed>), Z(), Ref(&u8) }")
+        enums = cargo_rattle._st_enums("enum Generic<T> { A(T) } enum Pair { X(u8,u8,u8), Y { value: u8 }, Z(bool,char) } "
+                                       "enum Mixed { Empty, Flag(char), Next(Box<Mixed>), Z(), Ref(&u8) }")
         self.assertEqual(enums, {"Mixed": ["Empty"]})
         with self.assertRaises(cargo_rattle._StNoValues):
             cargo_rattle._StTypes({}, [], enums=enums).values("Pair")
 
     def test_two_payloads_need_a_proof_that_they_differ(self):
-        for fields, args in (("u8", "0"), ("u8, i16", "0, 1")):
+        for fields, args in (("u8", "0"), ("u8, i16", "0, 1"), ("bool", "false"), ("u8, bool", "0, true")):
             with self.subTest(fields=fields):
                 self.check_distinct(f"pub enum Count {{ Units({fields}) }}\npub fn any() -> Count {{ Count::Units({args}) }}\n")
 
@@ -1081,6 +1097,30 @@ pub fn unsupported() -> Triple
                          {"result = Pair::Both(0, 0)", "result = Pair::Both(0, 1)"})
         witness = found["choose"]["witness"]
         self.assertEqual({witness["first"], witness["second"]}, {"result = Count::Units(0)", "result = Count::Units(1)"})
+
+    def test_a_contract_can_leave_a_boolean_field_open(self):
+        rows = self.verdicts("""#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy, Drop)]
+pub enum Quote { Line(u8, bool) }
+
+#[total]
+pub fn quote() -> Quote
+    ensures { ⊤ }
+{ Quote::Line(0, false) }
+
+#[total]
+pub fn keep(x: Quote) -> Quote
+    ensures { result ≡ x }
+{ x }
+""")
+        self.assertEqual(len(rows), 2)
+        found = {row["function"]: row for row in rows}
+        self.assertEqual(found["keep"]["verdict"], "fixed", found)
+        self.assertEqual(found["quote"]["verdict"], "loose", found)
+        witness = found["quote"]["witness"]
+        self.assertEqual({witness["first"], witness["second"]},
+                         {"result = Quote::Line(0, false)", "result = Quote::Line(0, true)"})
 
     def test_exact_inputs_survive_the_bounded_product(self):
         inputs = self.loose_input('''#![targets("x86_64-linux")]

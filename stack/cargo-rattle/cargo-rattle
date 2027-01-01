@@ -17544,7 +17544,7 @@ def _st_definitions(text, items=None, defs=None, models=None):
 
 
 def _st_enums(text, items=None, found=None):
-    """Map a plain enum name to unit names and tuples of (name, integer types...)."""
+    """Map a plain enum name to unit names and tuples of (name, field types...)."""
     items = _st_read(text) if items is None else items
     found = {} if found is None else found
     for i, it in enumerate(items):
@@ -17559,7 +17559,7 @@ def _st_enums(text, items=None, found=None):
                 m = re.fullmatch(r"(\w+)\s*\(\s*(\w+)\s*(?:,\s*(\w+)\s*)?,?\s*\)", part)
                 if m:
                     fields = (m[2], m[3]) if m[3] else (m[2],)
-                    if all(t in _ST_UINTS or t in _ST_SINTS for t in fields):
+                    if all(t == "bool" or t in _ST_UINTS or t in _ST_SINTS for t in fields):
                         variants.append((m[1], *fields))
             if variants:
                 found[items[i + 1].text] = variants
@@ -17933,8 +17933,9 @@ class _StTypes:
                     name, *fields = variant
                     domains = []
                     for field in fields:
-                        values = _st_integers(field, self.numbers)
-                        values.sort(key=lambda n: n not in self.numbers)
+                        values = self.values(field)
+                        if field != "bool" and self.numbers:
+                            values = sorted(values, key=lambda n: n not in self.numbers)
                         domains.append(values)
                     # Vary both fields before spending all six places on one.
                     arms.append([("variant", kind, name, *zip(fields, values, strict=True))

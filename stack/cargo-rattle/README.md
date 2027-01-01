@@ -748,12 +748,12 @@ for each function.
 An input can be a `Result`, too. If only `Err(1)` meets `requires`, both proposed outcomes must keep the
 contract on `Err(1)`, not just on some error. This needs a payload the command can write in a clause.
 
-For an enum result, `strength` can try unit variants and variants that take one or two integers. For example,
-`Count::Units(0)` and `Count::Units(1)` can show that a contract leaves the count open, even when
-`Units` is the only variant. It tries at most six values, starting with unit variants, then one payload
-per remaining variant before trying a second. For an enum with no unit variant and a public constructor
-with a contract, it uses the constructor instead. If either outcome calls a constructor, the compiler
-must prove the outcomes differ.
+For an enum result, `strength` can try unit variants and variants with one or two fields, each an
+integer or a `bool`. For example, `Quote::Line(0, false)` and `Quote::Line(0, true)` can show that a
+contract leaves a flag open even when the amount is the same. It tries at most six values, starting
+with unit variants, then one payload per remaining variant before trying a second. For an enum with
+no unit variant and a public constructor with a contract, it uses the constructor instead. If either
+outcome calls a constructor, the compiler must prove the outcomes differ.
 
 For `&mut [T]`, a witness can change the elements, not the length. For instance, a contract that promises only
 `length items.new ≡ length items.old` can allow both `[0]` and `[1]` for the same input `[0]`. If the only legal
@@ -770,8 +770,9 @@ stays `open`.
 **Not handled yet** (each comes out `open` or is not listed):
 
 - methods of traits and trait impls (not listed), `unsafe`, `async`, `#[unconfined]`, `impl`/`dyn` parameters, `&mut` and `Ghost` results;
-- a counterexample for floats, strings, `char`, `HashMap`, generic enums or structs, enum variants with named fields
-  or payloads other than one or two integers, or a `spec` or `always` clause;
+- a counterexample for floats, strings, `char`, `HashMap`, generic enums or structs, or a `spec` or `always` clause;
+- a counterexample that needs an enum variant with named fields, more than two fields, or a field
+  whose type is neither an integer nor `bool`;
 - a counterexample that needs an input with private fields written field by field, where no public constructor makes
   the value: it is printed, and the function stays `open`, since no program may be able to make that value;
 - a function is `open`, with the reason, if what comes out has an `impl Model`, or if it takes a nested `&mut`, a raw
