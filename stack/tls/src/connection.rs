@@ -21,7 +21,7 @@
 //! authenticated and `write` takes nothing until then).
 //!
 //! One HelloRetryRequest at most (section 4.2.4): the transcript starts again as `message_hash || 00 00 20 ||
-//! Hash(ClientHello1)` (section 4.4.1), then the request, then the second hello; the compatibility record
+//! Hash(ClientHello1)` (section 4.1), then the request, then the second hello; the compatibility record
 //! (Appendix E.4) follows the request and not the ServerHello then; no cookie is sent.
 //!
 //! # KeyUpdate (section 4.7.3) and the end of a connection
@@ -199,12 +199,33 @@ pub enum Status {
 }
 
 /// What waits for the client's `Finished`.
-struct Pending {
+pub(crate) struct Pending {
     key: FinishedKey,
     hash: Hash,
-    application: TrafficSecret,
-    alpn: Option<Vec<u8>>,
-    server_name: Option<String>,
+    pub(crate) application: TrafficSecret,
+    pub(crate) alpn: Option<Vec<u8>>,
+    pub(crate) server_name: Option<String>,
+}
+
+impl Pending {
+    pub(crate) fn check_finished(&self, message: &Message) -> Result<()> {
+        let given = server::parse_finished(message.body(), self.hash.len())?;
+        if !self.key.verify(&self.hash, given) {
+            return Err(Error::new(AlertDescription::DecryptError, "the client's Finished does not check out"));
+        }
+        Ok(())
+    }
+}
+
+/// The server's messages and secrets before either transport writes anything.
+pub(crate) struct Flight {
+    pub(crate) suite: Suite,
+    pub(crate) server_hello: Vec<u8>,
+    pub(crate) flight: Vec<Vec<u8>>,
+    pub(crate) client_secret: TrafficSecret,
+    pub(crate) server_secret: TrafficSecret,
+    pub(crate) application_server: TrafficSecret,
+    pub(crate) pending: Pending,
 }
 
 enum State {
@@ -610,15 +631,21 @@ impl ServerConnection {
         }
     }
 
-    /// A HelloRetryRequest (section 4.2.4), once: the transcript starts again as `message_hash` of the first hello
-    /// (section 4.4.1), the request is added, and the compatibility record follows it if the client asked for that
-    /// mode (Appendix E.4: after the server's first handshake message, and then not again after the ServerHello).
-    fn retry(&mut self, message: &Message, hello: &ClientHello<'_>, group: u16) -> Result<()> {
+    /// The HelloRetryRequest, and the transcript up to it, before either transport writes anything.
+    pub(crate) fn make_retry(message: &Message, hello: &ClientHello<'_>, group: u16) -> Result<(Vec<u8>, Transcript)> {
         let mut transcript = Transcript::after_retry_of(message.as_bytes())
             .map_err(|_| internal("the transcript refused a ClientHello"))?;
         let suite = negotiate::cipher_suite(hello).ok_or_else(|| internal("a retry with no suite"))?;
         let request = server::write_hello_retry_request(hello.legacy_session_id, suite, Some(group), None)?;
         transcript.add(&request).map_err(|_| internal("the transcript refused a HelloRetryRequest"))?;
+        Ok((request, transcript))
+    }
+
+    /// A HelloRetryRequest (section 4.2.4), once: the transcript starts again as `message_hash` of the first hello
+    /// (section 4.1), the request is added, and the compatibility record follows it if the client asked for that
+    /// mode (Appendix E.4: after the server's first handshake message, and then not again after the ServerHello).
+    fn retry(&mut self, message: &Message, hello: &ClientHello<'_>, group: u16) -> Result<()> {
+        let (request, transcript) = Self::make_retry(message, hello, group)?;
         self.layer.write_handshake(&request)?;
         if !hello.legacy_session_id.is_empty() {
             self.layer.write_compatibility_ccs()?;
@@ -640,12 +667,20 @@ impl ServerConnection {
         self.flight(&config, &second, &choice)
     }
 
-    /// The flight, made whole before any of it is written. The transcript holds everything up to the hello.
-    fn flight(&mut self, config: &ServerConfig, hello: &ClientHello<'_>, choice: &Choice<'_>) -> Result<()> {
+    /// The flight, made whole before any of it is written. The transcript holds everything up to the hello. `extra`
+    /// goes into EncryptedExtensions after ALPN.
+    pub(crate) fn make_flight(
+        config: &ServerConfig,
+        hello: &ClientHello<'_>,
+        choice: &Choice<'_>,
+        random: &mut dyn Random,
+        transcript: &mut Transcript,
+        extra: Option<Extension<'_>>,
+    ) -> Result<Flight> {
         let mut server_random = [0u8; 32];
         let mut secret = [0u8; 32];
-        self.random.fill(&mut server_random).map_err(|_| internal("no random bytes"))?;
-        self.random.fill(&mut secret).map_err(|_| internal("no random bytes"))?;
+        random.fill(&mut server_random).map_err(|_| internal("no random bytes"))?;
+        random.fill(&mut secret).map_err(|_| internal("no random bytes"))?;
         let own = crypto::x25519::public_key(&secret);
         let x25519 = |peer: &[u8; 32]| {
             crypto::x25519::shared_secret(&secret, peer).map_err(|_| Error::illegal("the X25519 result is all zeros"))
@@ -655,7 +690,7 @@ impl ServerConnection {
             ClientShare::X25519(peer) => (own.to_vec(), x25519(peer)?.to_vec()),
             ClientShare::Hybrid(key, peer) => {
                 let mut message = [0u8; 32];
-                self.random.fill(&mut message).map_err(|_| internal("no random bytes"))?;
+                random.fill(&mut message).map_err(|_| internal("no random bytes"))?;
                 let (ciphertext, secret) = mlkem768::encapsulate(key, &message)
                     .ok_or_else(|| Error::illegal("the ML-KEM key fails the check of FIPS 203"))?;
                 ([&ciphertext[..], &own].concat(), [secret, x25519(peer)?].concat())
@@ -669,9 +704,9 @@ impl ServerConnection {
             key_share: Some(KeyShareEntry { group: choice.share.group(), key_exchange: &public }),
             pre_shared_key: None,
         })?;
-        self.transcript.add(&server_hello).map_err(|_| internal("the transcript refused a ServerHello"))?;
+        transcript.add(&server_hello).map_err(|_| internal("the transcript refused a ServerHello"))?;
         let handshake = EarlySecret::without_psk().into_handshake(&shared);
-        let hash = self.transcript.hash();
+        let hash = transcript.hash();
         let client_secret = handshake.client_traffic(&hash);
         let server_secret = handshake.server_traffic(&hash);
 
@@ -680,30 +715,46 @@ impl ServerConnection {
             Some(name) => Some(extension::write_alpn_selected(name)?),
             None => None,
         };
-        let extensions: Vec<Extension<'_>> =
+        let mut extensions: Vec<Extension<'_>> =
             alpn_data.iter().map(|d| Extension { kind: types::ALPN, data: d }).collect();
+        if let Some(extension) = extra {
+            extensions.push(extension);
+        }
         let mut flight = vec![server::write_encrypted_extensions(&extensions)?];
         let entries: Vec<CertificateEntryOut<'_>> =
             config.chain.iter().map(|c| CertificateEntryOut { cert_data: c, extensions: &[] }).collect();
         flight.push(server::write_certificate(&[], &entries)?);
         for message in &flight {
-            self.transcript.add(message).map_err(|_| internal("the transcript refused a message"))?;
+            transcript.add(message).map_err(|_| internal("the transcript refused a message"))?;
         }
-        let signed = server::certificate_verify_input(true, &self.transcript.hash());
+        let signed = server::certificate_verify_input(true, &transcript.hash());
         let signature = config.signer.sign(&signed).map_err(|_| internal("the signer failed"))?;
         flight.push(server::write_certificate_verify(choice.signature_algorithm, &signature)?);
-        self.transcript.add(&flight[2]).map_err(|_| internal("the transcript refused a message"))?;
-        let finished = server::write_finished(&server_secret.finished_key().verify_data(&self.transcript.hash()))?;
-        self.transcript.add(&finished).map_err(|_| internal("the transcript refused a message"))?;
+        transcript.add(&flight[2]).map_err(|_| internal("the transcript refused a message"))?;
+        let finished = server::write_finished(&server_secret.finished_key().verify_data(&transcript.hash()))?;
+        transcript.add(&finished).map_err(|_| internal("the transcript refused a message"))?;
         flight.push(finished);
-        let hash = self.transcript.hash();
+        let hash = transcript.hash();
         let main = handshake.into_main();
         let application_client = main.client_traffic(&hash);
         let application_server = main.server_traffic(&hash);
 
+        let suite = Suite::from_code(choice.cipher_suite).ok_or_else(|| internal("a suite with no cipher"))?;
+        let pending = Pending {
+            key: client_secret.finished_key(),
+            hash,
+            application: application_client,
+            alpn: choice.alpn.map(|a| a.to_vec()),
+            server_name: choice.server_name.map(String::from),
+        };
+        Ok(Flight { suite, server_hello, flight, client_secret, server_secret, application_server, pending })
+    }
+
+    fn flight(&mut self, config: &ServerConfig, hello: &ClientHello<'_>, choice: &Choice<'_>) -> Result<()> {
+        let Flight { suite, server_hello, flight, client_secret, server_secret, application_server, pending } =
+            Self::make_flight(config, hello, choice, &mut *self.random, &mut self.transcript, None)?;
         // Writing: the hello in the clear, the compatibility record if the client asked for that mode, then the
         // rest under the handshake keys, then the application keys.
-        let suite = Suite::from_code(choice.cipher_suite).ok_or_else(|| internal("a suite with no cipher"))?;
         self.layer.set_suite(suite);
         self.layer.set_read_keys(&client_secret)?;
         self.layer.write_handshake(&server_hello)?;
@@ -716,21 +767,12 @@ impl ServerConnection {
         }
         self.layer.set_write_keys(&application_server);
         self.write_secret = Some(application_server);
-        self.state = State::WaitFinished(Pending {
-            key: client_secret.finished_key(),
-            hash,
-            application: application_client,
-            alpn: choice.alpn.map(|a| a.to_vec()),
-            server_name: choice.server_name.map(String::from),
-        });
+        self.state = State::WaitFinished(pending);
         Ok(())
     }
 
     fn on_finished(&mut self, message: &Message, pending: Pending) -> Result<()> {
-        let given = server::parse_finished(message.body(), pending.hash.len())?;
-        if !pending.key.verify(&pending.hash, given) {
-            return Err(Error::new(AlertDescription::DecryptError, "the client's Finished does not check out"));
-        }
+        pending.check_finished(message)?;
         self.layer.set_read_keys(&pending.application)?;
         self.read_secret = Some(pending.application);
         self.layer.set_ccs_window(false);
