@@ -372,6 +372,11 @@ jobs:
           if got != ("accepted", [], []):
               sys.exit(f"expected accepted with no axioms, got {got}")
           PY
+      - name: The proved kernel rechecks the Rattle proofs
+        # The logic, the reference front end's proofs and the backend's proofs, which the other jobs
+        # check with antt's main kernel. Some 3 minutes on 4 cores.
+        working-directory: .
+        run: bash .github/scripts/recheck_proved.sh antt/target/release/antt antt/target/release/antt-core
       - name: Check it again from the cache
         run: |
           ./target/release/antt check lib > out.txt 2>&1

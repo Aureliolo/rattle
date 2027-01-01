@@ -71,7 +71,8 @@ class AProjectThatOneDriveKeeps(Base):
             self.assertEqual(code, 0, err)
         code, _, err = self.clean(folder)
         self.assertEqual(code, 0, err)
-        self.assertFalse((folder / "target").exists())
+        left = [p.name for p in (folder / "target").iterdir()]
+        self.assertEqual(left, ["build.lock"])  # it stays (#1417)
         self.assertTrue((folder / "src/main.rt").is_file())
 
 
