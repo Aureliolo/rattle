@@ -12,7 +12,7 @@ The Lean model stays the reference until the AnTT one replays the same recording
 | `Insn` | all 112 forms, **generated** from `A64/Insn.lean` by `tools/lean2antt_insn.py` (`--check` fails when they differ) | 1 |
 | `State` | `Flags`, `State`, `readReg`/`writeReg`, `readRegSP`/`writeRegSP`, `readMem`/`writeMem`, `nextPc` | 1 |
 | `Decode`, `Encode` | the forms that `Exec` has, with the tests in the same order as the Lean ones | 1 for the forms of `Exec`, 2 for the forms of `ExecFloat` |
-| `Exec` | integer, branch, memory: 25 forms today | 1 |
+| `Exec` | integer, branch, memory: 28 forms today (`ldur` and `stur` in 64 bits only) | 1 |
 | `ExecFloat` | floating point, vector, atomic (today empty) | 2 |
 | `Step` | `step`: fetch, `decode`, then `exec`, else `execFloat` | 1 |
 | `Replay`, `Cases` | one theorem for each row of `cases.tsv` that the model has, proved by `refl`; `Cases` is **generated** by `tools/gen_cases.py` | 1, and 2 adds names to `IMPLEMENTED` as forms arrive |
