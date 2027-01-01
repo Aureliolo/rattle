@@ -1392,7 +1392,8 @@ CONTROLS = [
      "observe::a_watch_ends_when_dropped_and_restarts_when_its_element_returns"),
     ("ui-state", "ui-state/src/observe.rs",
      "watches.remove(&self.id);", "watches.remove(&(self.id + 1));",
-     "observe::a_watch_ends_when_dropped_and_restarts_when_its_element_returns"),
+     ("observe::a_watch_ends_when_dropped_and_restarts_when_its_element_returns",
+      "observe::a_watch_whose_callback_owns_another_watch_ends_both")),
     ("ui-state", "ui-state/src/observe.rs",
      "if width >= 0.0 && height >= 0.0 { 1.0 }", "if width > 0.0 && height > 0.0 { 1.0 }",
      "observe::a_watch_ends_when_dropped_and_restarts_when_its_element_returns"),
@@ -11053,6 +11054,7 @@ CONTROLS = [
     # A client takes a response with a space around a value for malformed.
     ('server', 'server/src/h2.rs', "value.trim_matches(|c: char| c == ' ' || c == '\\t')", "value.trim_start_matches(|c: char| c == ' ' || c == '\\t')", 'h2::spaces_and_tabs_around_a_value_are_not_sent'),
     ('server', 'server/src/h2.rs', 'field_value(value).as_bytes()', '{ let _ = field_value(value); value }.as_bytes()', 'h2::spaces_and_tabs_around_a_value_are_not_sent'),
+    ('ui-state', 'ui-state/src/observe.rs', '            let ended = inner.borrow_mut().watches.remove(&self.id);\n            drop(ended);\n', '            let mut record = inner.borrow_mut();\n            record.watches.remove(&self.id);\n', 'observe::a_watch_whose_callback_owns_another_watch_ends_both'),
 ]
 
 
