@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -979,6 +980,16 @@ class BuildLockTests(Case):
         with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}), \
                 mock.patch.object(cargo_rattle, "_lock_waiting", side_effect=waits):
             cargo_rattle.hold_build_lock(target)
+
+    def test_every_locked_folder_is_told_and_told_on_whole(self):
+        targets = [self.tmp / name / "target" for name in ("a%sb" % os.pathsep, "two")]
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            for target in targets:
+                cargo_rattle.hold_build_lock(target)
+            again = runpy.run_path(str(SCRIPT), run_name="started_by_a_test")
+            cargo_rattle.release_build_lock()
+        self.assertEqual(again["_LOCKED_BEFORE"], [os.path.realpath(t) for t in targets])
 
     def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
         mine = self.tmp / "mine"

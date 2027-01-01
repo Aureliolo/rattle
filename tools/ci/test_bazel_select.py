@@ -250,15 +250,31 @@ class Local(unittest.TestCase):
                 return {"//tests/x:server_test", "//tests/y:far_test"}, []
             if expr == B.reach.ALL_RATTLE:
                 return {"//tests/x:one_test", "//tests/x:server"}, []
+            if " intersect " in expr:    # with ALL_RATTLE, which holds no `loopback` test
+                return {"//tests/x:one_test", "//tests/x:server"}, []
             return {"//tests/x:one_test", "//tests/x:server", "//tests/x:server_test"}, []
 
         self.assertEqual(B.local(self.root, "HEAD~1", "bazel", False, ask), 0)
         listed = [l for l in self.said.getvalue().splitlines() if l.startswith("rattle:")]
         self.assertEqual(listed, ["rattle: test //tests/x:one_test",
                                   "rattle: test //tests/x:server_test"])
+        (self.root / "rattle/MODULE.bazel").write_text("# changed\n")    # everything
+        self.said.truncate(0)
+        self.assertEqual(B.local(self.root, "HEAD~1", "bazel", False, ask), 0)
+        self.assertIn("rattle: test //tests/x:server_test\nrattle: test //tests/y:far_test\n", self.said.getvalue())
 
 
 class Selection(unittest.TestCase):
+    @unittest.skipUnless((B.ROOT / "rattle/BUILD.bazel").is_file(), "the folder rattle/ is not here")
+    def test_what_the_queries_name_is_in_the_tree(self):
+        # Bazel has an empty answer for a tag that nothing has and for a folder that is gone
+        folders = re.findall(r"//(\S+)/\.\.\.", B.reach.COMPILER_TESTS)
+        self.assertEqual(len(folders), 2)
+        for folder in folders:
+            self.assertTrue(any((B.ROOT / "rattle" / folder).rglob("BUILD.bazel")), folder)
+        tag = re.search(r"\\b(\w+)\\b", B.reach.LOOPBACK_TESTS)[1]
+        self.assertIn(f'"{tag}"', (B.ROOT / "rattle/tests/defs.bzl").read_text(encoding="utf-8"))
+
     def test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it(self):
         sel = selection(["rattle/library/core/a.rt"])
         self.assertEqual(sorted(l for _, l in sel["tests"]), ["//library/core:core_test", "//library/std:std_test", "//tests/x:one_test", "//tests/x:two_test"])
