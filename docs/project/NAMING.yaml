@@ -71,6 +71,7 @@ words:
   - {"word": "number", "meaning": "Numbers, including large integers and exact decimals"}
   - {"word": "panic", "meaning": "A panic, the abort of a program"}
   - {"word": "object", "meaning": "An object in object storage, a named piece of data"}
+  - {"word": "protobuf", "meaning": "Protocol Buffers binary messages"}
   - {"word": "regex", "meaning": "Regular expressions"}
   - {"word": "store", "meaning": "A place that keeps data, as in Rust's object_store crate"}
   - {"word": "postgres", "meaning": "PostgreSQL"}

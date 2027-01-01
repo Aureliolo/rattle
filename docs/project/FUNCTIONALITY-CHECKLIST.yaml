@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 357
+  row_count: 358
   rattle_state_counts:
-    "Yes": 267
+    "Yes": 268
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -2775,6 +2775,16 @@ rows:
     evidence: [stack/number]
     test_file: stack/number/src/tests.rs
     test_name: integer_arithmetic_has_known_large_answers
+    achieved_at: 2027-01-02
+  - id: lib-protobuf
+    area: library
+    feature: "Protocol Buffers messages"
+    rust: "prost crate"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/protobuf]
+    test_file: stack/protobuf/src/tests.rs
+    test_name: signed_varints_use_sign_extension_and_keep_unknown_enums
     achieved_at: 2027-01-02
   - id: tool-stack-depth
     area: tooling

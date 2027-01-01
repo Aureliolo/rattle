@@ -74,6 +74,7 @@ CRATES=(
   "runtime:runtime:"
   "regex:regex:"
   "number:number:"
+  "protobuf:protobuf:"
   "server:server:http,http2,runtime,datetime"
   "https:https:http,crypto,tls,server,ws"
   "metrics:metrics:http,server,no_panic"
