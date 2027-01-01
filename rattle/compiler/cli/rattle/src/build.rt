@@ -12,6 +12,7 @@ mod fresh;
 mod incremental;
 mod jobs;
 mod kept;
+mod mains;
 mod round;
 mod schedule;
 mod sources;
@@ -49,10 +50,15 @@ pub fn build(
     most_threads: usize,
 ) -> Result<(), String> {
     let listed = crates::parse(&arguments.inputs, arguments)?;
-    if arguments.is_incremental {
-        return incremental::run(arguments, &listed, pool);
+    let outcome = if arguments.is_incremental {
+        incremental::run(arguments, &listed, pool)
+    } else {
+        lend_together(arguments, &listed, pool, started, most_threads)
+    };
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(message) => Err(mains::explained(message, arguments, &listed, pool)),
     }
-    lend_together(arguments, &listed, pool, started, most_threads)
 }
 
 /// The borrow checker can only shorten a parameter's inner lifetime, so this is a function.
