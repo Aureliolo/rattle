@@ -2344,3 +2344,4 @@ files:
   - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097), nor does a generic associated type (#1379). Explain termination and panic conditions for derived equality, including ranges, ManuallyDrop and Bound (#452)"}
   - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "A build that fails on two allocators names the libraries whose `fn main` brought one (#1537)"}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`two_mains_test`: what a build says about a library's `fn main` (#1537)"}
+  - {"path": "rattle/compiler/resolve/proofs/Invariants/Headers/Impls.antt", "change": "edited", "why": "The loop invariants of `refuse_repeated_supertrait`"}
