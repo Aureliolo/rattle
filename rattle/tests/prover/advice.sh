@@ -156,12 +156,18 @@ told "$(range_eq RangeInclusive) total_if {
 for ty in RangeFrom RangeTo RangeToInclusive; do
   field=end
   if [[ $ty == RangeFrom ]]; then field=start; fi
+  proved "$(range_eq "$ty") total_if {
+      T-PartialEq.eq-total_if this-call (record { now = a.now.$field }) (record { now = b.now.$field })
+    } { *a == *b }"
   told "$(range_eq "$ty") total_if {
       T-PartialEq.eq-total_if this-call (record { now = b.now.$field }) (record { now = a.now.$field })
     } { *a == *b }" 'goal eq-ends'
 done
 
 # The wrapper compares the two stored values in operand order.
+proved "$wrapped total_if {
+    T-PartialEq.eq-total_if this-call (record { now = a.now.value }) (record { now = b.now.value })
+  } { *a == *b }"
 told "$wrapped total_if { ⊤ } { *a == *b }" 'goal eq-ends'
 told "$wrapped total_if {
     T-PartialEq.eq-total_if this-call (record { now = b.now.value }) (record { now = a.now.value })
