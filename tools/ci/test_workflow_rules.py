@@ -330,7 +330,7 @@ class ControlsParts(unittest.TestCase):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = text[text.index("\n  ci-controls:\n"):text.index("\n  stage1-rust:\n")]
         self.assertIn("part: ${{ fromJSON(needs.plan.outputs.controls_parts || '[1]') }}", job)
-        self.assertIn("PARTS: ${{ strategy.job-total }}", job)
+        self.assertIn("PART: ${{ matrix.part }}\n          PARTS: ${{ strategy.job-total }}\n", job)
         self.assertIn('export CONTROLS_SHARD="$PART/$PARTS"', job)
         self.assertIn("controls_parts: ${{ steps.plan.outputs.controls_parts }}", text)
 

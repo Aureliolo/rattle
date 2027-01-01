@@ -2854,6 +2854,11 @@ CONTROLS += [
      "test_workflow_rules", "test_every_part_of_the_planted_bugs_is_a_job_that_is_told_its_part"),
     (".github/workflows/ci.yml", '          export CONTROLS_SHARD="$PART/$PARTS"\n', "",
      "test_workflow_rules", "test_every_part_of_the_planted_bugs_is_a_job_that_is_told_its_part"),
+    # Each job would take the first part, and all of them be green.
+    (".github/workflows/ci.yml", "outputs.plan }}\n          PART: ${{ matrix.part }}", "outputs.plan }}\n          PART: 1",
+     "test_workflow_rules", "test_every_part_of_the_planted_bugs_is_a_job_that_is_told_its_part"),
+    (CI + "controls.py", "main(arguments(sys.argv[1:], os" + ".environ))", "main(sys.argv[1:])",
+     "test_controls_choice", "test_the_script_itself_reads_the_shard"),
 ]
 
 def apply(base, rel, old, new):
@@ -2952,7 +2957,8 @@ def shard_of(rows, shard):
 def main(argv):
     only = [a for a in argv if not a.startswith("--")]  # words: only the rows whose file or module has one
     controls = [c for c in CONTROLS if not only or any(o in c[0] or o in c[3] for o in only)]
-    for shard in (a.partition("=")[2] for a in argv if a.startswith("--shard=")):
+    shards = [a.partition("=")[2] for a in argv if a.startswith("--shard=")]
+    for shard in shards:
         controls = shard_of(controls, shard)
     if not controls:  # a word that picks no row is a typo, a shard with no row checks nothing
         print(f"ci-controls: no control matches {only} in this shard: nothing was run",
@@ -2985,7 +2991,7 @@ def main(argv):
     # Once more at the end: check.py shows only the last lines of a step, and hundreds may follow a miss.
     for line in said + missed:
         print(line)
-    print(f"ci-controls: {len(controls) - len(missed) - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
+    print(f"ci-controls: {len(controls) - len(missed) - not_run} of {len(controls)} caught" + "".join(f" in shard {it}" for it in shards) + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if missed else 0
 
 
