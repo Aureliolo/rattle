@@ -6,6 +6,7 @@
 
 mod accordion;
 mod combobox;
+mod command_palette;
 mod dialog;
 mod menu;
 mod popover;

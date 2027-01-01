@@ -156,6 +156,21 @@ impl Combobox {
         Reply::focus(Target::Trigger)
     }
 
+    /// Names the text field; the palette uses it to link the label.
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The original index of the option active in this search, if any.
+    pub(crate) fn active(&self) -> Option<usize> {
+        self.active
+    }
+
+    /// The label and disabled state of a known option index from `matches`.
+    pub(crate) fn option(&self, at: usize) -> (&str, bool) {
+        (&self.labels[at], self.disabled[at])
+    }
+
     /// The ID shared by the result list and the input's control relation.
     pub(crate) fn list_id(&self) -> String {
         part::list_id(&self.id)
@@ -166,7 +181,13 @@ impl Combobox {
         part::option_id(&self.id, at)
     }
 
-    /// The text input for this list.
+    /// Ends the current search and forgets the choice before a new dialog opens.
+    pub(crate) fn reset(&mut self) {
+        self.chosen = None;
+        self.put_back();
+    }
+
+    /// The text input for this list, also used by the command palette.
     pub(crate) fn input(&self, placeholder: &str, open: bool, active: Option<usize>) -> Result<Element, BuildError> {
         let option_id = |at| self.option_id(at);
         Part::new("input", "trigger")
