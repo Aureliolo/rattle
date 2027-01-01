@@ -297,12 +297,18 @@ fn a_literal_gets_the_first_type_that_holds_it() {
         ("1ull", Some((1, "unsigned long"))),
         ("1llu", Some((1, "unsigned long"))),
         ("1'000", Some((1000, "int"))),
+        ("0'17", Some((15, "int"))),
+        ("0xf'fu", Some((255, "unsigned"))),
         // No type of C has it, or C has no such literal.
         ("9223372036854775808", None),
         ("0x10000000000000000", None),
         ("1lul", None),
         ("08", None),
         ("12ab", None),
+        // A separator stands between two digits.
+        ("1'u", None),
+        ("0x'ff", None),
+        ("1''0", None),
     ] {
         assert_eq!(value(text), wanted, "{text}");
     }
@@ -623,6 +629,8 @@ fn declarations_of_one_function_are_put_together() {
     for never in ["[[noreturn]] void f(void);", "__declspec(noreturn) void f(void);", "void f(void) __attribute__((__noreturn__));", "[[_Noreturn]] void f(void);", "void (f)(void) __attribute__((noreturn));"] {
         assert_eq!(lines(never, "pub fn"), ["pub fn f() -> !;"], "{never}");
     }
+    // One after the star of a pointer to a function is of that function, and not of the one that answers it.
+    has("void (* __attribute__((noreturn)) f(void))(void);", "pub fn f() -> Option<extern \"C\" fn()>;");
     // An attribute's arguments are not attributes.
     has("void f(void) __attribute__((section(\"x\"), access(noreturn, aligned)));", "pub fn f();");
     // Without the macro of macOS, a label is the symbol as it is.
@@ -705,13 +713,18 @@ fn a_name_that_the_module_uses_itself_gets_an_underscore() {
     ] {
         has(both, line);
     }
+    // Two that differ in C, and would not any more.
+    for line in ["pub type c_short_ = c_int;", "pub type c_short__ = c_uint;", "pub fn f(a: c_short__, b: c_short_);"] {
+        has("typedef unsigned c_short; typedef int c$short_; void f(c_short a, c$short_ b);", line);
+    }
     has("typedef int bool_t; typedef struct u32 { int a; } u32; void f(u32 *x);", "pub fn f(x: *mut u32_);");
 }
 
 #[test]
 fn a_tag_alone_in_a_struct_is_a_member_where_the_compiler_says_so() {
-    let header = "# 1 \"a.h\"\nstruct T { int x; };\nstruct S { struct T; struct later; int y; };\nvoid f(struct S *s);\n";
-    for (has_tagged_members, members) in [(false, 1), (true, 2)] {
+    let header = |first: &str, member: &str| format!("# 1 \"a.h\"\n{first}\nstruct S {{ {member}; struct later; int y; }};\nvoid f(struct S *s);\n");
+    let headers = [header("struct T { int x; };", "struct T"), header("typedef struct T { int x; } T;", "T"), header("typedef struct { int x; } T;", "T")];
+    for (header, has_tagged_members, members) in headers.iter().flat_map(|header| [(header, false, 1), (header, true, 2)]) {
         let source = lex::read(header);
         let text = write::module_with_tagged_members(&source, &|file: &str| file == "a.h", "a.h", has_tagged_members).rattle;
         let body = text.split_once("pub struct S {").expect("S is there").1;
@@ -1227,6 +1240,14 @@ fn only_a_reader_that_has_gone_is_no_error() {
             assert!(full.starts_with("can't write to standard output: "), "full after {left} bytes: {full}");
         }
     }
+}
+
+#[test]
+fn names_in_a_struct_or_in_brackets_stay_apart() {
+    let fields = lines("struct S { int c_short; int c_short_; int type; int type_; int type__; }; void f(struct S *s);", "pub ");
+    let fields: Vec<&str> = fields.iter().map(|line| line.as_str()).filter(|line| line.contains(": c_int")).collect();
+    assert_eq!(fields, ["pub c_short: c_int,", "pub c_short_: c_int,", "pub type___: c_int,", "pub type_: c_int,", "pub type__: c_int,"]);
+    has("void f(int type, int type_, int u8);", "pub fn f(type__: c_int, type_: c_int, u8: c_int);");
 }
 
 // The program itself, with nobody at the other end of what it writes. Rattle's std can't start a program.

@@ -44,19 +44,45 @@ fn rattle_name(name: &str) -> String {
     if KEYWORDS.contains(&name.as_str()) || TAKEN.contains(&name.as_str()) || name == "_" { format!("{name}_") } else { name }
 }
 
-/// The name of a type, a function or a constant. One that gets a `_` gets one more where the header has that name too.
-fn module_name(header: &Header, name: &str) -> String {
-    let mut written = rattle_name(name);
-    let is_taken = |written: &str| {
-        header.typedefs.contains_key(written)
-            || header.functions.contains_key(written)
-            || header.constants.contains_key(written)
-            || header.tags.iter().any(|tag| tag.name.as_deref() == Some(written))
-    };
-    while written != name && is_taken(&written) {
-        written.push('_');
+/// What each type, function and constant of a header is called in Rattle. C has those names in one place, so
+/// two that only differ here get names that differ too: the ones that need no change keep theirs.
+fn module_names(header: &Header) -> BTreeMap<String, String> {
+    let tags = header.tags.iter().filter_map(|tag| tag.name.as_ref());
+    let all: BTreeSet<&String> = header.typedefs.keys().chain(header.functions.keys()).chain(header.constants.keys()).chain(tags).collect();
+    let (same, changed): (Vec<&String>, Vec<&String>) = all.into_iter().partition(|name| rattle_name(name) == **name);
+    let mut taken: BTreeSet<String> = same.iter().map(|name| name.to_string()).collect();
+    let mut names: BTreeMap<String, String> = same.into_iter().map(|name| (name.clone(), name.clone())).collect();
+    for name in changed {
+        let mut written = rattle_name(name);
+        while !taken.insert(written.clone()) {
+            written.push('_');
+        }
+        names.insert(name.clone(), written);
     }
-    written
+    names
+}
+
+/// The name of a type, a function or a constant out of `module_names`.
+fn module_name(names: &BTreeMap<String, String>, name: &str) -> String {
+    names.get(name).cloned().unwrap_or_else(|| rattle_name(name))
+}
+
+/// The names of a struct's fields or of a function's parameters. A word that Rattle keeps gets a `_`,
+/// and one more where another of them has that name.
+fn distinct(names: &[Option<&str>]) -> Vec<Option<String>> {
+    let mut taken: BTreeSet<String> = names.iter().flatten().filter(|name| !KEYWORDS.contains(name)).map(|name| name.to_string()).collect();
+    names.iter().map(|name| {
+        let name = (*name)?;
+        let mut written = name.replace('$', "_");
+        if KEYWORDS.contains(&written.as_str()) || written == "_" {
+            written.push('_');
+        }
+        while written != name && taken.contains(&written) {
+            written.push('_');
+        }
+        taken.insert(written.clone());
+        Some(written)
+    }).collect()
 }
 
 /// A typedef that already has its meaning in Rattle: `typedef uint8_t u8;`, and the ones that `parse` knows.
@@ -68,6 +94,8 @@ struct Writer<'a> {
     header: &'a Header,
     /// The name of each struct, union and enum in Rattle.
     names: Vec<String>,
+    /// The names of `module_names`.
+    known: BTreeMap<String, String>,
     used: BTreeSet<&'static str>,
     done: BTreeSet<Item>,
     types: String,
@@ -80,7 +108,7 @@ struct Writer<'a> {
 }
 
 /// The names of all tags. One without a name in C is named after what holds it, as bindgen does.
-fn tag_names(header: &Header) -> Vec<String> {
+fn tag_names(header: &Header, known: &BTreeMap<String, String>) -> Vec<String> {
     let mut names: Vec<Option<String>> = Vec::new();
     for (index, tag) in header.tags.iter().enumerate() {
         names.push(tag.name.as_ref().map(|name| {
@@ -90,7 +118,7 @@ fn tag_names(header: &Header) -> Vec<String> {
                 Some(_) => true,
                 None => false,
             };
-            if other { format!("{}_{name}", keyword(tag.kind)) } else { module_name(header, name) }
+            if other { format!("{}_{name}", keyword(tag.kind)) } else { module_name(known, name) }
         }));
     }
     let mut loose = 0;
@@ -220,7 +248,7 @@ impl<'a> Writer<'a> {
                     return self.kind(target);
                 }
                 self.typedef(name);
-                module_name(header, name)
+                module_name(&self.known, name)
             }
             Type::Tag(index) => {
                 let tag = &header.tags[*index];
@@ -299,7 +327,7 @@ impl<'a> Writer<'a> {
         }
         let Some(target) = self.header.typedefs.get(name) else { return };
         let target = self.kind(target);
-        self.types.push_str(&format!("pub type {} = {target};\n\n", module_name(self.header, name)));
+        self.types.push_str(&format!("pub type {} = {target};\n\n", module_name(&self.known, name)));
     }
 
     fn tag(&mut self, index: usize) {
@@ -335,9 +363,10 @@ impl<'a> Writer<'a> {
         } else {
             text.push_str(&format!("pub struct {name} {{\n"));
             let mut unnamed = 0;
-            for (field, kind) in fields {
-                let field = match field {
-                    Some(field) => rattle_name(field),
+            let names = distinct(&fields.iter().map(|(name, _)| name.as_deref()).collect::<Vec<_>>());
+            for ((_, kind), name) in fields.iter().zip(names) {
+                let field = match name {
+                    Some(field) => field,
                     None => {
                         unnamed += 1;
                         format!("__bindgen_anon_{unnamed}")
@@ -384,15 +413,16 @@ impl<'a> Writer<'a> {
 
     fn function(&mut self, name: &str, function: &Function, underscore: bool) -> String {
         let mut text = String::new();
-        let written = module_name(self.header, name);
+        let written = module_name(&self.known, name);
         let symbol = symbol(name, function, underscore);
         if symbol != written {
             text.push_str(&format!("    #[link_name = \"{}\"]\n", symbol));
         }
         let mut parameters = Vec::new();
-        for (at, (parameter, kind)) in function.signature.parameters.iter().enumerate() {
-            let parameter = match parameter {
-                Some(parameter) => rattle_name(parameter),
+        let names = distinct(&function.signature.parameters.iter().map(|(name, _)| name.as_deref()).collect::<Vec<_>>());
+        for (at, ((_, kind), name)) in function.signature.parameters.iter().zip(names).enumerate() {
+            let parameter = match name {
+                Some(parameter) => parameter,
                 None => format!("arg{}", at + 1),
             };
             parameters.push(format!("{parameter}: {}", self.kind(kind)));
@@ -631,9 +661,11 @@ fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str, tagg
         .iter()
         .any(|one| one.name == "__USER_LABEL_PREFIX__" && one.body == [Token::Word("_".to_string())]);
 
+    let known = module_names(&header);
     let mut writer = Writer {
         header: &header,
-        names: tag_names(&header),
+        names: tag_names(&header, &known),
+        known,
         used: BTreeSet::new(),
         done: BTreeSet::new(),
         types: String::new(),
@@ -658,7 +690,7 @@ fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str, tagg
                 if let Body::Constants { names, of } = &tag.body {
                     let of = if tag.name.is_some() { writer.names[*index].clone() } else { writer.scalar(of) };
                     for (name, value) in names {
-                        constants.push_str(&format!("pub const {}: {of} = {};\n", module_name(&header, name), value.number));
+                        constants.push_str(&format!("pub const {}: {of} = {};\n", module_name(&writer.known, name), value.number));
                         writer.check.push_str(&format!("_Static_assert({name} == {}, \"{name}\");\n", in_c(*value)));
                     }
                 }

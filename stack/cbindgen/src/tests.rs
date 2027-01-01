@@ -341,6 +341,7 @@ fn a_pointer_of_two_words_is_never_written_as_one() {
         ("#[cfg(unix)] pub struct C { a: u8, tail: [u8] }".to_string(), "C"),
         ("#[cfg(unix)] pub type A = [u8];".to_string(), "A"),
         ("pub struct T { a: u8, tail: std::cell::Cell<[u8]> }".to_string(), "T"),
+        ("pub struct T { a: u8, tail: std::cell::Cell<[<u8 as Element>::Item]> }".to_string(), "T"),
     ] {
         let source = format!("{what} #[unsafe(no_mangle)] extern \"C\" fn f(a: &{name}) {{}}");
         let written = header_of(&[("src/lib.rs", &source)]);
@@ -718,6 +719,20 @@ fn a_type_that_is_not_read_hides_no_later_field_or_parameter() {
         ",
     );
     assert!(text.contains("typedef struct Late Late;") && !text.contains("struct Late {"), "{text}");
+    // A bracket says where a type ends that is not read, so the fields after it are still there.
+    let text = header("#[repr(C)] pub struct S { prefix: u8, #[cfg(test)] cache: (<Pair as Clone>::It), #[cfg(test)] all: [<Pair as Clone>::It; 2], value: u64 }
+        #[unsafe(no_mangle)] extern \"C\" fn f(a: S) {}");
+    assert!(text.contains("uint8_t prefix;\n") && text.contains("uint64_t value;\n"), "{text}");
+    // And a pointer to a slice has two words, whatever it is a slice of.
+    for (alias, signature) in [("type It = [<Pair as Clone>::It];", "(a: *const It)"), ("#[repr(C)] struct It { a: u8, b: [<Pair as Clone>::It] }", "(a: &It)")] {
+        let written = header_of(&[("src/lib.rs", &format!("{alias} #[unsafe(no_mangle)] extern \"C\" fn f{signature} {{}}"))]);
+        assert_eq!(written.functions, 0, "{}", written.header);
+    }
+    // Nor does a part of a tuple or of an array stand for all of it.
+    for alias in ["((*const <Pair as Clone>::It), u64)", "[*const <Pair as Clone>::It; 2]"] {
+        let written = header_of(&[("src/lib.rs", &format!("type It = {alias}; #[unsafe(no_mangle)] extern \"C\" fn f(a: It) {{}}"))]);
+        assert_eq!(written.functions, 0, "{alias}: {}", written.header);
+    }
 }
 
 #[test]
@@ -734,6 +749,15 @@ fn a_struct_that_points_to_itself_is_read_once() {
     );
     has(&text, "Calls *(*open)(Calls *arg1, Calls *arg2, Calls *arg3);");
     has(&text, "void f(const Calls *a, void *b);");
+    // An alias of a struct, or what is transparent around it, may be named again inside the struct.
+    for (around, by) in [("type Around = Node;", "Node"), ("#[repr(transparent)] pub struct Around(Node);", "Node")] {
+        for exports in [&["f(a: Around)", "g(a: Node)"], &["g(a: Node)", "f(a: Around)"]] {
+            let all: String = exports.iter().map(|one| format!("#[unsafe(no_mangle)] extern \"C\" fn {one} {{}}\n")).collect();
+            let text = header(&format!("{around} #[repr(C)] pub struct Node {{ next: *const Around, value: u32 }} {all}"));
+            has(&text, "const Node *next;");
+            has(&text, &format!("void f({by} a);"));
+        }
+    }
 }
 
 #[test]
@@ -775,6 +799,12 @@ fn what_depends_on_a_test_build_is_as_it_is_without_one() {
     has(&written.header, "void also(void);");
     has(&written.header, "void one(uint64_t b);");
     assert!(!written.header.contains("inside"), "{}", written.header);
+    // One that is not read may hide the next, which is always there.
+    let written = header_of(&[("src/lib.rs", "#[unsafe(no_mangle)] extern \"C\" fn f(#[cfg(test)] a: <Pair as Clone>::It, b: u64) {}")]);
+    assert_eq!(written.functions, 0, "{}", written.header);
+    let hidden = "#[repr(C)] struct S { a: u8, #[cfg(test)] b: <Pair as Clone>::It, c: u64 } #[unsafe(no_mangle)] extern \"C\" fn f(s: S) {}";
+    let written = header_of(&[("src/lib.rs", hidden)]);
+    assert_eq!(written.functions, 0, "{}", written.header);
 }
 
 #[test]
@@ -933,6 +963,11 @@ fn a_constant_is_worked_out_as_rattle_does() {
         ("c_double", "-1E+5", "(-1E+5)"),
     ] {
         assert_eq!(constant(ty, value).as_deref(), Some(wanted), "{ty} = {value}");
+    }
+    // Nor does a part of a tuple or of an array stand for all of it.
+    for alias in ["((*const <Pair as Clone>::It), u64)", "[*const <Pair as Clone>::It; 2]"] {
+        let written = header_of(&[("src/lib.rs", &format!("type It = {alias}; #[unsafe(no_mangle)] extern \"C\" fn f(a: It) {{}}"))]);
+        assert_eq!(written.functions, 0, "{alias}: {}", written.header);
     }
 }
 
@@ -1098,7 +1133,7 @@ fn a_crate_is_named_after_its_folder() {
     let folder = folder("my-crate");
     let name = folder.file_name().unwrap().to_string_lossy().replace('-', "_");
     let first = format!("/* Written by cbindgen from the crate `{name}`. Don't change it by hand. */\n");
-    assert!(run::generate(&folder).err().unwrap_or_default().contains("no src/lib.rt or src/lib.rt"));
+    assert!(run::generate(&folder).err().unwrap_or_default().contains("no src/lib.rt or src/lib.rs"));
     for root in ["main.rt", "lib.rt"] {
         let root = folder.join("src").join(root);
         fs::write(&root, "#[unsafe(no_mangle)] extern \"C\" fn one() {}").unwrap();

@@ -629,7 +629,7 @@ impl Parser {
     /// Whether `kind;` in a struct is a struct or union whose fields are used as the outer one's.
     /// C ignores one with a tag there, unless the compiler was told otherwise, and an enum only declares its constants.
     fn is_anonymous(&self, kind: &Type) -> bool {
-        let Type::Tag(index) = kind else { return false };
+        let Type::Tag(index) = self.header.resolve(kind) else { return false };
         let tag = &self.header.tags[*index];
         tag.kind != Kind::Enum && (tag.name.is_none() || self.has_tagged_members && tag.body != Body::Unknown)
     }
@@ -695,6 +695,10 @@ impl Parser {
         let mut pointers = 0;
         loop {
             self.attributes(&mut attributes)?;
+            // After the `*` of a pointer to a function, it is that function which never returns.
+            if matches!(&kind, Type::Pointer { to, .. } if matches!(self.header.resolve(to), Type::Function(_))) {
+                attributes.noreturn = false;
+            }
             if self.take("*") {
                 pointers += 1;
                 if pointers > MAX_SUFFIXES {

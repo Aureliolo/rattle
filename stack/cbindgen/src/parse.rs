@@ -308,7 +308,12 @@ impl<'a> Reader<'a> {
         let mut start = *self;
         let found = self.ty();
         match self.lost {
-            Some("") => start.unread(),
+            // What is in a slice isn't read, and a pointer to it still has two words, also in a `Cell`.
+            Some("") if ends_in_slice(&found) => found,
+            Some("") => {
+                start.end = self.at;
+                start.unread()
+            }
             Some(reason) => Type::Other(reason.to_string()),
             None => found,
         }
@@ -329,24 +334,31 @@ impl<'a> Reader<'a> {
         if self.eat_sign('!') {
             return Type::Never;
         }
-        let start = *self;
         if let Some(mut inside) = self.group('(') {
             if inside.at == inside.end {
                 return Type::Unit;
             }
             let whole = inside;
             let found = inside.ty();
+            let tuple = || Type::Other(format!("the tuple `({})`", text_of(whole.rest())));
             if inside.lost.is_some() {
-                *self = start;
-                return self.unread();
+                // Its bracket says where it ends, so what follows is still read.
+                self.lost = Some("");
+                let mut first = whole;
+                first.until(',');
+                return if first.at == first.end { found } else { tuple() };
             }
-            return if inside.at == inside.end { found } else { Type::Other(format!("the tuple `({})`", text_of(whole.rest()))) };
+            return if inside.at == inside.end { found } else { tuple() };
         }
         if let Some(mut inside) = self.group('[') {
+            let whole = inside;
             let element = inside.ty();
             if inside.lost.is_some() {
-                *self = start;
-                return self.unread();
+                self.lost = Some("");
+                // A pointer to a slice has two words, whatever is in it; one to an array has one.
+                let mut length = whole;
+                length.until(';');
+                return if length.eat_sign(';') { Type::Array(Box::new(element), length.rest().to_vec()) } else { Type::Slice(Box::new(element)) };
             }
             if inside.eat_sign(';') {
                 return Type::Array(Box::new(element), inside.rest().to_vec());
@@ -462,7 +474,8 @@ impl<'a> Reader<'a> {
                 Some(condition) => Type::Other(format!("a parameter that is only there under `{condition}`")),
                 None => ty,
             };
-            if !attributes.test {
+            // One that isn't read to its end may have hidden the ones after it, so it counts even in a test.
+            if !attributes.test || self.lost.is_some() && self.at == self.end {
                 found.push((name, ty));
             }
             if !self.eat_sign(',') && self.at < self.end {
@@ -565,13 +578,15 @@ impl<'a> Reader<'a> {
             let start = field.at;
             field = Reader { at: start, end: self.end, ..field };
             let ty = field.ty_of_place();
+            let hides_the_next = field.lost.is_some() && field.at == field.end;
             // A default value.
             if field.is_sign(0, '=') {
                 field.until(',');
             }
             field.eat_sign(',');
             self.at = field.at;
-            if !attributes.test {
+            // One that isn't read may hide the fields after it, so it stays as what has no form in C.
+            if !attributes.test || hides_the_next {
                 found.push(Field { name, ty, docs: attributes.docs, condition: attributes.condition });
             }
         }
@@ -787,6 +802,15 @@ impl<'a> Reader<'a> {
             }
         }
     }
+}
+
+/// Whether `ty` is a slice, or a type like `Cell` around one. The brackets say where it ends.
+fn ends_in_slice(ty: &Type) -> bool {
+    let mut inner = ty;
+    while let Type::Path(_, arguments) = inner && let [one] = &arguments[..] {
+        inner = one;
+    }
+    matches!(inner, Type::Slice(_))
 }
 
 impl Attributes {
