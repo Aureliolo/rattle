@@ -43,11 +43,11 @@ The body ends where RFC 9112 section 6.3 says: none for HEAD, 204 and 304; chunk
 
 `Options` (every field can be changed; it is `Clone` and no longer `Copy`, since `tls` holds the roots): `timeout` 30 s for the whole exchange, the TLS handshake included, so a server that sends a byte now and then cannot hold the caller; `max_head` 16 KiB (also the limit of a chunk size line and of the trailer section); `max_headers` 100 (also the most trailer fields); `max_body` 10 MiB; `tls` none (no `https://` and no `wss://`). One limit is not an option: size lines may add up to at most 16 KiB beyond 16 bytes a chunk and two for each byte of data, so a body of one byte chunks in long lines is refused as too large (`http::chunked::MAX_EXCESS`). A refused body may have cost up to one read buffer (8 KiB) more than `max_body` from the socket.
 
-Redirects are not followed: the 3xx answer is returned, because a client that follows blindly can be sent to a place (another host, an internal address) the caller never named. To follow one, join its `Location` to the URL of the request, and check where it leads:
+Redirects are not followed: the 3xx answer is returned, because a client that follows blindly can be sent to a place (another host, an internal address) the caller never named. After posting a note, this example follows a `303 See Other` with a GET to the same origin. A `201 Created` can also give the `Location` of the new note. A `307` or `308` would have to keep the POST.
 
 ```rust
 let answer = send(&request, &options)?;
-if let Some(location) = answer.header("Location") {
+if let (303, Some(location)) = (answer.status, answer.header("Location")) {
     let next = request.url().join(location)?;
     if (&next.host, next.port, next.secure) == (&request.url().host, request.url().port, request.url().secure) {
         let answer = send(&Request::new("GET", &next.to_string())?, &options)?;
