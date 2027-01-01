@@ -18,7 +18,7 @@ From the repository root with Rust and Python 3 on the path, run
 ```sh
 out=$(mktemp -d)
 STACK_OUT="$out" stack/test.sh metal && "$out/metal"
-python3 stack/controls.py metal
+python3 -B stack/controls.py metal
 ```
 
 The example must print `Metal and CPU agree on all 1025 sums`.
