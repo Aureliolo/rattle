@@ -14,6 +14,7 @@ The Lean model stays the reference until the AnTT one replays the same recording
 | `Decode`, `Encode` | the forms that `Exec` has, with the tests in the same order as the Lean ones | 1 for the forms of `Exec`, 2 for the forms of `ExecFloat` |
 | `Exec` | integer, branch, memory: 28 forms today (`ldur` and `stur` in 64 bits only) | 1 |
 | `Frame` | one theorem for every function with the frame that the Mac branch's backend writes: any size below 2^24, 0 to 7 saved registers, any body that leaves the saved words alone (below) | 1 |
+| `StackCheck` | the words in front of that prologue, both ways (`checkFits`, `checkShort`), and `framedEntry`: `framed` from the first word of a function | 1 |
 | `ExecFloat` | floating point, vector, atomic (today empty) | 2 |
 | `Step` | `step`: fetch, `decode`, then `exec`, else `execFloat` | 1 |
 | `Replay`, `Cases` | one theorem for each row of `cases.tsv` that the model has, proved by `refl`; `Cases` is **generated** by `tools/gen_cases.py` | 1, and 2 adds names to `IMPLEMENTED` as forms arrive |
@@ -99,13 +100,30 @@ or a branch into the runtime move whenever the runtime changes size, so a compil
 `framed` is about a shape of code, not one program. The shape is what the ARM64 backend on the branch `test/mac-joined-3` writes around
 a function body (`compile_function` and `Statement::Return` in `emit.rt`, `preserve` in `buf/promote.rt`; `main` has no ARM64 backend yet):
 `stp x29, x30, [sp, #-16]!`, `mov x29, sp`, one or two `sub sp, sp, #n`, the saves of x19 to x25 below x29, the body, the restores,
-`mov sp, x29`, `ldp x29, x30, [sp], #16`, `ret`. For every frame size from 80 below 2^24 in steps of 16, every number of saved registers
+`mov sp, x29`, `ldp x29, x30, [sp], #16`, `ret`. For every frame size from 64 below 2^24 in steps of 16, every number of saved registers
 and every state whose SP is a multiple of 16, the call returns to x30 with sp and x19 to x29 as before, if the body does what `Body` asks:
 it reaches the epilogue and leaves x29, the frame record, the save slots, the code and the unsaved callee-saved registers as they were.
 
-It assumes that about the body; nothing here proves it of the code that the compiler writes between the two. It does not cover the stack
-check before the prologue, frames of 16 MiB and more, or a function with another entry. It is about one thread, takes the alignment of SP
+It assumes that about the body; `framed` proves it of no code that the compiler writes between the two. It does not cover frames of
+16 MiB and more, or a function with another entry. It is about one thread, takes the alignment of SP
 at entry from the caller, and says nothing about signals or how macOS starts `main`. The words are written down in `Frame.antt` by hand: that
-they are the backend's is not proved. As a check, in one `rattle` binary for macOS that this backend wrote (the branch with 0.1.0, 31 December),
-219,820 of 219,838 places with `stp x29, x30` and `mov x29, sp` go on with the `sub` words, and each of the 300,157 epilogues restores the
-same registers as the saves of the prologue before it.
+they are the backend's is not proved. `tools/frame_scan.py IMAGE` lists the
+functions of a whole image whose frame is not of this shape. In the `rattle` that CI built for macOS from `test/mac-joined-3` at
+`d38814e0a3` it finds 216,956 frames and 28 that are not of the shape, and no `ret` behind the pop of a frame record with other
+restores than the saves of its frame. 18 of the 28 push the frame record and reserve nothing, 10 start with `sub sp` and then
+`stp x29, x30, [sp...]`. The tool does not say whether those 28 keep the calling convention, and it does not look at a body.
+
+### From the first word of a function (`StackCheck.antt`)
+
+In front of the prologue stands the stack check (`check_stack` in `buf.rt`): `sub x9, sp, #n` (two words from 4096 on), `cmp x9, x28`,
+`b.ge` over the next word, and a `b` to the routine that reports the overflow; n is the frame size and 16. `checkFits`: with
+x28 + n at most SP, the call goes on at the prologue. `checkShort`: with SP below x28 + n, SP below n included, it takes the `b` and
+lands where its offset says. Either way only x9, the flags and the PC change. Both ask for SP and x28 below 2^63, and neither says who
+sets x28 or what the overflow routine does. `framedEntry` puts the check in front of `framed`.
+
+`SumFramed.antt` and `LargestFramed.antt` prove the mended `sum` and `largest` (the words of a build for aarch64 Linux) through
+`framedEntry`: the result and `Convention`, from the function's first word to its return. What is shown for one of them is its body,
+which for `sum` is a loop with two calls of `add`; the symbolic runs printed for that are 228 lines for `sum` and 233 for `largest`,
+against 676 and 819 for the theorems that walk the frame themselves. The part written by hand is not shorter. The older theorems
+(`SumFixedTheorem.antt`, `LargestFixedTheorem.antt`) also cover the call, and say more: that memory is unchanged outside the stack
+window. The new two say nothing about memory.

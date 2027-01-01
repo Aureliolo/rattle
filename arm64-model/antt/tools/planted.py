@@ -44,6 +44,12 @@ PLANTS = [
     ("the premise that SP is a multiple of 16 is dropped from sum", "src/SumTheorem.antt", "pub align : s.sp % 16 ≡ 0", "pub align : 0 ≡ 0", "SumTheorem"),
     ("the premise that SP is a multiple of 16 is dropped from main", "src/Main42Theorem.antt", "pub align : s.sp % 16 ≡ 0", "pub align : 0 ≡ 0", "Main42Theorem"),
     ("the compare of largest is turned round in the words (b.cs becomes b.cc)", "src/LargestCode.antt", "0x54000062", "0x54000063", None),
+    ("the branch of the stack check is turned round", "src/StackCheck.antt", "some 0x5400004a)", "some 0x5400004b)", "StackCheck"),
+    ("the stack check is said to write x10", "src/StackCheck.antt", "x9Low n = 0xD10003E9", "x9Low n = 0xD10003EA", "StackCheck"),
+    ("sumFramed is given a check of a smaller frame", "src/SumFramed.antt", "0xd10383e9", "0xd10343e9", "SumFramed"),
+    ("sumFramed says the result is one more", "src/SumFramed.antt", "× (r.regs 0 ≡ tri (s.regs 0) % 18446744073709551616)",
+     "× (r.regs 0 ≡ (tri (s.regs 0) + 1) % 18446744073709551616)", "SumFramed"),
+    ("largestFramed loses the last restore", "src/LargestFramed.antt", "0xa97ed3b3", "0xa97ddbb5", "LargestFramed"),
 ]
 
 
