@@ -782,9 +782,11 @@ def between(args):
     1: something does. 2: a package has no result (run it again, the finished rows are kept)."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    pin(out, {"old": args.old, "new": args.new, "manifest": sha256_of(args.manifest)})
+    pin(out, {"old": args.old, "new": args.new, "manifest": sha256_of(args.manifest),
+              "image": args.image, "limit": args.limit, "memory": args.memory})  # with more time a package can pass
     manifest = load_jsonl(args.manifest)
     names = [e["name"] for e in select(manifest, args.only, args.sample, args.seed)]
+    names += sorted(set(args.only or ()) - {e["name"] for e in select(manifest)})  # a typo is not an answer
     rows = {}
     for side, volume in (("old", args.old), ("new", args.new)):
         one = argparse.Namespace(**vars(args))
@@ -801,7 +803,7 @@ def between(args):
     text, lost, missing = changes(rows["old"], rows["new"], names)
     sys.stdout.write(text)
     (out / "changes.md").write_text(text, "utf-8", newline="\n")
-    return 2 if missing else 1 if lost else 0
+    return 2 if missing or not names else 1 if lost else 0
 
 
 # ---------------------------------------------------------------- command line

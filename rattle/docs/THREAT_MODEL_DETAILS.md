@@ -327,6 +327,7 @@ Such a program can get a verdict, which is about the code that runs.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - In a generic function, a call through a borrowed table of functions, as in `&[block_on]`, can trap if one is used at a closure's or an async block's type. No case that we tried gets a theorem.
 - A constant may read a writable static through a raw pointer, and one that isn't a scalar can then see later writes.
+- If `A: Send`, `dyn A + Send` and `dyn A` are one type, so a method for a type that holds the first, as `S<Box<dyn A + Send>>` or `&(dyn A + Send)`, can run on one that holds the second. An `impl` for the bare `dyn A + Send` is refused.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.
 - A `Display` impl's `fmt` is gathered whole before a writer sees it. So a writer that caps its output can't stop that impl from filling memory, and one that acts on each write, as an indenter does, gives other output.
