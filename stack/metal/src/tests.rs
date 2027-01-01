@@ -61,7 +61,8 @@ fn metal_adds_across_a_threadgroup_boundary_when_available() {
 #[test]
 fn a_kernel_that_does_not_compile_is_a_build_error() {
     match super::macos::invalid_source() {
-        Err(Error::Unavailable) | Err(Error::Build(_)) => {}
+        Err(Error::Unavailable) => {}
+        Err(Error::Build(why)) => assert!(why.starts_with("compile: "), "{why}"),
         other => panic!("invalid Metal source: {other:?}"),
     }
 }
