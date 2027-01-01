@@ -129,10 +129,13 @@ class DiskErrorsInAPackage(Packing):
             self.fails_to_list(archive, bad, seen, times, errno.EIO, "Input/output error")
             if bad != "target/x" and bad != ".git":  # refused once, and open again when `pack` looks a second time
                 self.fails_to_list(archive, bad, seen, times, errno.EACCES, "permission denied. Change its permissions")
+        for bad in (".", "src/deep"):  # the disk is gone by now: nothing says that this is a folder
+            self.fails_to_list(archive, bad, bad, 9, errno.EIO, "Input/output error", gone=True)
 
-    def fails_to_list(self, archive, bad, seen, times, number, says):
-        """`pack` when the first TIMES that BAD is listed fail with NUMBER: it names SEEN, or None if it packs."""
-        real, left = os.listdir, [times]
+    def fails_to_list(self, archive, bad, seen, times, number, says, gone=False):
+        """`pack` when the first TIMES that BAD is listed fail with NUMBER: it names SEEN, or None if it packs. When BAD is
+        GONE, `isdir` says False from then on."""
+        real, isdir, left = os.listdir, os.path.isdir, [times]
         kind = PermissionError if number == errno.EACCES else OSError
 
         def failing(path="."):
@@ -140,8 +143,13 @@ class DiskErrorsInAPackage(Packing):
                 left[0] -= 1
                 raise kind(number, "Input/output error", os.fspath(path))
             return real(path)
+
+        def is_folder(path):
+            lost = gone and left[0] < times and os.path.abspath(path) == os.path.abspath(self.folder / bad)
+            return not lost and isdir(path)
         # `iterdir` asks `listdir` or `scandir`, by the version of Python: here it asks `listdir`
-        with self.subTest(bad=bad, times=times, number=number), mock.patch.object(os, "listdir", failing), \
+        with self.subTest(bad=bad, times=times, number=number, gone=gone), mock.patch.object(os, "listdir", failing), \
+                mock.patch.object(os.path, "isdir", is_folder), \
                 mock.patch.object(cargo_rattle.Path, "iterdir",
                                   lambda path: [path / name for name in os.listdir(path)]):
             status, _, err = self.run_in(self.work, "pack", str(self.folder))
@@ -153,6 +161,13 @@ class DiskErrorsInAPackage(Packing):
             else:  # nothing in there is packed
                 self.assertEqual(status, 0, err)
                 archive.write_bytes(b"earlier")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "makes a pipe")
+    def test_a_pipe_is_named_as_no_plain_file_and_not_as_a_folder_that_fails(self):
+        os.mkfifo(self.folder / "src/pipe")
+        status, err = self.pack()
+        self.assertEqual(status, 1, err)
+        self.assertIn("pipe is not a plain file", err)
 
     def test_only_folders_are_listed(self):
         write(self.folder / "one/a.rt", "// a\n")
