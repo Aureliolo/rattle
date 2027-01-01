@@ -102,6 +102,8 @@ pub struct Parser {
     data: String,
     has_data: bool,
     event: Option<String>,
+    /// An id whose blank line has not come yet.
+    new_id: Option<String>,
     id: Option<String>,
     retry: Option<u64>,
 }
@@ -111,7 +113,10 @@ impl Parser {
         Parser::default()
     }
 
-    /// The last event id the stream set, kept across events.
+    /// The last event id the stream set, kept across events. An id counts from
+    /// the blank line after it: a stream that is cut before it has not given
+    /// that event, and a server asked to go on after its id would skip it.
+    /// After an error of `feed` it can be the id of an event that was not given.
     pub fn last_id(&self) -> Option<&str> {
         self.id.as_deref()
     }
@@ -188,7 +193,7 @@ impl Parser {
                 self.has_data = true;
             }
             "event" => self.event = Some(value.to_string()),
-            "id" if !value.contains('\0') => self.id = Some(value.to_string()),
+            "id" if !value.contains('\0') => self.new_id = Some(value.to_string()),
             "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
                 self.retry = value.parse().ok();
             }
@@ -198,6 +203,9 @@ impl Parser {
     }
 
     fn dispatch(&mut self) -> Option<Event> {
+        if let Some(id) = self.new_id.take() {
+            self.id = Some(id);
+        }
         // The type is "message" unless the field gave something else: an
         // empty `event:` is "message" too (WHATWG HTML 9.2.6, dispatch).
         let event = self.event.take().filter(|kind| !kind.is_empty());
