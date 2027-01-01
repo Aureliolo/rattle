@@ -1990,9 +1990,7 @@ CONTROLS = [
     ("cbindgen", "cbindgen/src/write.rs",
      "                if !inner.never_null {", "                if false && !inner.never_null {",
      "what_has_no_form_in_c_is_left_out_with_its_reason"),
-    ("cbindgen", "cbindgen/src/write.rs",
-     "            Err(No::Wide(reason)) => return unsaid(&format!(\"a pointer to {reason}\")),", "            Err(No::Wide(_)) => CType::Base(\"void\".to_string()),",
-     "what_has_no_form_in_c_is_left_out_with_its_reason"),
+    ('cbindgen', 'cbindgen/src/write.rs', '            Err(No::Wide(reason)) => return unsaid(&format!("a pointer to {reason}")),', '            Err(No::Wide(_)) => CType::Base("void".to_string()),', ('what_has_no_form_in_c_is_left_out_with_its_reason', 'a_pointer_of_two_words_is_never_written_as_one')),
     ("cbindgen", "cbindgen/src/write.rs",
      "            Kind::Struct(_) if item.repr.iter().any(|word| word == \"C\") => {", "            Kind::Struct(_) if item.repr.iter().all(|word| word == \"C\") => {",
      "what_has_no_form_in_c_is_left_out_with_its_reason"),
@@ -10777,6 +10775,11 @@ CONTROLS = [
     ('migrate', 'migrate/src/backend.rs', 'let ended = Backend::rollback(self);', 'let ended = Ok(());', 'a_postgres_table_of_another_role_is_neither_read_nor_written'),
     ('migrate', 'migrate/src/backend.rs', 'let table = lock_trusted_table(self, TABLE).map_err(|e| e.to_string())?;', 'let table = postgres::migrate::trusted_table(self, TABLE).map_err(|e| e.to_string())?.unwrap();\n        let _ = lock_trusted_table;', 'a_postgres_table_of_another_role_is_neither_read_nor_written'),
     ('postgres', 'postgres/src/migrate.rs', '    trusted_table(conn, &table)?.map(Some).ok_or(GONE)\n', '    Ok(Some(table))\n', ('a_trigger_that_comes_while_a_migration_runs_is_refused_before_the_record', 'applies_missing_migrations_in_order', 'applies_only_the_missing_ones')),
+    ('cbindgen', 'cbindgen/src/write.rs', '        if let Some(reason) = wide {\n', '        if let Some(reason) = wide && name.len() <= MAX_NAME && !item.generic && item.condition.is_none() {\n', 'a_pointer_of_two_words_is_never_written_as_one'),
+    ('lsp', 'lsp/src/uses.rs', '    if source.is_partial {\n', '    if false {\n', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
+    ('lsp', 'lsp/src/uses.rs', 'if source.is_partial && tokens(&source, name).next().is_some() {', 'if false {', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
+    ('lsp', 'lsp/src/source.rs', 'self.is_partial.set(self.is_partial.get() || left < n);', '', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
+    ('lsp', 'lsp/src/source.rs', 'self.is_partial.set(self.is_partial.get() || at < end);', '', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
 ]
 
 
