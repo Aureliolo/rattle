@@ -422,6 +422,17 @@ fn once_shutdown_begins_ready_is_503_without_running_checks_and_alive_stays_200(
 }
 
 #[test]
+fn shutdown_while_a_ready_check_runs_overrides_its_success() {
+    let health = Health::new();
+    let shutdown = health.shutdown();
+    let health = health.ready_check("db", move || {
+        shutdown.begin();
+        Ok(())
+    });
+    assert_eq!(health.ready().response().status, 503);
+}
+
+#[test]
 fn requests_are_counted_and_timed_by_method_route_pattern_and_status() {
     let r = Registry::new();
     let instrument = Instrument::new(&r).unwrap();
