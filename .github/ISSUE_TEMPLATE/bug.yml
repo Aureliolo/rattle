@@ -31,10 +31,10 @@ body:
     validations:
       required: false
   - type: input
-    id: commit
+    id: version
     attributes:
-      label: Commit hash
-      description: Run `git rev-parse HEAD` in your checkout.
+      label: Version
+      description: Run `cargo-rattle --version`. If you built Rattle from source, give the commit.
     validations:
       required: false
   - type: input

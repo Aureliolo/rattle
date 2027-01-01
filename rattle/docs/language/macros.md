@@ -6,7 +6,7 @@ A macro may also write contracts, which has rules of its own. [Contracts in macr
 
 ## Where Rust does otherwise
 
-These describe Preview 4. Where Rattle accepts more than Rust, that is no promise that it always will.
+These describe 0.1.0. Where Rattle accepts more than Rust, that is no promise that it always will.
 
 r[macro.order] differs
 In Rust a call by a plain name needs the macro above it, unless a `use` or `#[macro_export]` gives the macro a path. Here a function, or another item, may call one that is defined further down, if it is the only macro of that name in scope. With two of them, a call above both is refused with ``error: no macro named `late` is in scope``. So is a statement that calls a macro defined later in the same body.
