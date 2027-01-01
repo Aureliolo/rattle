@@ -157,14 +157,14 @@ cd "$w/$NAME" || exit 3
 mkdir -p "$o/home"
 export HOME="$o/home"
 unset CARGO_RATTLE_HOME XDG_CACHE_HOME
-cr() { python3 "$k/cargo-rattle" "$@" --compiler "$k" --offline; }
+cr() { python3 "$k/cargo-rattle" "$@" --compiler "$k"; }
 ( m=0; while sleep 2; do
     s=$(ps -eo rss= | awk '{s+=$1} END{print s+0}')
     [ "$s" -gt "$m" ] && { m=$s; echo $m > "$o/peak"; }
   done ) &
 sp=$!
 t0=$(date +%s.%N)
-cr prove --no-cache --message-format json -j "$JOBS" --target-dir "$o/target" \
+cr prove --offline --no-cache --message-format json -j "$JOBS" --target-dir "$o/target" \
   > "$o/goals" 2> "$o/log"
 rc=$?
 t1=$(date +%s.%N); kill $sp 2>/dev/null
@@ -179,7 +179,7 @@ if [ $rc = 0 ]; then
   fi
 fi
 if [ $rc = 0 ]; then
-  cr test -j "$JOBS" --target-dir "$o/test" > "$o/tests" 2>&1 || rc=$?
+  cr test --offline -j "$JOBS" --target-dir "$o/test" > "$o/tests" 2>&1 || rc=$?
 fi
 python3 -I -c "$SAY" "$o"
 echo "@@RUN@@ rc=$rc t0=$t0 t1=$t1 peak=$(cat "$o/peak" 2>/dev/null || echo 0)"
