@@ -66,6 +66,10 @@ class NotUtf8(unittest.TestCase):
             self.assertEqual(M.main([latin, good]), 1)
         self.assertIn("::error file=%s::not UTF-8 text" % latin, out.getvalue())
         self.assertIn("broken link to nope.md", out.getvalue())  # the next file is still checked
+        self.assertIn("at byte 5 ", out.getvalue())
+        self.assertIn("2 files, 1 broken links, 1 not UTF-8", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(M.main([latin]), 1)  # this file alone fails the check
 
 
 class OtherTracker(unittest.TestCase):
