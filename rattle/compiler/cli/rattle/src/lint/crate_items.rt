@@ -146,9 +146,10 @@ impl<'a> CrateItems<'a> {
                 let Some(name) = name_of(item) else {
                     continue;
                 };
+                let is_module = matches!(item.kind(), ItemKind::Module { .. });
+                all.own.insert(module.child(if is_module { name.as_str() } else { name.bare() }));
                 let name = name.bare();
                 all.names.insert(name);
-                all.own.insert(module.child(name));
                 if matches!(item.kind(), ItemKind::Trait(_) | ItemKind::Impl(_)) {
                     all.works_unnamed.insert(name);
                 }
