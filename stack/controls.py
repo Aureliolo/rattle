@@ -4124,6 +4124,8 @@ CONTROLS = [
     ("log", "log/src/requests.rs",
      "fields.extend(span.parent_id.map(|parent| field(\"parent_id\", hex(&parent))));", "fields.truncate(4);",
      "every_line_of_a_request_carries_its_trace_and_span_and_the_request_line_its_parent"),
+    ('postgres', 'postgres/src/notify.rs', "b' ' | b'\\t' | b'\\n' | b'\\r' | 0x0b | 0x0c | b';'", "b' ' | b'\\t' | b'\\n' | b'\\r' | 0x0b | 0x0c", 'an_empty_statement_or_a_vertical_tab_does_not_hide_the_keyword'),
+    ('postgres', 'postgres/src/notify.rs', "b' ' | b'\\t' | b'\\n' | b'\\r' | 0x0b | 0x0c | b';'", "b' ' | b'\\t' | b'\\n' | b'\\r' | 0x0c | b';'", 'an_empty_statement_or_a_vertical_tab_does_not_hide_the_keyword'),
     ("postgres", "postgres/src/scram.rs",
      "|| !nonce.starts_with(&self.nonce)", "|| false",
      "scram_refuses_a_nonce_that_does_not_begin_with_ours"),
