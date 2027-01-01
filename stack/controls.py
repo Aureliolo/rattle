@@ -61,6 +61,9 @@ CONTROLS = [
      "[(a, m, k), (b, k, n), (c, m, n)]", "[(a, m, k), (b, k, n), (c, c, 1)]",
      ("a_product_takes_only_buffers_of_its_sizes", "?cublas_multiplies_and_adds_as_the_host_does")),
     # (the names with a "?" also fail where there is a GPU or spirv-val)
+    ("serverless", "serverless/src/event.rs",
+     "if text.len() > MAX_ANSWER {", "if answer.body.len() > MAX_ANSWER {",
+     "an_answer_is_measured_as_the_json_that_lambda_gets"),
     ("vulkan", "vulkan/src/spirv.rs",
      "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 188;", "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 186;",
      ("spirv_instructions_and_decorations_are_valid", "?executes_compute_kernels_when_vulkan_available")),
@@ -74,6 +77,15 @@ CONTROLS = [
     ("vulkan", "vulkan/src/ptx.rs",
      "if name_bytes > MAX_REGISTER_NAMES {", "if name_bytes > u64::MAX {",
      "register_names_that_take_too_many_bytes_are_refused_before_any_is_made"),
+    ("vulkan", "vulkan/src/ptx.rs",
+     "self.value_registers.insert(operand.to_string());", "",
+     "a_local_address_cannot_be_used_in_a_block_placed_before_its_definition"),
+    ("vulkan", "vulkan/src/ptx.rs",
+     "self.value_registers.insert(name.to_string());", "",
+     "a_local_address_cannot_be_used_in_a_block_placed_before_its_definition"),
+    ("vulkan", "vulkan/src/runtime.rs",
+     ".filter_map(|(flag, name)| (flag == 0).then_some(name))", ".filter_map(|(flag, name)| (flag > 1).then_some(name))",
+     "a_device_for_kernels_has_to_have_what_they_ask_for"),
     ("vulkan", "vulkan/src/runtime.rs",
      "if groups > max_work_groups_x {", "if groups > max_work_groups_x.saturating_add(1) {",
      "dispatch_limits_reject_oversized_inputs"),
@@ -10553,6 +10565,9 @@ CONTROLS = [
     ("mail", "mail/src/smtp.rs",
      "Err(Error::Server(code, _)) => Err(Error::Server(code, \"the server refused AUTH PLAIN\".to_string()))", "Err(Error::Server(code, text)) => Err(Error::Server(code, text))",
      "a_refused_sign_in_keeps_the_code_and_not_the_servers_words"),
+    ("ui", "ui/src/a11y.rs",
+     'Some("mixed") if *role == Role::CheckBox => Checked::Mixed,', 'Some("mixed") if *role == Role::CheckBox => Checked::False,',
+     'a11y::a_mixed_checkbox_does_not_read_as_unchecked'),
 ]
 
 
