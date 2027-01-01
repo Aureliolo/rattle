@@ -81,12 +81,16 @@ if sys.version_info < (3, 11):
                 break
         except (OSError, subprocess.SubprocessError):
             pass
+    import os, shlex
+    # the file itself, by its whole path: `python3.11 cargo-rattle` is looked for in the folder one is in, not on PATH
+    here = os.path.abspath(sys.argv[0])
+    here = '"%s"' % here if sys.platform == "win32" else shlex.quote(here)
     sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with %s "
              "(any Python from 3.11 on works)" % (
                  sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python",
-                 "`python3.%d cargo-rattle ...`, which is on your PATH" % found if found else
-                 "a newer one, as `python3.11 cargo-rattle ...` (`py -3.11 cargo-rattle ...` on Windows), "
-                 "after installing one"))
+                 "`python3.%d %s ...`" % (found, here) if found else
+                 "a newer one, as `%s %s ...`, after installing one"
+                 % ("py -3.11" if sys.platform == "win32" else "python3.11", here)))
 
 import argparse
 import base64
@@ -97,6 +101,7 @@ import errno
 import functools
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -605,7 +610,17 @@ def _read_manifest(file):
     holds the sum of what was read, never of what a later look at the file finds."""
     raw = manifest_bytes(file)
     _MANIFEST_READS.setdefault(str(Path(file).resolve()), hashlib.sha256(raw).hexdigest())
-    return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
+    return _manifest_text(raw)
+
+
+def _manifest_text(raw):
+    """The text of the bytes of a manifest or a lock, or a ValueError that says how to save the file."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise ValueError(_UTF16)
+    try:
+        return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
+    except UnicodeDecodeError:
+        raise ValueError("it is not UTF-8 text: save it as UTF-8, then run this again") from None
 
 
 def read_json(path):
@@ -653,11 +668,11 @@ def package_manifest(folder):
     bt = folder / MANIFEST
     rt = folder / "rattle.toml"
     for file in (bt, rt):
-        if file.exists() and not file.is_file():
+        if _there(file) and not file.is_file():
             die("%s is not a plain file" % file)
-    if bt.exists():
+    if _there(bt):
         return _json_object(bt), False
-    if not rt.exists():
+    if not _there(rt):
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
             "crates)" % (MANIFEST, folder, MANIFEST))
     pkg = _package_table(rt)[1]
@@ -707,17 +722,53 @@ def _ignored_by_git(folder):
     return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
 
 
-def _refuse_unreadable(path):
-    """Stop at a folder that may not be read: `rglob` leaves out what is in it, without a word."""
-    if not os.path.isdir(path):
-        return
+def _there(path):
+    """Whether something is at PATH. `exists` says no where the system cannot answer, from Python 3.14 on."""
     try:
-        with os.scandir(path):
-            readable = os.access(path, os.X_OK)
-    except PermissionError:
-        readable = False
-    if not readable:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        die("cannot read %s: %s" % (os.path.abspath(path), error.strerror or error))
+    return True
+
+
+def _walk_all(base):
+    """`os.walk` that stops at a folder it cannot list. `os.walk` alone leaves out what is in it, without a word."""
+    def stop(error):
+        if not isinstance(error, FileNotFoundError):  # a folder that a crate does not have
+            die("cannot read %s: %s" % (error.filename, error.strerror or error))
+    return os.walk(base, onerror=stop)
+
+
+def _refuse_unreadable(path, error=None):
+    """Stop at a folder that may not be read, or that gave ERROR to `_paths_below`, which leaves out what is in it."""
+    if not os.path.isdir(path) and (not error or isinstance(error, NotADirectoryError)):  # False on a failing disk too
+        return
+    if not error:
+        try:
+            with os.scandir(path):
+                readable = os.access(path, os.X_OK)
+        except OSError as refusal:
+            error = refusal
+    if error and not isinstance(error, PermissionError):  # a disk that fails
+        die("cannot read %s: %s" % (os.path.abspath(path), error.strerror or error))
+    if error or not readable:
         die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
+
+
+def _paths_below(folder, errors):
+    """The paths in FOLDER at any depth, without what is behind a link. `rglob` enters a junction of Windows, as every
+    Python up to 3.14 takes one for a folder. What can't be listed is left out, and ERRORS says why."""
+    folders = [folder]
+    for at in folders:  # it grows
+        try:
+            for path in at.iterdir():
+                yield path
+                if not (is_link(path) or os.path.isfile(path)):
+                    folders.append(path)
+        except OSError as error:
+            errors[at] = error
 
 
 def _packed_bytes(path):
@@ -773,20 +824,41 @@ def pack_folder(folder, strict=False):
     # stored size, which is what a user downloads.
     members = []
     whole = folder.resolve()
-    for path in folder.rglob("*"):
+    errors = {}
+    paths = list(_paths_below(folder, errors))  # it grows
+    _refuse_unreadable(folder, errors.get(folder))
+    own = len(paths)
+    where = functools.cache(_resolved)  # each folder above a link is asked for again and again
+    for path in paths:
         rel = path.relative_to(folder)
         if rel.parts[0] != "target" and not holds_git(rel) and not is_link(path):
-            _refuse_unreadable(path)
+            _refuse_unreadable(path, errors.get(path))
         if _skip(path, folder):
             continue
         # Checked before anything is read: what a link leads to would be published with the package.
         real = _resolved(path) if is_link(path) else path
+        if real in [where(folder / above) for above in rel.parents]:  # only a link can be
+            die("%s leads to %s, a folder that it is in itself, so its files have no end. Remove the link"
+                % (path, real))
         if is_link(path) and whole not in real.parents:
             die("%s is a link that leads out of the package, to %s, and what is there would go into the "
                 "archive. Put the file itself there, or remove the link" % (path, real))
         if is_link(path) and holds_git(real.relative_to(whole)):
             die("%s leads into .git, which can hold a password for the remote, and what is there would go "
                 "into the archive. Remove the link" % path)
+        if is_link(path) and path.is_dir():  # the compiler reads what is behind it
+            first = whole / real.relative_to(whole).parts[0]
+            # A Mac's disk and Windows find `target` by `TARGET` too, and a link can be written that way.
+            if first.name.lower() == "target" and (whole / "target").exists() and first.samefile(whole / "target"):
+                print("cargo rattle: note: %s leads into target, and nothing in there goes into the archive"
+                      % q(str(path), 1000), file=sys.stderr)
+            else:
+                # A few folders that link to each other have no end of paths: take one more than there may be.
+                paths += itertools.islice(_paths_below(path, errors), own + MOST_ENTRIES + 1 - len(paths))
+                _refuse_unreadable(path, errors.get(path))
+                if len(paths) - own > MOST_ENTRIES:
+                    die("the links to folders in %s make more than %d paths (the last one is %s), and an archive has at "
+                        "most that many files. Remove some of them" % (folder.absolute(), MOST_ENTRIES, path))
         if path.is_dir() or path == folder / MANIFEST:
             continue  # the manifest is written first, from what we just read
         # The archive being written, and an earlier one of this package beside it,
@@ -802,7 +874,15 @@ def pack_folder(folder, strict=False):
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
     hidden = _ignored_by_git(folder)
-    hidden = [rel for rel, _ in members if rel in hidden]
+    if hidden:  # Git names a file by its own path, and a link, but not a file at a path that goes through a link
+        own_files = set()  # the link can spell that path in another way, on a disk that sees no difference
+        for rel in hidden:
+            with contextlib.suppress(OSError):
+                found = os.lstat(folder / rel)
+                own_files.add((found.st_dev, found.st_ino))
+        hidden = [rel for rel, path in members if rel in hidden
+                  or _resolved(path) != whole / rel and (path.stat().st_dev, path.stat().st_ino) in own_files
+                  or not hidden.isdisjoint(above.as_posix() for above in Path(rel).parents)]
     if hidden:  # a file with a password is often one of these
         print("cargo rattle: note: Git ignores %d file%s of this archive: %s%s. Whoever gets the package gets %s: "
               "move what does not belong in it out of the folder" % (
@@ -1578,7 +1658,7 @@ def _read_root_manifest(folder):
     path = folder / MANIFEST
     if path.exists():
         try:
-            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+            data = _manifest_json(_manifest_text(manifest_bytes(path)))
         except (OSError, ValueError) as e:
             die("%s is not valid JSON: %s" % (path, e))
         if type(data) is not dict:
@@ -1678,7 +1758,7 @@ def _load_dependency(name, entry, base, archives, problems, builders=()):
         folder = base / str(entry["path"])
         try:
             folder = folder.resolve()
-            manifest = _manifest_json(manifest_bytes(folder / MANIFEST).decode("utf-8-sig"))
+            manifest = _manifest_json(_manifest_text(manifest_bytes(folder / MANIFEST)))
             if type(manifest) is not dict:
                 raise ValueError("not a JSON object")
             info.update(status="path", local_path=folder.as_posix(), manifest=manifest)
@@ -1780,7 +1860,7 @@ class Workspace:
 
 def _json_object(path):
     try:
-        data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+        data = _manifest_json(_manifest_text(manifest_bytes(path)))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s" % (path, e))
     if type(data) is not dict:
@@ -1928,7 +2008,7 @@ def find_workspace_root(folder):
         if not path.is_file():
             continue
         try:
-            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+            data = _manifest_json(_manifest_text(manifest_bytes(path)))
         except (OSError, ValueError):
             continue
         if type(data) is dict and "workspace" in data:
@@ -2364,7 +2444,7 @@ def _read_lock(path):
     if not path.is_file():
         return None
     try:
-        lock = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+        lock = _manifest_json(_manifest_text(manifest_bytes(path)))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s; run `cargo rattle lock` to write it again"
             % (path, e))
@@ -2506,7 +2586,7 @@ def cmd_lock(args):
     known = {p["name"]: p for p in old["packages"]} if old else None
     lock = _fresh_lock(folder, archives, args.offline, True, known)
     text = _lock_text(lock)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (path.name, len(lock["packages"])))
         return
     write_plain(path, text)
@@ -7893,7 +7973,7 @@ def cmd_update(args):
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
     else:
         write_plain(path, text)
@@ -10468,9 +10548,9 @@ class Build:
     def fail(self, crate):
         print("error: could not compile `%s`" % crate.name, file=sys.stderr)
         said = "\n".join(getattr(self, "seen_output", []))
-        if IS_WINDOWS and " isn't UTF-8" in said:  # the compiler names the file; this is how it got so
-            print("help: the `>` of Windows PowerShell 5.1 writes UTF-16: save that file as UTF-8",
-                  file=sys.stderr)
+        folders = [getattr(getattr(crate, "package", None), "folder", None), self.project.folder]
+        for line in not_utf8_help(said, folders):
+            print(line, file=sys.stderr)
         crates = [self.project.crates[name] for name in crate_order(self.project, [crate.name])]
         line = unlisted_crate_help(self, crates, said) or cargo_dependency_help(self.project.folder, said)
         if line:
@@ -13878,7 +13958,7 @@ def _copy_to_write(source, dest):
 
 
 class Prove:
-    walk_inputs = staticmethod(os.walk)
+    walk_inputs = staticmethod(_walk_all)
 
     def __init__(self, args):
         self.args = args
@@ -14205,6 +14285,8 @@ class Prove:
             print("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet",
                   file=sys.stderr)
         explain_missing_main(self.project, joined)
+        for line in not_utf8_help(joined, [crate and crate.package.folder, self.project.folder]):
+            print(line, file=sys.stderr)
         found = _NEEDS_CODEGEN.search(joined)
         if found:
             print("help: `prove` gives each crate what the crates in its `deps` describe, and `%s` is in none of "
@@ -14458,7 +14540,7 @@ class Prove:
             base = crate.folder / folder
             if base.is_symlink():
                 die("%s is a symbolic link, which a crate cannot have" % base)
-            if not base.exists():
+            if not _there(base):
                 continue
             if not base.is_dir():
                 die("%s is not a folder" % base)
@@ -14568,7 +14650,7 @@ class Prove:
                 found[folder] = []
                 continue
             files = []
-            for dirpath, dirnames, names in os.walk(base):
+            for dirpath, dirnames, names in _walk_all(base):
                 for name in dirnames + names:
                     if (Path(dirpath) / name).is_symlink():
                         die("%s is a symbolic link, which a crate cannot have" % (Path(dirpath) / name))
@@ -19026,7 +19108,7 @@ def _editor_files(base):
         return (name.startswith(".#") or name.endswith("~") or (name.startswith("#") and name.endswith("#"))
                 or (name.startswith(".") and name.endswith((".swp", ".swo", ".swn"))))
 
-    for parent, dirs, files in os.walk(base):
+    for parent, dirs, files in _walk_all(base):
         yield parent, dirs, [name for name in files if not temporary(name)]
 
 
@@ -20373,6 +20455,29 @@ def _fmt_run(formatter, texts):
                 else:
                     results[i] = ("ok", copies[i].read_bytes())
     return results
+
+
+_NOT_UTF8 = re.compile(r"^error: (\S[^\n]*?\.(?:rt|rs|antt)) isn't UTF-8\b", re.M)
+
+
+def not_utf8_help(said, folders):
+    """One `help:` line for each file that SAID, what the compiler printed, calls no UTF-8. The compiler names the
+    file from the folder of its package: FOLDERS are where it is looked for, to tell whether it is UTF-16."""
+    lines = []
+    for name in dict.fromkeys(_NOT_UTF8.findall(said)):
+        start = b""
+        for folder in folders:
+            file = Path(folder or ".") / name
+            if file.is_file():
+                with contextlib.suppress(OSError), open(file, "rb") as f:
+                    start = f.read(2)
+                break
+        if start in (b"\xff\xfe", b"\xfe\xff"):
+            lines.append("help: %s is UTF-16, which the `>` of Windows PowerShell 5.1 writes: save it as UTF-8, "
+                         "then run this again" % name)
+        else:
+            lines.append("help: save %s as UTF-8, then run this again" % name)
+    return lines
 
 
 _UTF16 = ("it is UTF-16, which the `>` of Windows PowerShell 5.1 writes: save it as UTF-8, then run this "

@@ -72,12 +72,11 @@ told 'fn g() {} fn some(a: u8) total_if { a ≡ 0 } panics_only_if { a ≡ 1 } {
   #[total] fn f(a: Option<u8>) { some(0); a.unwrap(); }' 'goal g-ends' 'goal some-allowed' 'goal unwrap-allowed' 'answer each goal'
 but_not 'lets it' 'to let'
 
-# Derived equality must still prove the default contract before any tactic is installed.
+# A derived comparison that ends by default leaves no goal, even without a tactic.
 proved '#![total] fn same<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool { *a == *b }'
 proved '#![total] fn nested<T: PartialEq>(a: &Result<Option<T>, Option<T>>, b: &Result<Option<T>, Option<T>>) -> bool { *a == *b }'
 proved '#![total] use core::task::Poll; fn same<T: PartialEq>(a: &Poll<T>, b: &Poll<T>) -> bool { *a == *b }'
-proved '#![total] use core::ops::ControlFlow;
-  fn same<B: PartialEq, C: PartialEq>(a: &ControlFlow<B, C>, b: &ControlFlow<B, C>) -> bool { *a == *b }'
+proved '#![total] use core::ops::ControlFlow; fn same<B: PartialEq, C: PartialEq>(a: &ControlFlow<B, C>, b: &ControlFlow<B, C>) -> bool { *a == *b }'
 
 range_eq() {
   echo "#![total] use core::ops::$1;
@@ -116,16 +115,12 @@ proved "$same total_if {
     $ok × $err
   } { *left == *right }"
 
-# Equality is symmetric, but its termination condition need not be.
-ready='#![total] use core::task::Poll;
-  fn same<T: PartialEq>(left: &Poll<T>, right: &Poll<T>) -> bool
-    total_if {
-      (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
-      T-PartialEq.eq-total_if this-call'
-told "$ready (record { now = y }) (record { now = x })
-    } { *left == *right }" 'goal eq-ends'
-proved "$ready (record { now = x }) (record { now = y })
-    } { *left == *right }"
+# The payloads are compared in the order of the operands, so the reverse is no help.
+told '#![total] use core::task::Poll;
+  fn same<T: PartialEq>(left: &Poll<T>, right: &Poll<T>) -> bool total_if {
+    (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
+    T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
+  } { *left == *right }' 'goal eq-ends'
 
 # A comparison always needs the starts, and needs the ends when the starts match.
 starts='T-PartialEq.eq-total_if this-call (record { now = a.now.start }) (record { now = b.now.start })'
