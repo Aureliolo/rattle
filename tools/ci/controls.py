@@ -2821,7 +2821,8 @@ CONTROLS = [
      "test_reach", "test_a_change_of_the_compiler_runs_what_the_default_tactic_closes"),
     # The comparison before a release misses a package that no longer passes, or starts packages on a full disk.
     ("tools/packages/crater.py", 'if x["verdict"] == "ok" and y["verdict"] != "ok":', 'if x["verdict"] != "ok" and y["verdict"] != "ok":',
-     "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open")),
+     "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open",
+                     "test_a_package_that_fails_in_another_step_is_told")),
     ("tools/packages/crater.py", "return None if disk_is_low(args) else run_one", "return run_one",
      "test_crater", "test_no_package_starts_on_a_full_disk"),
 ]
