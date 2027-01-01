@@ -250,6 +250,44 @@ fn a_label_clicks_its_control() {
 }
 
 #[test]
+fn a_box_inside_a_link_still_takes_its_own_click() {
+    let check = input(&[("type", "checkbox"), ("data-on-input", "agree")]);
+    let mut session = one(vec![el("a", &[("href", "/terms")], vec![check])]);
+    press(&mut session, &["Tab", "Tab", " "]);
+    assert_eq!(session.state().log, ["agree:input=on"]);
+}
+
+#[test]
+fn a_button_inside_a_link_still_takes_its_own_click() {
+    let button = el("button", &[("data-on-click", "b")], vec![t("Go")]);
+    let link = el("a", &[("href", "/terms")], vec![button]);
+    let mut session = one(vec![el("form", &[("data-on-submit", "form")], vec![link])]);
+    press(&mut session, &["Tab", "Tab", "Enter"]);
+    assert_eq!(session.state().log, ["b:click", "form:submit"]);
+}
+
+#[test]
+fn removing_href_on_click_does_not_activate_the_label() {
+    let page = |attrs: &[(&str, &str)]| el("label", &[], vec![
+        input(&[("type", "checkbox"), ("data-on-input", "agree")]),
+        el("a", attrs, vec![el("span", &[], vec![t("Terms")])]),
+    ]);
+    let mut session = start(vec![page(&[("href", "/terms"), ("data-on-click", "page 1")]), page(&[])]);
+    press(&mut session, &["Tab", "Tab", "Enter"]);
+    assert_eq!(session.state().log, ["page 1:click"]);
+}
+
+#[test]
+fn following_a_link_in_a_label_leaves_the_box_alone() {
+    let check = input(&[("type", "checkbox"), ("data-on-input", "agree")]);
+    let link = el("a", &[("href", "/terms"), ("data-on-click", "terms")], vec![t("Terms")]);
+    let mut session = one(vec![el("label", &[], vec![check, link])]);
+    press(&mut session, &["Tab", "Tab", "Enter"]);
+    assert_eq!(session.state().log, ["terms:click"]);
+    assert_eq!(session.focus(), Some(&vec![0, 1]));
+}
+
+#[test]
 fn one_radio_button_of_a_group_is_checked() {
     let radio = |value: &str, checked: bool| {
         let mut attrs = vec![("type", "radio"), ("name", "n"), ("value", value), ("data-on-input", "r")];

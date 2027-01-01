@@ -99,6 +99,10 @@ fn disabled(root: &Element, path: &[usize]) -> bool {
     })
 }
 
+fn is_link(node: &Node) -> bool {
+    node.tag() == "a" && attr(node, "href").is_some()
+}
+
 /// The form a control belongs to.
 fn form_of(root: &Element, path: &[usize]) -> Option<Path> {
     if let Some(id) = node_at(root, path).and_then(|node| attr(node, "form")) {
@@ -603,7 +607,14 @@ impl<A: App> Session<A> {
         if disabled(self.runtime.shown(), path) {
             return Ok(());
         }
+        // The click handler may remove href before the default action runs.
+        let link = (0..=path.len()).rev().filter_map(|end| self.node(&path[..end]))
+            .find(|node| is_link(node) || node.tag() == "label" || kind(node).is_some())
+            .is_some_and(is_link);
         let fired = self.fire(path, Event::Click { x, y })?;
+        if link {
+            return Ok(());
+        }
         match fired.path {
             Some(path) if !fired.prevented => self.activate(&path),
             _ => Ok(()),
@@ -615,6 +626,10 @@ impl<A: App> Session<A> {
         for end in (0..=path.len()).rev() {
             let at = path[..end].to_vec();
             let Some(node) = self.node(&at) else { continue };
+            // A link inside a label has its own activation.
+            if is_link(node) {
+                return Ok(());
+            }
             if node.tag() == "label" {
                 let Some(control) = self.labelled(&at, node) else { return Ok(()) };
                 if disabled(self.runtime.shown(), &control) {
