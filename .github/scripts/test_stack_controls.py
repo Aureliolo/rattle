@@ -193,6 +193,65 @@ class WhatTestShBuilds(unittest.TestCase):
             before = folders[:folders.index(shown) + 1] if shown else []
             self.assertEqual(self.shown(result), before, fail)
 
+    def test_a_program_that_does_not_build_fails_the_run(self):
+        for folder, name in (("load", "load"), ("ui-terminal", "ui_terminal")):
+            (self.root / "stack" / folder / "src/main.rs").touch()
+            for only in ("", "1"):
+                result, built = self.run_test_sh(folder, STACK_BUILD_ONLY=only, FAIL=f"bin {name}")
+                self.assertIn(("bin", name), built)
+                self.assertEqual((result.returncode, result.stderr), (1, f"error: bin {name}\n"), (folder, only))
+
+    def test_the_program_of_ui_terminal_is_tested_in_a_terminal(self):
+        folder = self.root / "stack/ui-terminal"
+        (folder / "src/main.rs").touch()
+        (folder / "test.py").write_text("import sys; print('tried', sys.argv[1]); sys.exit(3)")
+        # A python3 that says that it can make a pseudo-terminal: the machine of this test may have none.
+        python = self.root / "bin/python3"
+        python.write_text(f'#!/bin/sh\n[ "$1" = -c ] || exec "{sys.executable}" "$@"\n')
+        python.chmod(0o755)
+        result, _ = self.run_test_sh("ui-terminal")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn(f"tried {self.root / 'out/ui_terminal'}\n", result.stdout)
+        result, _ = self.run_test_sh("ui-terminal", STACK_BUILD_ONLY="1")
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        # Without python3 or a pseudo-terminal it is skipped with a line, but never in CI.
+        python.write_text("#!/bin/sh\nexit 1\n")
+        for ci, status in (("", 0), ("true", 1)):
+            result, _ = self.run_test_sh("ui-terminal", CI=ci)
+            self.assertEqual(result.returncode, status, result.stderr)
+            self.assertIn("test.py", result.stderr if ci else result.stdout)
+        # The program of another crate is only built.
+        (self.root / "stack/load/src/main.rs").touch()
+        result, built = self.run_test_sh("load", CI="true")
+        self.assertIn(("bin", "load"), built)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_the_terminal_test_of_ui_terminal_leaves_no_program_running(self):
+        import pty  # Windows has none, and this file is loaded there too
+        try:
+            for end in pty.openpty():
+                os.close(end)
+        except OSError:
+            self.skipTest("no pseudo-terminal here")
+        program, pid = self.root / "program", self.root / "pid"
+        for first in ("", "echo '0 left'\n"):  # one that test.py waits for, and one that fails it at once: the echo is on
+            pid.unlink(missing_ok=True)
+            program.write_text(f"#!/bin/sh\ntrap '' HUP\necho $$ > '{pid}.new'\nmv '{pid}.new' '{pid}'\n{first}exec sleep 60\n")
+            program.chmod(0o755)
+            test = subprocess.Popen([sys.executable, "-B", STACK / "ui-terminal/test.py", program], stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+            deadline = time.monotonic() + 20
+            while not pid.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            if not first:
+                os.killpg(test.pid, signal.SIGKILL)  # as test.sh ends a step
+            self.assertNotEqual(test.wait(20), 0)
+            left = int(pid.read_text())
+            while self.alive(left) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.addCleanup(subprocess.run, ["kill", "-KILL", str(left)], stderr=subprocess.DEVNULL)
+            self.assertFalse(self.alive(left), first)
+
     def test_tests_wait_for_the_library_of_their_own_crate(self):
         # some of ui's tests read libui.rlib
         result, _ = self.run_test_sh("ui", STACK_JOBS="8", SLOW="rlib ui")
