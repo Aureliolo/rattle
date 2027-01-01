@@ -210,6 +210,28 @@ fn a_disabled_control_takes_nothing() {
     press(&mut session, &["Tab", "Enter"]);
     assert!(session.state().log.is_empty());
     assert_eq!(session.focus(), None);
+
+    // A box in the first legend can turn the group back on.
+    let check = input(&[("type", "checkbox"), ("data-on-input", "gift")]);
+    let legend = el("legend", &[], vec![check, t("Gift wrap")]);
+    let note = input(&[("data-on-input", "note")]);
+    let mut session = one(vec![el("fieldset", &[("disabled", "")], vec![legend, note])]);
+    press(&mut session, &["Tab", " ", "Tab"]);
+    assert_eq!(session.state().log, ["gift:input=on"]);
+    assert_eq!(session.focus(), Some(&vec![0, 0, 0]));
+
+    // The group leaves its first legend and a link alone, but not a second legend.
+    let legend = |name| el("legend", &[], vec![el("button", &[("data-on-click", name)], vec![t(name)])]);
+    let help = el("a", &[("href", "/help"), ("data-on-click", "help")], vec![t("Help")]);
+    let mut s = one(vec![el("fieldset", &[("disabled", "")], vec![t(" "), legend("first"), legend("second"), help])]);
+    press(&mut s, &["Tab", "Enter", "Tab", "Enter"]);
+    assert_eq!(s.state().log, ["first:click", "help:click"]);
+
+    // A first legend does not help when an outer group is off.
+    let inner = el("fieldset", &[("disabled", "")], vec![legend("b")]);
+    let mut s = one(vec![el("fieldset", &[("disabled", "")], vec![inner])]);
+    press(&mut s, &["Tab", "Enter"]);
+    assert_eq!((s.state().log.len(), s.focus()), (0, None));
 }
 
 #[test]

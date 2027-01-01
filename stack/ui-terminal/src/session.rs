@@ -94,8 +94,22 @@ fn find<'a>(root: &'a Element, wanted: &dyn Fn(&Path, &Node) -> bool) -> Vec<(Pa
 
 /// The control, or an ancestor of it, is disabled.
 fn disabled(root: &Element, path: &[usize]) -> bool {
-    (0..=path.len()).filter_map(|end| node_at(root, &path[..end])).any(|node| {
-        attr(node, "disabled").is_some() && matches!(node.tag(), "button" | "input" | "select" | "textarea" | "fieldset")
+    (0..=path.len()).filter_map(|end| Some((end, node_at(root, &path[..end])?))).any(|(end, node)| {
+        attr(node, "disabled").is_some()
+            && matches!(node.tag(), "button" | "input" | "select" | "textarea" | "fieldset")
+            && (node.tag() != "fieldset" || group_disables(node, root, path, end))
+    })
+}
+
+/// Whether a disabled fieldset, `group` at `path[..end]`, disables what is at `path`: the form controls in it,
+/// but not those in its first legend.
+fn group_disables(group: &Node, root: &Element, path: &[usize], end: usize) -> bool {
+    let Some(&child) = path.get(end) else { return true };
+    let legend = group.children().iter().position(|child| matches!(child, Element::Node(n) if n.tag() == "legend"));
+    legend != Some(child) && (end + 1..=path.len()).any(|at| {
+        node_at(root, &path[..at]).is_some_and(|node| {
+            matches!(node.tag(), "button" | "input" | "select" | "textarea") || (at == path.len() && node.tag() == "fieldset")
+        })
     })
 }
 
