@@ -97,6 +97,7 @@ import errno
 import functools
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -707,17 +708,34 @@ def _ignored_by_git(folder):
     return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
 
 
-def _refuse_unreadable(path):
-    """Stop at a folder that may not be read: `rglob` leaves out what is in it, without a word."""
+def _refuse_unreadable(path, error=None):
+    """Stop at a folder that may not be read, or that gave ERROR to `_paths_below`, which leaves out what is in it."""
     if not os.path.isdir(path):
         return
-    try:
-        with os.scandir(path):
-            readable = os.access(path, os.X_OK)
-    except PermissionError:
-        readable = False
-    if not readable:
+    if not error:
+        try:
+            with os.scandir(path):
+                readable = os.access(path, os.X_OK)
+        except OSError as refusal:
+            error = refusal
+    if error and not isinstance(error, PermissionError):  # a disk that fails
+        die("cannot read %s: %s" % (os.path.abspath(path), error.strerror or error))
+    if error or not readable:
         die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
+
+
+def _paths_below(folder, errors):
+    """The paths in FOLDER at any depth, without what is behind a link. `rglob` enters a junction of Windows, as every
+    Python up to 3.14 takes one for a folder. What can't be listed is left out, and ERRORS says why."""
+    folders = [folder]
+    for at in folders:  # it grows
+        try:
+            for path in at.iterdir():
+                yield path
+                if not (is_link(path) or os.path.isfile(path)):
+                    folders.append(path)
+        except OSError as error:
+            errors[at] = error
 
 
 def _packed_bytes(path):
@@ -773,20 +791,41 @@ def pack_folder(folder, strict=False):
     # stored size, which is what a user downloads.
     members = []
     whole = folder.resolve()
-    for path in folder.rglob("*"):
+    errors = {}
+    paths = list(_paths_below(folder, errors))  # it grows
+    _refuse_unreadable(folder, errors.get(folder))
+    own = len(paths)
+    where = functools.cache(_resolved)  # each folder above a link is asked for again and again
+    for path in paths:
         rel = path.relative_to(folder)
         if rel.parts[0] != "target" and not holds_git(rel) and not is_link(path):
-            _refuse_unreadable(path)
+            _refuse_unreadable(path, errors.get(path))
         if _skip(path, folder):
             continue
         # Checked before anything is read: what a link leads to would be published with the package.
         real = _resolved(path) if is_link(path) else path
+        if real in [where(folder / above) for above in rel.parents]:  # only a link can be
+            die("%s leads to %s, a folder that it is in itself, so its files have no end. Remove the link"
+                % (path, real))
         if is_link(path) and whole not in real.parents:
             die("%s is a link that leads out of the package, to %s, and what is there would go into the "
                 "archive. Put the file itself there, or remove the link" % (path, real))
         if is_link(path) and holds_git(real.relative_to(whole)):
             die("%s leads into .git, which can hold a password for the remote, and what is there would go "
                 "into the archive. Remove the link" % path)
+        if is_link(path) and path.is_dir():  # the compiler reads what is behind it
+            first = whole / real.relative_to(whole).parts[0]
+            # A Mac's disk and Windows find `target` by `TARGET` too, and a link can be written that way.
+            if first.name.lower() == "target" and (whole / "target").exists() and first.samefile(whole / "target"):
+                print("cargo rattle: note: %s leads into target, and nothing in there goes into the archive"
+                      % q(str(path), 1000), file=sys.stderr)
+            else:
+                # A few folders that link to each other have no end of paths: take one more than there may be.
+                paths += itertools.islice(_paths_below(path, errors), own + MOST_ENTRIES + 1 - len(paths))
+                _refuse_unreadable(path, errors.get(path))
+                if len(paths) - own > MOST_ENTRIES:
+                    die("the links to folders in %s make more than %d paths (the last one is %s), and an archive has at "
+                        "most that many files. Remove some of them" % (folder.absolute(), MOST_ENTRIES, path))
         if path.is_dir() or path == folder / MANIFEST:
             continue  # the manifest is written first, from what we just read
         # The archive being written, and an earlier one of this package beside it,
@@ -802,7 +841,15 @@ def pack_folder(folder, strict=False):
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
     hidden = _ignored_by_git(folder)
-    hidden = [rel for rel, _ in members if rel in hidden]
+    if hidden:  # Git names a file by its own path, and a link, but not a file at a path that goes through a link
+        own_files = set()  # the link can spell that path in another way, on a disk that sees no difference
+        for rel in hidden:
+            with contextlib.suppress(OSError):
+                found = os.lstat(folder / rel)
+                own_files.add((found.st_dev, found.st_ino))
+        hidden = [rel for rel, path in members if rel in hidden
+                  or _resolved(path) != whole / rel and (path.stat().st_dev, path.stat().st_ino) in own_files
+                  or not hidden.isdisjoint(above.as_posix() for above in Path(rel).parents)]
     if hidden:  # a file with a password is often one of these
         print("cargo rattle: note: Git ignores %d file%s of this archive: %s%s. Whoever gets the package gets %s: "
               "move what does not belong in it out of the folder" % (
