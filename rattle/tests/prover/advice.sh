@@ -72,6 +72,13 @@ told 'fn g() {} fn some(a: u8) total_if { a ≡ 0 } panics_only_if { a ≡ 1 } {
   #[total] fn f(a: Option<u8>) { some(0); a.unwrap(); }' 'goal g-ends' 'goal some-allowed' 'goal unwrap-allowed' 'answer each goal'
 but_not 'lets it' 'to let'
 
+# Derived equality must still prove the default contract before any tactic is installed.
+proved '#![total] fn same<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool { *a == *b }'
+proved '#![total] fn nested<T: PartialEq>(a: &Result<Option<T>, Option<T>>, b: &Result<Option<T>, Option<T>>) -> bool { *a == *b }'
+proved '#![total] use core::task::Poll; fn same<T: PartialEq>(a: &Poll<T>, b: &Poll<T>) -> bool { *a == *b }'
+proved '#![total] use core::ops::ControlFlow;
+  fn same<B: PartialEq, C: PartialEq>(a: &ControlFlow<B, C>, b: &ControlFlow<B, C>) -> bool { *a == *b }'
+
 # ---- The default tactic
 
 halve='fn f(a: u8) -> u8 { a / 2 + 1 }'
@@ -99,6 +106,17 @@ told "$same total_if {
 proved "$same total_if {
     $ok × $err
   } { *left == *right }"
+
+# Equality is symmetric, but its termination condition need not be.
+ready='#![total] use core::task::Poll;
+  fn same<T: PartialEq>(left: &Poll<T>, right: &Poll<T>) -> bool
+    total_if {
+      (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
+      T-PartialEq.eq-total_if this-call'
+told "$ready (record { now = y }) (record { now = x })
+    } { *left == *right }" 'goal eq-ends'
+proved "$ready (record { now = x }) (record { now = y })
+    } { *left == *right }"
 
 # ---- Just the measure of a loop
 
