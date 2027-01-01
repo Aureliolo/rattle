@@ -849,15 +849,30 @@ class Enums(unittest.TestCase):
         self.assertEqual([types.code("E", v) for v in types.values("E")],
                          ["E::A(255u8)", "E::B(255u8)", "E::C", "E::D", "E::E", "E::F"])
 
+    def test_pair_payloads_vary_both_fields_within_the_same_budget(self):
+        enums = cargo_rattle._st_enums("enum Quote { Line(u8, i8, ), Empty, Tax(u16) }")
+        types = cargo_rattle._StTypes({}, [-1, 255, 256], enums=enums)
+        values = types.values("Quote")
+        self.assertEqual([types.code("Quote", v) for v in values],
+                         ["Quote::Line(255u8, -1i8)", "Quote::Empty", "Quote::Tax(255u16)",
+                          "Quote::Line(255u8, 0i8)", "Quote::Tax(256u16)", "Quote::Line(0u8, -1i8)"])
+        self.assertEqual(cargo_rattle._st_show(values[0]), "Quote::Line(255, -1)")
+        self.assertTrue(cargo_rattle._st_has_call(("Ok", values[0])))
+        self.assertEqual(len(set(values)), 6)
+
     def test_unsupported_payloads_do_not_become_unit_variants(self):
-        enums = cargo_rattle._st_enums("enum Generic<T> { A(T) } enum Pair { X(u8,u8), Y { value: u8 } } "
+        enums = cargo_rattle._st_enums("enum Generic<T> { A(T) } enum Pair { X(u8,u8,u8), Y { value: u8 }, Z(u8,bool) } "
                                        "enum Mixed { Empty, Flag(bool), Next(Box<Mixed>), Z(), Ref(&u8) }")
         self.assertEqual(enums, {"Mixed": ["Empty"]})
         with self.assertRaises(cargo_rattle._StNoValues):
             cargo_rattle._StTypes({}, [], enums=enums).values("Pair")
 
     def test_two_payloads_need_a_proof_that_they_differ(self):
-        source = "pub enum Count { Units(u8) }\npub fn any() -> Count { Count::Units(0) }\n"
+        for fields, args in (("u8", "0"), ("u8, i16", "0, 1")):
+            with self.subTest(fields=fields):
+                self.check_distinct(f"pub enum Count {{ Units({fields}) }}\npub fn any() -> Count {{ Count::Units({args}) }}\n")
+
+    def check_distinct(self, source):
         job, root = job_for(source)
         self.addCleanup(shutil.rmtree, root.parent, True)
         [f], _ = cargo_rattle._st_functions(source, root)
@@ -1012,6 +1027,9 @@ pub enum Count { Units(u8) }
 #[derive(Clone, Copy, Drop)]
 pub enum Pair { Both(u8, u8) }
 
+#[derive(Clone, Copy, Drop)]
+pub enum Triple { All(u8, u8, u8) }
+
 #[total]
 pub fn choose() -> Count
     ensures { ⊤ }
@@ -1023,14 +1041,22 @@ pub fn keep(x: Count) -> Count
 { x }
 
 #[total]
-pub fn unsupported() -> Pair
+pub fn pair() -> Pair
     ensures { ⊤ }
 { Pair::Both(0, 1) }
+
+#[total]
+pub fn unsupported() -> Triple
+    ensures { ⊤ }
+{ Triple::All(0, 1, 2) }
 """)
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), 4)
         found = {row["function"]: row for row in rows}
         self.assertEqual({name: row["verdict"] for name, row in found.items()},
-                         {"choose": "loose", "keep": "fixed", "unsupported": "open"}, found)
+                         {"choose": "loose", "keep": "fixed", "pair": "loose", "unsupported": "open"}, found)
+        pair = found["pair"]["witness"]
+        self.assertEqual({pair["first"], pair["second"]},
+                         {"result = Pair::Both(0, 0)", "result = Pair::Both(0, 1)"})
         witness = found["choose"]["witness"]
         self.assertEqual({witness["first"], witness["second"]}, {"result = Count::Units(0)", "result = Count::Units(1)"})
 
