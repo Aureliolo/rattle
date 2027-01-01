@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! A single app per WebAssembly instance. The first frame is a tree.
 //! Later frames contain just the patches from the existing runtime.
 //! Only the JavaScript host touches the DOM.
@@ -19,6 +22,7 @@ pub mod js;
 pub mod languages;
 pub mod lazy;
 pub mod notify;
+pub mod safe_area;
 pub mod script;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;

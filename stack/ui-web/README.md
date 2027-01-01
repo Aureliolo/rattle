@@ -1,5 +1,7 @@
 # ui-web
 
+<!-- Parts of this file: Copyright 2026 Open Rattle contributors, Apache-2.0. -->
+
 Shows a [`ui-state`](../ui-state/README.md) app in a web browser, as WebAssembly. It is the browser renderer of [RFC 0058](../../rfcs/0058-front-end.md).
 The [counter](examples/counter.rs) is an ordinary [ui-state app](../ui-state/README.md).
 The same Rust code that builds the native tests runs in the browser through
@@ -48,6 +50,29 @@ choice wherever its radios are: the whole tree is searched, and a radio
 counts when it has the same form owner and name, so one in another
 fieldset and one that a `form` attribute attaches from outside the form
 are both restored. Ordinary inputs keep their existing behavior.
+
+## Notches and the on-screen keyboard
+
+```rust
+use ui_web::safe_area::{self, CLEAR, Covered};
+
+let screen = Node::new("main")?.attr("style", CLEAR)?;
+safe_area::watch("covered")?;
+```
+
+`watch` lets the page reach the screen's edges (`viewport-fit=cover`, unless
+the page chose for itself) and measures what covers them. It sets `--ui-top`,
+`--ui-right`, `--ui-bottom`, `--ui-left` and `--ui-keyboard` on the page's
+root, in pixels, for `CLEAR` and for your own CSS, and keeps them right as the
+phone turns and the keyboard comes and goes. `CLEAR` is the padding of an
+element that fills the screen, such as a column with a bar at its end: the
+bar then stays above the keyboard. `Covered::read` gives the same five sizes
+to the app. The keyboard's is measured from the screen's edge, so keep clear
+of the larger of `bottom` and `keyboard`, not of the sum.
+
+A browser tells of its keyboard only by showing less of the page. One that
+shrinks the page itself needs nothing more, and `keyboard` stays 0.
+[The safe area example](examples/safe_area.rs) has such a bar.
 
 ## Where the work happens
 

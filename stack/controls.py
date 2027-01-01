@@ -2171,10 +2171,7 @@ CONTROLS = [
      " || crate::DELIVERED.contains(&channel)", "",
      ("a_script_needs_a_custom_channel_and_a_page_to_run_in",
       "js::a_call_outside_a_page_event_is_refused_like_a_script")),
-    ("ui-web", "ui-web/src/script.rs",
-     "    if !has_page() {", "    if false {",
-     ("a_script_needs_a_custom_channel_and_a_page_to_run_in",
-      "js::a_call_outside_a_page_event_is_refused_like_a_script")),
+    ('ui-web', 'ui-web/src/script.rs', '    if !has_page() {', '    if false {', ('a_script_needs_a_custom_channel_and_a_page_to_run_in', 'js::a_call_outside_a_page_event_is_refused_like_a_script', 'safe_area::only_a_browser_has_edges')),
     ("ui-web", "ui-web/src/script.rs",
      "    PAGE_EVENT.set(false);\n", "",
      "a_script_needs_a_custom_channel_and_a_page_to_run_in"),
@@ -11080,6 +11077,9 @@ CONTROLS = [
     ('ui-primitives', 'ui-primitives/src/menubar.rs', '            // The focused item must stay in the Tab order until focus moves.\n            return Reply::default();', '            self.leave();\n            return Reply::default();', ('menubar::tab_from_a_popup_uses_neighboring_controls', 'menubar::title_keys_and_clicks_keep_the_bar_state_in_step')),
     ('ui-primitives', 'ui-primitives/src/menubar.rs', 'if matches!(from, Focus::Menu(_)) && (at != self.current || self.menus[at].1.active().is_some()) {', 'if false {', 'menubar::tab_from_a_title_restores_its_anchor_before_moving_focus'),
     ('ui-primitives', 'ui-primitives/src/menubar.rs', '                self.leave();\n                self.current = at;', '                self.current = at;\n                self.leave();', 'menubar::tab_from_a_title_restores_its_anchor_before_moving_focus'),
+    ('ui-web', 'ui-web/src/safe_area.rs', 'max(var(--ui-bottom,0px),var(--ui-keyboard,0px))', 'var(--ui-bottom,0px)', 'safe_area::the_padding_is_a_style_an_element_takes'),
+    ('ui-web', 'ui-web/src/safe_area.rs', 'let [top, right, bottom, left, keyboard]', 'let [top, left, bottom, right, keyboard]', 'safe_area::a_report_reads_each_side_in_its_place'),
+    ('ui-web', 'ui-web/src/safe_area.rs', 'size.parse().ok()).collect::<Option<Vec<u32>>>()?', 'size.parse().ok()).map(Option::unwrap_or_default).collect::<Vec<u32>>()', 'safe_area::anything_but_five_whole_numbers_is_not_a_report'),
 ]
 
 
