@@ -43,6 +43,7 @@
 //! |---|---|---|
 //! | `Start` | a `ClientHello` | `negotiate::first_hello`, then the flight, or a HelloRetryRequest |
 //! | `RetryWait` | a `ClientHello` | `second_hello`: the first again but for the share, else `illegal_parameter` |
+//! | `Start`, `RetryWait` | a `ClientHello` with QUIC's transport parameters (RFC 9001 section 8.2) | `unsupported_extension` |
 //! | `WaitFinished` | `Finished`, right `verify_data` | `Connected`; read keys: the client's application keys |
 //! | `WaitFinished` | `Finished` with a wrong value (section 4.5.3) | `decrypt_error` |
 //! | `WaitFinished` | `Finished` that is not 32 bytes | `decode_error` |
@@ -167,7 +168,8 @@ impl Default for Limits {
 pub struct ServerConfig {
     /// The DER certificates, the server's own first. Written as they are; this crate does not read X.509.
     pub chain: Vec<Vec<u8>>,
-    /// The protocol names that the server speaks, preferred first. Empty: ALPN is not answered.
+    /// The protocol names that the server speaks, preferred first. An empty list disables ALPN over TCP
+    /// and prevents a QUIC handshake.
     pub alpn: Vec<Vec<u8>>,
     pub signer: Box<dyn Signer>,
     pub limits: Limits,
@@ -616,9 +618,19 @@ impl ServerConnection {
         Ok(())
     }
 
+    /// A ClientHello, the first or the second. One with QUIC's transport parameters is refused: this is TCP
+    /// (RFC 9001 section 8.2).
+    fn tcp_hello(message: &Message) -> Result<ClientHello<'_>> {
+        let hello = ClientHello::parse_message(message.as_bytes())?;
+        if hello.extensions.and_then(|e| e.get(types::QUIC_TRANSPORT_PARAMETERS)).is_some() {
+            return Err(Error::new(AlertDescription::UnsupportedExtension, "QUIC transport parameters over TCP"));
+        }
+        Ok(hello)
+    }
+
     fn on_client_hello(&mut self, message: &Message) -> Result<()> {
         let config = Arc::clone(&self.config);
-        let hello = ClientHello::parse_message(message.as_bytes())?;
+        let hello = Self::tcp_hello(message)?;
         let policy = Policy { alpn: &config.alpn, signature_algorithm: config.signer.algorithm() };
         match negotiate::first_hello(&hello, &policy)? {
             Outcome::Proceed(choice) => {
@@ -660,7 +672,7 @@ impl ServerConnection {
     fn on_second_hello(&mut self, message: &Message, first: &[u8]) -> Result<()> {
         let config = Arc::clone(&self.config);
         let first = ClientHello::parse_message(first).map_err(|_| internal("the first hello does not parse again"))?;
-        let second = ClientHello::parse_message(message.as_bytes())?;
+        let second = Self::tcp_hello(message)?;
         let policy = Policy { alpn: &config.alpn, signature_algorithm: config.signer.algorithm() };
         let choice = negotiate::second_hello(&first, &second, &policy)?;
         self.transcript.add(message.as_bytes()).map_err(|_| internal("the transcript refused a ClientHello"))?;

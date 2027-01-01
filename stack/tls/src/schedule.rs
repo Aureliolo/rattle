@@ -26,7 +26,8 @@
 //! RFC 9846 section 7.1 says a secret SHOULD be erased once everything is derived from it; consuming it is as
 //! much as safe Rust can say. **The bytes are not wiped from memory** (that needs `unsafe` or a promise from the
 //! compiler), as in the rest of the crate. No secret type prints its bytes (`Debug` shows `..`), none can be copied
-//! or compared, and a secret is made only by the functions here (the tests have a back door).
+//! or compared directly. [`TrafficSecret::bytes`] gives QUIC a copy of the secret for packet protection.
+//! Only the functions here make a secret (the tests have a back door).
 //!
 //! # Left out, on purpose
 //!
@@ -252,7 +253,12 @@ impl Suite {
 }
 
 impl TrafficSecret {
-    /// The same for AES-128-GCM. The length of the key goes into its derivation, so it is not the
+    /// The 32 secret bytes for QUIC packet protection (RFC 9001 section 5.1).
+    pub fn bytes(&self) -> [u8; HASH_LEN] {
+        self.0
+    }
+
+    /// The record key and IV for AES-128-GCM. The length of the key goes into its derivation, so it is not the
     /// start of the key above.
     pub(crate) fn aes_128_keys(&self) -> ([u8; AES_128_KEY_LEN], [u8; IV_LEN]) {
         let mut short = [0u8; AES_128_KEY_LEN];
@@ -374,11 +380,6 @@ impl TrafficSecret {
     /// A secret from 32 bytes, for the tests.
     pub(crate) fn from_bytes(bytes: [u8; HASH_LEN]) -> TrafficSecret {
         TrafficSecret(bytes)
-    }
-
-    /// The 32 bytes, for the tests.
-    pub(crate) fn bytes(&self) -> [u8; HASH_LEN] {
-        self.0
     }
 }
 
