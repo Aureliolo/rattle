@@ -871,6 +871,27 @@ class Enums(unittest.TestCase):
         types = cargo_rattle._StTypes({}, [], enums={"Count": [("Units", "u8"), "None"]}, ctors=types.ctors)
         self.assertEqual(types.code("Count", types.values("Count")[0]), "Count::None")
 
+    def test_unit_variants_stay_available_outside_the_twins(self):
+        source = ("pub enum Amount { Missing, Units(u8) }\n"
+                  "impl Amount { #[total] pub fn units(n: u8) -> Amount ensures { result ≡ types.Units n } { Amount::Units(n) } }\n"
+                  "pub fn weigh(c: Amount) -> u32 ensures { ⊤ } { 1 }\n")
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        weigh = next(f for f in functions if f.name == "weigh")
+        types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums(source),
+                                      ctors=cargo_rattle._st_constructors(functions))
+        [calls] = types.inputs(weigh, ["Amount"], for_twins=True)
+        self.assertEqual(types.code("Amount", calls[0]), "Amount::units(0u8)")
+        [values] = types.inputs(weigh, ["Amount"])
+        self.assertEqual(types.code("Amount", values[0]), "Amount::Missing")
+        self.assertEqual(types.values("Amount"), values)
+        for refused, wanted in (((), "loose"), (("_in",), "open")):
+            check = fake_checker(refused=("strength_canary_det", "_det", "_no") + refused)
+            with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+                [v] = cargo_rattle._st_one_crate(job, "c", [weigh], types)
+            self.assertEqual(v.verdict, wanted, v.why)
+
     def test_pair_payloads_vary_both_fields_within_the_same_budget(self):
         enums = cargo_rattle._st_enums("enum Quote { Line(u8, i8, ), Empty, Tax(u16) }")
         types = cargo_rattle._StTypes({}, [-1, 255, 256], enums=enums)
@@ -1097,6 +1118,41 @@ pub fn unsupported() -> Triple
                          {"result = Pair::Both(0, 0)", "result = Pair::Both(0, 1)"})
         witness = found["choose"]["witness"]
         self.assertEqual({witness["first"], witness["second"]}, {"result = Count::Units(0)", "result = Count::Units(1)"})
+
+    def test_a_unit_variant_does_not_hide_a_constructor_input(self):
+        rows = self.verdicts("""#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy, Drop)]
+pub enum Amount { Missing, Units(u8) }
+
+impl Amount {
+    #[total]
+    pub fn units(n: u8) -> Amount
+        ensures { result ≡ types.Units n }
+    { Amount::Units(n) }
+}
+
+#[total]
+pub fn weigh(c: Amount) -> u32
+    ensures { ⊤ }
+{ 1 }
+
+#[total]
+pub fn keep(c: Amount) -> Amount
+    ensures { result ≡ c }
+{ c }
+
+#[total]
+pub fn choose() -> Amount
+    ensures { ⊤ }
+{ Amount::Missing }
+""")
+        self.assertEqual(len(rows), 4)
+        found = {row["function"]: row for row in rows}
+        self.assertEqual(found["weigh"]["verdict"], "loose", found)
+        self.assertEqual(found["weigh"]["witness"]["inputs"], "c = Amount::units(0)")
+        self.assertEqual(found["keep"]["verdict"], "fixed", found)
+        self.assertEqual(found["choose"]["verdict"], "loose", found)
 
     def test_a_contract_can_leave_a_boolean_field_open(self):
         rows = self.verdicts("""#![targets("x86_64-linux")]

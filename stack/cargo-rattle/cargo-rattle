@@ -17730,7 +17730,7 @@ class _StTypes:
         local.numbers, local.turn, local.made = numbers, turn, {}
         return local
 
-    def inputs(self, f, kinds):
+    def inputs(self, f, kinds, *, for_twins=False):
         """Use literal requirements before the bounded product, never on final values."""
         guards = {}
         for text in f.texts("requires"):
@@ -17753,6 +17753,10 @@ class _StTypes:
             if required:
                 choices = [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
                     v == required[0] for v in required) else []
+            elif for_twins and kind in self.enums and kind in self.ctors:
+                # Twins need facts that pin the input. A literal variant can show
+                # that a caller exists, but only a constructor supplies those facts.
+                choices = [v for v in self._constructed(kind, 0) if v not in excluded]
             else:
                 choices = self.values(kind, excluded=excluded)
             domains.append(choices)
@@ -17942,16 +17946,7 @@ class _StTypes:
                                  for values in self.product(domains, most=limit)])
             return [arm[i] for i in range(limit) for arm in arms if i < len(arm)][:limit]
         if kind in self.ctors and (kind in self.closed or kind not in self.structs):
-            made = []
-            for f in self.ctors[kind][:3]:
-                try:
-                    args = self.product([self.values(k, depth + 1) for _, k, _ in f.params], most=3)
-                    for values in args:
-                        value = {"made": kind, "by": f, "args": values}
-                        self.facts("x", kind, value)  # a clause that can't be said of these arguments raises
-                        made.append(value)
-                except _StNoValues:
-                    continue
+            made = self._constructed(kind, depth)
             if made:
                 return made
         if kind in self.structs:
@@ -17961,6 +17956,19 @@ class _StTypes:
             return [{"struct": kind, "fields": list(zip([n for n, _ in fields], values))}
                     for values in self.product([self.values(t, depth + 1) for _, t in fields])]
         raise _StNoValues(kind)
+
+    def _constructed(self, kind, depth):
+        made = []
+        for f in self.ctors[kind][:3]:
+            try:
+                args = self.product([self.values(k, depth + 1) for _, k, _ in f.params], most=3)
+                for values in args:
+                    value = {"made": kind, "by": f, "args": values}
+                    self.facts("x", kind, value)  # a clause that can't be said of these arguments raises
+                    made.append(value)
+            except _StNoValues:
+                continue
+        return made
 
     @staticmethod
     def product(lists, most=12):
@@ -18622,7 +18630,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
     def round_of(f, counter, local):
         helpers = made[f]
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
-        domains = local.inputs(f, kinds)
+        domains = local.inputs(f, kinds, for_twins=True)
         if not all(domains):
             return []
         result_kind = helpers.concrete(f.returns)
