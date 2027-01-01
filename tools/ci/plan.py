@@ -64,8 +64,9 @@ ANTT_POSTGRES = re.compile(r"^stack/postgres/(?!.*\.md$)")
 # The Rattle logic, the reference front end and the compiler backend: the AnTT job has the proved kernel recheck what antt
 # admits of their proofs. So does all that its script (.github/scripts/recheck_proved.sh) reads besides them: bootstrap/proof,
 # bootstrap/mounts, functions of bootstrap/steps.sh, the x86 model, from which the table of system calls is cut, and the
-# script itself. Prose does not.
-ANTT_RECHECKED = re.compile(r"^(?:\.github/scripts/recheck_proved\.sh$|(?:x86-model|rattle/(?:logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts))/(?!.*\.md$)|rattle/bootstrap/steps\.sh$)")
+# script itself. Prose does not. The backend's proofs import specs of other crates too: bootstrap/mounts/sources names their
+# folders, and the generator takes specs/ and lemmas/ from them.
+ANTT_RECHECKED = re.compile(r"^(?:\.github/scripts/recheck_proved\.sh$|(?:x86-model|rattle/(?:logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts))/(?!.*\.md$)|rattle/bootstrap/steps\.sh$|rattle/(?:compiler/(?:base|limits|lemmas/std)|library/std)/(?:specs|lemmas)/(?!.*\.md$))")
 # The second-spec checks under rattle/benchmarks/everyday/: the AnTT job checks them with the release checker. Prose does not.
 ANTT_SPEC_CHECKS = re.compile(r"^rattle/benchmarks/everyday/spec-checks/(?!.*\.md$)")
 # Paths that reach proofs (tools/proofs/reach.py: antt builds the checker that every proof runs, the models are read by a

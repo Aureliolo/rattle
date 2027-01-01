@@ -78,6 +78,16 @@ class Selection(unittest.TestCase):
                   ".github/scripts/recheck_proved.sh"):
             self.assertIn("antt-proofs", plan([f])["required"], f)
 
+    def test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check(self):
+        self.assertIn("antt-proofs", plan(["rattle/compiler/base/specs/Text.antt"])["required"])
+        sources = (Path(__file__).resolve().parents[2] / "rattle/bootstrap/mounts/sources").read_text("utf-8")
+        folders = [words[2] for words in map(str.split, sources.splitlines()) if words[1:2] == ["folder"]]
+        self.assertIn("compiler/base", folders)
+        for folder in folders:
+            for sub in ("specs", "lemmas"):
+                self.assertTrue(plan([f"rattle/{folder}/{sub}/X.antt"])["antt"]["lib"], (folder, sub))
+        self.assertFalse(plan(["rattle/compiler/base/specs/README.md"])["antt"]["lib"])
+
     def test_the_postgres_crate_selects_the_library_check_and_no_antt_test(self):
         for f in ("stack/postgres/src/message.rs", "stack/postgres/src/pool.rs", "stack/postgres/src/framing/src/Frame.antt",
                   "stack/postgres/src/framing/antt-project.json"):

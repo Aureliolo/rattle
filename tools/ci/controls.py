@@ -1478,6 +1478,11 @@ CONTROLS = [
      "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
     (CI + "plan.py", "|rattle/bootstrap/steps\\.sh$", "",
      "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    # a spec that the mount generator takes from a crate outside the backend starts no recheck
+    (CI + "plan.py", "|rattle/(?:compiler/(?:base|limits|lemmas/std)|library/std)/(?:specs|lemmas)/(?!.*\\.md$)", "",
+     "test_plan", "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check"),
+    (CI + "plan.py", "(?:base|limits|lemmas/std)|library/std)/", "(?:base|limits|lemmas/std)|library/no)/",
+     "test_plan", "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check"),
     # --- a folder or a tag that the selection's queries name and that is gone skipped its tests without a word
     (CI + "bazel_select.py", 'errors += [f"{ws}: {e}" for e in errs if "no targets found beneath" in e]', "pass",
      "test_bazel_select", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error"),
@@ -2798,7 +2803,8 @@ CONTROLS = [
     # A change to the logic alone does not run the job in which the proved kernel rechecks its proofs.
     (CI + "plan.py", "self.rechecked = " + "True", "pass",
      "test_plan", ("test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check",
-                   "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check")),
+                   "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check",
+                   "test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check")),
     # A miss shows the end of the output, which is that of the tests that were to fail.
     (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
      "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),
@@ -2859,6 +2865,10 @@ COPY += ["rattle/tests/defs.bzl", "rattle/tests/errors/BUILD.bazel", "rattle/tes
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
+# test_plan.py holds the recheck's paths against the folders that the mount generator names.
+COPY.append("rattle/bootstrap/mounts/sources")
+
+
 # a night of ours that found no compiler is green, so the commit counts as checked
 for lane in ("nightly.yml", "nightly-bench.yml"):
     CONTROLS.append((".github/workflows/" + lane, 'if [ "$OURS" = true ] && [ "$PINNED" != true ]; then', "if false; then",
