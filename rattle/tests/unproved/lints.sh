@@ -723,6 +723,9 @@ fn __fine__() {} fn size_2b() {} fn r#type() {}
 //                  ^ function
 #[no_mangle] pub extern "Rust" fn NamedAbi() {}
 //                                ^ function
+#[no_mangle] pub extern r"Rust" fn RawAbi() {}
+//                                 ^ function
+#[no_mangle] pub extern r"C" fn RawForeign() {}
 extern "C" fn Callback() {}
 //            ^ function
 #[export_name = "exported"] extern "C" fn Renamed() {}
@@ -895,12 +898,14 @@ make!(GivenSeen);
 const VALUE: u32 = { let InValueSeen = 1; InValueSeen };
 fn pointers(a: fn(InPointerSeen: u32), b: for<'InForSeen> fn(&'InForSeen u32)) {}
 fn unsure(it: u32) { match it { LIMIT => {} OtherSeen => {} } }
+fn plain(ParameterSeen: u32) { let LetSeen = 1; }
 END
 finds unseen.rs
 cat > glob.rs <<'END'
 #![allow(unused)]
 use std::f64::consts::*;
 fn unsure(it: f64) -> bool { match it { PI => true, OtherSeen => false } }
+fn plain(ParameterSeen: u32) { let LetSeen = 1; }
 END
 finds glob.rs
 cat > in_body.rs <<'END'
@@ -915,12 +920,51 @@ finds in_body.rs
 cat > local.rs <<'END'
 #![allow(unused)]
 thread_local! { static COUNT: u32 = 1; }
+std::thread_local! { static COUNT2: u32 = 1; }
 fn sure(it: &mut u32) { use std::fmt; *it = 1; let OkSoFar = 1; }
 //                                                 ^
 fn sure2(it: &u32) -> impl Copy + use<> { let all = *it * 2; let OkSoFar = all; OkSoFar }
 //                                                               ^
 END
 marked local.rs non_snake_case
+# Another macro may have its name.
+cat > own_locals.rs <<'END'
+#![allow(unused)]
+macro_rules! thread_local { () => { const LIMIT: u32 = 1; } }
+thread_local!();
+fn own(it: u32) { match it { LIMIT => {} _ => {} } }
+END
+finds own_locals.rs
+cat > renamed_locals.rs <<'END'
+#![allow(unused)]
+mod inner { macro_rules! limit { () => { const LIMIT: u32 = 1; } } pub(crate) use limit; }
+use inner::limit as thread_local;
+thread_local!();
+fn renamed(it: u32) { match it { LIMIT => {} _ => {} } }
+END
+finds renamed_locals.rs
+printf '#[macro_export] macro_rules! thread_local { () => { const LIMIT: u32 = 1; } }\n' > crates/locals_below.rs
+cat > other_locals.rs <<'END'
+#![allow(unused)]
+#[macro_use] extern crate locals_below;
+thread_local!();
+fn of_another(it: u32) { match it { LIMIT => {} _ => {} } }
+END
+below=(locals_below=crates/locals_below.rs)
+finds other_locals.rs
+below=()
+# A macro of another crate may have written what a `*` brings in from there. What one of an own module does is known.
+printf 'pub mod inner { macro_rules! make { () => { pub const LIMIT: u32 = 1; } } make!(); }\n' > crates/writes.rs
+cat > star.rs <<'END'
+#![allow(unused)]
+mod above { pub use writes::inner; }
+mod through { use crate::above::inner::*; fn unsure(it: u32) { match it { LIMIT => {} _ => {} } } }
+mod own { pub const LIMIT: u32 = 1; }
+mod sure { use crate::own::*; fn sure(it: u32) { match it { LIMIT => {} Other => {} } } }
+END
+below=(writes=crates/writes.rs)
+finds star.rs 'star.rs:5:73 warning: variable `Other` should have a snake case name [non_snake_case]'
+below=()
 
 # The warning is for the crate's own code, and not for a crate below it. A `deny` makes it an error, also by the group, which
 # `unused` has no part in.
@@ -986,6 +1030,10 @@ below=()
 # Here the crate's name could be the one.
 printf '#![dialect(Rust)]\n#![expect(non_snake_case)]\nfn main() {}\n' > whole.rt
 finds whole.rt
+# But one on the file's last item isn't about the whole file.
+printf '#[expect(non_snake_case)] fn main() {}' > last_item.rs
+finds last_item.rs \
+    'last_item.rs:1:10 warning: nothing here gives the warning `non_snake_case`, so take it out of the `#[expect(..)]` [unfulfilled_lint_expectations]'
 
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'

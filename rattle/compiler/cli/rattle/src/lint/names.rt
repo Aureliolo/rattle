@@ -382,7 +382,9 @@ fn is_camel_case(name: &str) -> bool {
 /// Whether the function has another ABI than Rust's.
 #[never_panics]
 fn is_foreign(function: Function<'_>) -> bool {
-    function.abi().is_some_and(|it| !matches!(it.value(), Ok(Literal::String("Rust"))))
+    function.abi().is_some_and(
+        |it| !matches!(it.value(), Ok(Literal::String("Rust") | Literal::RawString("Rust"))),
+    )
 }
 
 /// Whether it is `#[no_mangle]`, so that other languages know its name.

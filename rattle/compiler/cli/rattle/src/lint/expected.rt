@@ -113,9 +113,10 @@ pub fn may_be_missed<'a>(
                 },
             )
         }
-        // The crate's name may be one too, which a setting of the whole file is about.
+        // The crate's name may be one too, which a `#![..]` of the whole file is about. Only what that is about starts
+        // at a `#`.
         Lint::NonSnakeCase | Lint::NonCamelCaseTypes | Lint::NonUpperCaseGlobals => {
-            it.end == page.text.len()
+            token_from(page.text, it.start).1 == "#"
                 || seen.bound.iter().any(
                     |&(name, _)| {
                         let word = word_at(page, name);

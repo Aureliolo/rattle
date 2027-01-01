@@ -127,7 +127,7 @@ impl<'a> CrateItems<'a> {
             names: HashSet::new(),
             works_unnamed: HashSet::new(),
             has_own_result: false,
-            has_unseen: false,
+            has_unseen: may_write_items(pages),
             rules: Vec::new(),
             macros: HashMap::new(),
             deprecations: Vec::new(),
@@ -139,11 +139,6 @@ impl<'a> CrateItems<'a> {
         for (position, page) in pages.iter().enumerate() {
             all.add_page(page);
             for &Entry { item, .. } in &page.items {
-                if let ItemKind::Macro { path, .. } = item.kind()
-                    && names_in_path(path).is_none_or(|it| it.last() != Some(&"thread_local"))
-                {
-                    all.has_unseen = true;
-                }
                 let Some(name) = name_of(item) else {
                     continue;
                 };
@@ -455,13 +450,15 @@ impl<'a> CrateItems<'a> {
             return Found::Nothing;
         };
         let (mut found, want) = (None, if is_last { want } else { Want::Holder });
+        let mut is_sure = true;
         for path in paths {
             let mut longer = path.clone();
             longer.push(name);
             // The glob itself has to lead somewhere, or it may have the name.
-            let Found::Here(_) = self.find_within(module, path, Want::Holder, globs, steps) else {
+            let Found::Here(holder) = self.find_within(module, path, Want::Holder, globs, steps) else {
                 return Found::Nothing;
             };
+            is_sure &= self.root_of(holder) == self.root_of(module);
             if let Found::Here(inner) = self.find_within(module, &longer, want, globs, steps) {
                 if found.is_some_and(|it| it != inner) {
                     return Found::Nothing;
@@ -471,6 +468,8 @@ impl<'a> CrateItems<'a> {
         }
         match found {
             Some(inner) => Found::Here(inner),
+            // A macro of another crate may have written it there.
+            None if !is_sure => Found::Nothing,
             None => Found::Outside(Vec::new()),
         }
     }
@@ -658,6 +657,46 @@ pub fn name_of(item: Item<'_>) -> Option<Ident<'_>> {
         | ItemKind::MacroRules { name, .. } => Some(name),
         _ => None,
     }
+}
+
+/// Whether a macro's call among a crate's items may make more of them. `std`'s `thread_local!` makes only what it is
+/// given, but the name may be another macro's.
+#[never_panics]
+fn may_write_items(pages: &[Page<'_>]) -> bool {
+    let (mut has_locals, mut is_hidden) = (false, false);
+    for page in pages {
+        for &Entry { item, .. } in &page.items {
+            match item.kind() {
+                ItemKind::Macro { path, .. } => {
+                    let names = names_in_path(path).unwrap_or_default();
+                    if names != ["thread_local"] && names != ["std", "thread_local"] {
+                        return true;
+                    }
+                    has_locals = true;
+                }
+                ItemKind::Use(import) => {
+                    for (path, name, _, _) in names_in(import) {
+                        is_hidden |= is_for_locals(name) && path.first() != Some(&"std");
+                    }
+                }
+                // With `#[macro_use]` it may bring in any.
+                ItemKind::ExternCrate { .. } => {
+                    let attributes = item.attributes();
+                    for index in 0..attributes.len() {
+                        is_hidden |= attributes.get(index).is_some_and(|it| it.name().as_str() == "macro_use");
+                    }
+                }
+                _ => is_hidden |= name_of(item).is_some_and(|it| is_for_locals(it.bare())),
+            }
+        }
+    }
+    has_locals && is_hidden
+}
+
+/// Whether the name is in the path of `std`'s `thread_local!`.
+#[never_panics]
+fn is_for_locals(name: &str) -> bool {
+    matches!(name, "std" | "thread_local")
 }
 
 /// The last name of a type's path.
