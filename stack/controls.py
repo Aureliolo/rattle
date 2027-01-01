@@ -11061,6 +11061,7 @@ CONTROLS = [
     ('ui', 'ui/src/html.rs', 'for grandchild in written(&node.children, keep) {', 'for grandchild in &node.children {', 'html::only_the_indentation_of_the_page_is_dropped'),
     ('ui', 'ui/src/lint.rs', 'text.starts_with("use_") && call_at(self.source, self.tokens, i)', 'text.starts_with("use_") && self.text(i + 1) == "("', 'lint::hooks_called_through_brackets_or_a_turbofish_with_an_arrow_are_found'),
     ('ui', 'ui/src/a11y.rs', '!(matches!(first, "none" | "presentation") && focus_index(node).is_some())', 'true', 'a11y::what_can_have_the_focus_keeps_its_role_under_presentation'),
+    ('ui', 'ui/src/lint.rs', '"{" | ";" | "=" | "," | "(" | "["', '"{" | "}" | ";" | "=" | "," | "(" | "["', 'lint::a_hook_handed_to_what_a_block_gives_is_not_called'),
 ]
 
 

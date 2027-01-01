@@ -307,3 +307,8 @@ fn hooks_called_through_brackets_or_a_turbofish_with_an_arrow_are_found() {
         assert_eq!(rules(source), [(Rule::InCondition, "use_a".to_string(), 1, column)], "{source}");
     }
 }
+
+#[test]
+fn a_hook_handed_to_what_a_block_gives_is_not_called() {
+    assert_eq!(rules("fn view() { if a { let _ = { factory }(use_a)(); let _ = factory(use_b)(); } }"), []);
+}

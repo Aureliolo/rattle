@@ -188,7 +188,7 @@ fn parenthesized_call_at(source: &str, tokens: &[Token], index: usize) -> bool {
     }
     matches!(
         token_text(source, tokens, index - 2),
-        "{" | "}" | ";" | "=" | "," | "(" | "[" | "=>" | "return" | ":"
+        "{" | ";" | "=" | "," | "(" | "[" | "=>" | "return" | ":"
     )
 }
 
