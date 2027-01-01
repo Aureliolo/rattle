@@ -101,6 +101,12 @@ private theorem values (s : State) :
   · exact (load (narrow s) 3).trans ((congrArg (readMem (narrow s)) at₂).trans
       (untouched s (narrow s) 8 (.inr rfl) (narrowMem s)))
 
+private theorem kept (s : State) :
+    (second s).regs 17 = bitfield false ((first s).regs 11) 0 7 := by
+  have a (t : State) : (exec t (.ldr 11 29 3)).regs 17 = t.regs 17 := rfl
+  have b (t : State) : (exec t (.ubfm 17 11 0 7)).regs 17 = bitfield false (t.regs 11) 0 7 := rfl
+  exact (a (narrow s)).trans (b (first s))
+
 private theorem advance {s t : State} (n : Nat) (h : step s = some t) :
     run (n+1) s = run n t := by
   rw [run,h]
@@ -144,12 +150,15 @@ private theorem afterGuard (s : State)
     (f : s.code (s.pc+4+4+4+4+4).toNat = some 0xf9400fab) :
     ∃ u v, run 4 s = some u ∧ run 6 s = some v ∧
       u.regs 29 + 16 = s.sp ∧ v.regs 29 + 16 = s.sp ∧
-      u.regs 11 = readMem s s.sp ∧ v.regs 11 = readMem s (s.sp+8) := by
+      u.regs 11 = readMem s s.sp ∧ v.regs 11 = readMem s (s.sp+8) ∧
+      v.regs 17 = bitfield false (readMem s s.sp) 0 7 := by
   obtain ⟨h₄,h₆⟩ := fetched s aligned a b c d e f
   have f₁ (t : State) : (exec t (.ldr 11 29 2)).regs 29 = t.regs 29 := rfl
   have f₂ (t : State) : (exec t (.ldr 11 29 3)).regs 29 = t.regs 29 := rfl
   exact ⟨first s,second s,h₄,h₆,(congrArg (· + 16) (f₁ (locals s))).trans (frame s),
-    (congrArg (· + 16) ((f₂ (narrow s)).trans (narrowFP s))).trans (frame s), values s⟩
+    (congrArg (· + 16) ((f₂ (narrow s)).trans (narrowFP s))).trans (frame s),
+    (values s).1, (values s).2,
+    (kept s).trans (by rw [(values s).1])⟩
 
 def guardWords : List (BitVec 32) := [0xd103c3e9, 0xeb1c013f, 0x5400004a]
 def body : List (BitVec 32) :=
@@ -185,7 +194,8 @@ theorem guardedSlots (s : State) (code : loaded s.code s.pc guardWords)
     (fits : (s.regs 28).toNat + 240 ≤ s.sp.toNat) :
     ∃ u v, run 7 s = some u ∧ run 9 s = some v ∧
       u.regs 29 + 16 = s.sp ∧ v.regs 29 + 16 = s.sp ∧
-      u.regs 11 = readMem s s.sp ∧ v.regs 11 = readMem s (s.sp+8) := by
+      u.regs 11 = readMem s s.sp ∧ v.regs 11 = readMem s (s.sp+8) ∧
+      v.regs 17 = bitfield false (readMem s s.sp) 0 7 := by
   obtain ⟨t,h,pc,sp,mem,bytes⟩ := guardPC s code stack limit
   rw [if_pos fits] at pc
   have entry : loaded t.code t.pc body := by rw [pc,bytes]; exact after
@@ -193,7 +203,7 @@ theorem guardedSlots (s : State) (code : loaded s.code s.pc guardWords)
   obtain ⟨a,b,c,d,e,f,_⟩ := entry
   obtain ⟨u,v,p,q,w⟩ := afterGuard t (by rw [sp]; exact aligned) a b c d e f
   refine ⟨u,v,run_join h p,run_join h q,?_⟩
-  rw [sp,same t s _ mem,same t s _ mem] at w
+  simp only [sp,same t s _ mem] at w
   exact w
 
 private def observedPC (sp limit : Word) : Option Word :=
