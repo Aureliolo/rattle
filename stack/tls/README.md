@@ -174,7 +174,7 @@ The reader is written so that a grammar like [`rattle/examples/http`](../../ratt
 ## Fuzzing
 
 ```sh
-sh fuzz/run.sh handshake 1200
+sh fuzz/run.sh handshake 1200   # or quic
 ```
 
 libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate).
@@ -182,6 +182,7 @@ libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no c
 | Target | Reads | Checks, besides the absence of a panic |
 |---|---|---|
 | `handshake` | any bytes as handshake messages and record headers | messages cut into any pieces are the same messages |
+| `quic` | pieces with a level and a length, from the start, after a hello or after a whole handshake | messages cut into pieces of one size from 1 to 64 bytes (bytes after the end of a message stay with its last piece) give the same events and the same error as whole ones; there is a completion only after the right Finished, and only then the 1-RTT read secret; an error stays |
 
 On Linux (2 vCPUs of an Intel Xeon at 2.20 GHz, rustc 1.90.0, clang 18.1.3), `handshake` ran 5 minutes under libFuzzer: 6.9 million inputs, and nothing was found.
 rustc 1.100.1 crashes with the coverage flags of
