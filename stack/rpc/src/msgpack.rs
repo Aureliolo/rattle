@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! MessagePack for `Value`s.
 //!
 //! Owns: writing and reading the subset of MessagePack that a `Value` needs.
@@ -127,9 +130,6 @@ fn string_length(reader: &mut Reader, code: u8) -> Result<Option<u64>, Malformed
 }
 
 fn read(reader: &mut Reader, depth: usize) -> Result<Value, Malformed> {
-    if depth > MAX_DEPTH {
-        return reader.fail("nested too deep");
-    }
     let start = reader.at;
     let code = reader.byte()?;
     if let Some(n) = string_length(reader, code)? {
@@ -160,6 +160,10 @@ fn read(reader: &mut Reader, depth: usize) -> Result<Value, Malformed> {
         0xc4..=0xc6 => return Err(Malformed { at: start, why: "bin, which has no Value" }),
         _ => return Err(Malformed { at: start, why: "ext or a byte MessagePack does not use" }),
     };
+    // Refused where json refuses it: the list too many, empty or not.
+    if depth == MAX_DEPTH {
+        return Err(Malformed { at: start, why: "nested too deep" });
+    }
     if let Some(n) = items {
         reader.count(n)?;
         let mut out = Vec::new();

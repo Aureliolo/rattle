@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! What a server function may read of its request and set on its answer.
 //!
 //! Owns: `Context`, given to a body that asks for it as its first argument
@@ -69,10 +72,9 @@ impl<'a> Context<'a> {
     /// None when it is missing or does not decode.
     pub fn query_param(&self, name: &str) -> Option<String> {
         let decode = |s: &str| percent_decode(&s.replace('+', " "));
-        self.query()?.split('&').find_map(|pair| {
-            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            (decode(key)? == name).then(|| decode(value)).flatten()
-        })
+        let mut pairs = self.query()?.split('&').map(|pair| pair.split_once('=').unwrap_or((pair, "")));
+        let (_, value) = pairs.find(|(key, _)| decode(key).as_deref() == Some(name))?;
+        decode(value)
     }
 
     /// The user a `Route::require` check gave, as the type it gave. None
