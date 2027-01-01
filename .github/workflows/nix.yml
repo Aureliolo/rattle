@@ -1,0 +1,124 @@
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+# An optional packaging check while the hosted-runner cost is measured. ci-ok does not depend on it.
+# It explicitly trusts the pinned release seed; the default AnTT-first package is not built here.
+name: nix
+
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - antt/Cargo.toml
+      - antt/**/Cargo.toml
+      - antt/Cargo.lock
+      - antt/rust-toolchain.toml
+      - antt/**/.cargo/**
+      - rattle/.bazelversion
+      - rattle/bootstrap.sh
+      - rattle/bootstrap/**
+      - rattle/bazel/rust.bzl
+      - rattle/third_party/llvm-libc/bootstrap/image/memory.rs
+      - rattle/third_party/llvm-libc/LICENSE.TXT
+      - LICENSE
+      - NOTICE
+      - .github/workflows/nix.yml
+      - tools/ci/test_nix_workflow.py
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - antt/Cargo.toml
+      - antt/**/Cargo.toml
+      - antt/Cargo.lock
+      - antt/rust-toolchain.toml
+      - antt/**/.cargo/**
+      - rattle/.bazelversion
+      - rattle/bootstrap.sh
+      - rattle/bootstrap/**
+      - rattle/bazel/rust.bzl
+      - rattle/third_party/llvm-libc/bootstrap/image/memory.rs
+      - rattle/third_party/llvm-libc/LICENSE.TXT
+      - LICENSE
+      - NOTICE
+      - .github/workflows/nix.yml
+      - tools/ci/test_nix_workflow.py
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nix-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release-bootstrap:
+    name: Nix build from the pinned release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          enable_kvm: false
+          extra_nix_config: |
+            cores = 4
+            max-jobs = 1
+            keep-outputs = true
+            keep-derivations = true
+      - name: Evaluate the flake
+        run: nix flake check --no-build --no-update-lock-file
+      - name: Identify the bootstrap AnTT for caching
+        id: bootstrap
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: |
+          prepared=$(nix eval --raw .#rattle-from-release.RATTLE_BOOTSTRAP_ANTT --no-update-lock-file)
+          echo "antt=$(basename "${prepared%/bin/antt}")" >> "$GITHUB_OUTPUT"
+      # Restore and save only on main. A PR-scoped cache can shadow a main cache of the same name,
+      # so PRs use only Nix's normal signed substitutes and build the remaining inputs themselves.
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        with:
+          primary-key: nix-${{ runner.os }}-v2-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix') }}-${{ steps.bootstrap.outputs.antt }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-v2-${{ hashFiles('flake.lock') }}-
+          save: true
+          gc-max-store-size: 4G
+      - name: Build and measure
+        run: |
+          start=$SECONDS
+          resources() {
+            date -u
+            free -m
+            df -m / /nix "$RUNNER_TEMP"
+          }
+          resources
+          (while sleep 30; do resources; done) &
+          monitor=$!
+          finish() {
+            status=$?
+            trap - EXIT
+            kill "$monitor" 2>/dev/null || true
+            wait "$monitor" 2>/dev/null || true
+            resources
+            {
+              echo "Nix release bootstrap: exit $status, $((SECONDS - start)) seconds (build and smoke check)."
+              echo "Four cores, one derivation at a time. Whole-runner memory and free disk space are logged every 30 seconds; these are samples, not exact build peaks."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          }
+          trap finish EXIT
+          nix build .#rattle-from-release --cores 4 --max-jobs 1 --no-update-lock-file --print-build-logs
+          test -f result/bin/rattle.given-antt
+          ./result/bin/rattle --version | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum result/bin/rattle | tee -a "$GITHUB_STEP_SUMMARY"
