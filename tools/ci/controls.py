@@ -297,6 +297,18 @@ CONTROLS = [
                      "test_a_chain_of_folders_reads_every_link_on_the_way", "test_a_link_that_loops_is_in_doubt",
                      "test_a_link_through_dot_dot_after_a_link_is_in_doubt", "test_a_link_to_a_folder_in_the_middle_of_a_link_path_is_read",
                      "test_the_same_when_the_change_removes_the_link_to_the_folder")),
+    # A process for each link of the tree, over a thousand of them, at every plan; and a link that git lacks.
+    (CI + "unread.py", "in zip(links, _blobs(self.root, list(links.values()))):",
+     "in zip(links, [_blobs(self.root, [sha])[0] for sha in links.values()]):",
+     "test_unread", "test_the_links_are_read_with_one_git_process_each_as_git_keeps_it"),
+    (CI + "unread.py", "or fields[1] != b\"blob\":", "or fields[1] == b\"missing\":",
+     "test_unread", "test_nothing_is_judged_when_git_lacks_what_a_link_says"),
+    (CI + "unread.py", "capture_output=True, timeout=300, check=True).stdout", "capture_output=True, timeout=300).stdout",
+     "test_unread", "test_nothing_is_judged_when_git_fails_while_it_reads_the_links"),
+    (CI + "unread.py", "if rest[size:size + 1] != b\"\\n\":", "if False:",
+     "test_unread", "test_nothing_is_judged_when_the_answer_of_git_is_cut"),
+    (CI + "unread.py", "found.append(rest[:size])", "found.append(rest[:size].partition(b\"\\n\")[0])",
+     "test_unread", "test_the_links_are_read_with_one_git_process_each_as_git_keeps_it"),
     # A file that Bazel loads (a deleted BUILD file, a .bzl file) is taken for a file of the root package.
     (CI + "unread.py", "    if BAZEL_FILE.search(path):\n        return None\n", "",
      "test_unread", "test_a_file_that_bazel_loads_is_never_unread"),
@@ -2014,7 +2026,11 @@ CONTROLS = [
      "test_crater", "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
     # a volume filled again under its old name counts as the old one
     ("tools/packages/crater.py", "pin(out, {**sums, ", "pin(out, {", "test_crater",
-     "test_a_volume_that_holds_another_compiler_than_before_is_refused"),
+     ("test_a_volume_that_holds_another_compiler_than_before_is_refused",
+      "test_a_folder_that_keeps_no_sums_is_not_said_to_hold_another_compiler")),
+    # a folder from before the sums were kept is said to hold another compiler
+    ("tools/packages/crater.py", "if had == {k: v for", "if False and {k: v for", "test_crater",
+     "test_a_folder_that_keeps_no_sums_is_not_said_to_hold_another_compiler"),
     ("tools/packages/crater.py", ' or not re.fullmatch("[0-9a-f]{64}", words[0]):', ":", "test_crater",
      "test_a_volume_with_no_compiler_is_told"),
     # the rows of another package folder or another number of CPUs count for this comparison
