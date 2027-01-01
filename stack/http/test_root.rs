@@ -9,6 +9,8 @@
 
 #[path = "src/chunked.rs"]
 pub mod chunked;
+#[path = "src/form.rs"]
+pub mod form;
 #[path = "src/negotiate.rs"]
 pub mod negotiate;
 #[path = "src/origin.rs"]
@@ -33,6 +35,9 @@ mod sfv_tests;
 #[cfg(test)]
 #[path = "src/framing_cases.rs"]
 mod framing_cases;
+#[cfg(test)]
+#[path = "src/form_tests.rs"]
+mod form_tests;
 #[cfg(test)]
 #[path = "src/tests.rs"]
 mod tests;

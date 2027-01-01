@@ -142,6 +142,22 @@ pub(crate) fn parse_by_lines(input: &[u8]) -> Result<Parsed, Refused> {
 }
 
 impl Request {
+    /// All query parameters decoded as `application/x-www-form-urlencoded`
+    /// (`+` is a space, `%2B` is `+`), in order. Empty when there is no query.
+    pub fn query_params(&self) -> Result<Vec<(String, String)>, crate::form::Refused> {
+        match self.query.as_deref() {
+            Some(query) => crate::form::parse_str(query),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The first query parameter named `name`, decoded as
+    /// `application/x-www-form-urlencoded`. Returns `Err` if the query is
+    /// invalid or exceeds `form::MAX_FIELDS`.
+    pub fn query_param(&self, name: &str) -> Result<Option<String>, crate::form::Refused> {
+        Ok(self.query_params()?.into_iter().find(|(key, _)| key == name).map(|(_, value)| value))
+    }
+
     /// Whether the connection ends after this request: it is HTTP/1.0 (we
     /// never keep those) or some `Connection` field lists `close`, in any
     /// case, among others (RFC 9110 section 7.6.1).

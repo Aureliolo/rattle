@@ -1,6 +1,7 @@
 //! `http`: HTTP/1.1 for the Rattle back end.
 //!
 //! Owns: reading a request head and a chunked body from bytes, writing a response to bytes,
+//! reading query strings and `application/x-www-form-urlencoded` form bodies (`form`),
 //! routing a method and path to a handler, and choosing what to send from
 //! the `Accept` fields (`negotiate`). All of it is pure: no socket, no
 //! clock, no thread. The `server` crate does the I/O and calls
@@ -10,6 +11,7 @@
 //! them today; contracts come when a file is renamed to `.rt`.
 
 pub mod chunked;
+pub mod form;
 pub mod negotiate;
 pub mod origin;
 // `head.rt` beside it is the same text with contracts, and Rattle refuses a module that has two files.
@@ -26,5 +28,7 @@ mod negotiate_tests;
 mod sfv_tests;
 #[cfg(test)]
 mod framing_cases;
+#[cfg(test)]
+mod form_tests;
 #[cfg(test)]
 mod tests;
