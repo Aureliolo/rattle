@@ -17,6 +17,11 @@
 set -euo pipefail
 
 given=${1:+$(realpath "$1")}
+prepared_antt=${RATTLE_BOOTSTRAP_ANTT:+$(realpath -- "$RATTLE_BOOTSTRAP_ANTT")}
+if [ -n "$prepared_antt" ] && { [ ! -f "$prepared_antt" ] || [ ! -x "$prepared_antt" ]; }; then
+  echo "bootstrap.sh: RATTLE_BOOTSTRAP_ANTT must name an executable file" >&2
+  exit 1
+fi
 cd "$(dirname "$0")"
 source bootstrap/steps.sh
 
@@ -36,7 +41,14 @@ export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
 
 echo "Stage 0"
 # With a compiler given, antt has little to do, so it isn't worth optimizing fully.
-build_antt antt ${given:+--config profile.release.lto=false --config profile.release.codegen-units=16}
+if [ -n "$prepared_antt" ]; then
+  echo "Using AnTT from $prepared_antt"
+  if [ ! "$prepared_antt" -ef build/cargo/release/antt ]; then
+    install -D "$prepared_antt" build/cargo/release/antt
+  fi
+else
+  build_antt antt ${given:+--config profile.release.lto=false --config profile.release.codegen-units=16}
+fi
 generate_sources
 bootstrap/mounts/generate.sh
 

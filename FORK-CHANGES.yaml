@@ -1430,7 +1430,7 @@ files:
   - {"path": "rattle/compiler/driver/tests/src/edits.rt", "change": "edited", "why": "`build_from` takes the path of the root, for the tests of a `.rs` root (#1710)"}
   - {"path": "rattle/compiler/driver/tests/proofs/ForTests/Edits.antt", "change": "edited", "why": "The loops are in `checked` now, so their two proofs have its name (#721); the loops of build are in build_from, so their proofs take that name"}
   - {"path": "rattle/compiler/driver/tests/proofs/Invariants/ForTests/Edits.antt", "change": "edited", "why": "The loops are in `checked` now, so their invariants have its name (#721); the loops of build are in build_from, so their proofs take that name"}
-  - {"path": "rattle/bootstrap.sh", "change": "edited", "why": "build the same antt in any folder"}
+  - {"path": "rattle/bootstrap.sh", "change": "edited", "why": "build the same antt in any folder; accept a finished AnTT for Nix to cache stage 0 without changing the remaining bootstrap stages"}
   - {"path": "rattle/bootstrap/for-musl.sh", "change": "edited", "why": "build the same antt in any folder"}
   - {"path": "rattle/library/std/proofs/Concurrency/Sync/Condvar.antt", "change": "edited", "why": "Condvar::wait_timeout and wait_timeout_while"}
   - {"path": "rattle/library/std/proofs/Invariants/Sync.antt", "change": "edited", "why": "Condvar::wait_timeout and wait_timeout_while"}
