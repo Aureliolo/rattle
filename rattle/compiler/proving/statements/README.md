@@ -383,6 +383,8 @@ A derived `PartialEq`, `Eq`, `PartialOrd`, `Ord` or `Hash` gets its ghost member
 
 The `==` of an `Option`, a `Result`, a `Poll` or a `ControlFlow` ends if the payloads that it compares do. So comparing with `None` asks nothing of the payload's `==`. It may still panic wherever a payload's `==` may.
 
+Two `Bound` values compare their payloads only for two `Included` or two `Excluded` values. Both cases use the same equality witness in operand order. Mixed variants and comparisons with `Unbounded` need no termination guarantee from the payload.
+
 The `==` of two `ManuallyDrop` values ends if comparing their stored values in the same order ends. Comparing the wrappers borrows both values.
 
 `Range` and `RangeInclusive` compare the starts first and the ends only if the starts compare equal. Both comparisons use the same bound. The exhaustion flag of `RangeInclusive` is a boolean and needs no guarantee from the endpoint type. `RangeFrom` compares only the starts. `RangeTo` and `RangeToInclusive` compare only the ends.
