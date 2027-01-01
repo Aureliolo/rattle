@@ -698,7 +698,30 @@ fn a_name_that_the_module_uses_itself_gets_an_underscore() {
     has("void f(int _, int a$b, int yield, int Self);", "pub fn f(__: c_int, a_b: c_int, yield_: c_int, Self_: c_int);");
     has("enum { match = 1 };", "pub const match_: c_uint = 1;");
     has("typedef unsigned char u8; void f(u8 x);", "pub fn f(x: c_uchar);");
+    let both = "typedef int c_short; typedef int c_short_; struct a$b { int n; }; enum { a_b = 1, yield = 2, yield_ = 3 }; void f(c_short x, c_short_ y, struct a$b z); void match(void); void match_(void);";
+    for line in [
+        "pub type c_short__ = c_int;", "pub type c_short_ = c_int;", "pub fn f(x: c_short__, y: c_short_, z: a_b_);", "pub const yield__: c_uint = 2;",
+        "pub const yield_: c_uint = 3;", "pub fn match__();", "pub fn match_();",
+    ] {
+        has(both, line);
+    }
     has("typedef int bool_t; typedef struct u32 { int a; } u32; void f(u32 *x);", "pub fn f(x: *mut u32_);");
+}
+
+#[test]
+fn a_tag_alone_in_a_struct_is_a_member_where_the_compiler_says_so() {
+    let header = "# 1 \"a.h\"\nstruct T { int x; };\nstruct S { struct T; struct later; int y; };\nvoid f(struct S *s);\n";
+    for (has_tagged_members, members) in [(false, 1), (true, 2)] {
+        let source = lex::read(header);
+        let text = write::module_with_tagged_members(&source, &|file: &str| file == "a.h", "a.h", has_tagged_members).rattle;
+        let body = text.split_once("pub struct S {").expect("S is there").1;
+        assert_eq!(body[..body.find('}').unwrap()].matches("pub ").count(), members, "{text}");
+    }
+}
+
+#[test]
+fn an_enum_with_its_type_can_be_a_field_before_it_has_its_constants() {
+    has("enum E : unsigned; struct S { enum E x; }; enum E : unsigned { A }; struct S f(void);", "pub fn f() -> S;");
 }
 
 #[test]

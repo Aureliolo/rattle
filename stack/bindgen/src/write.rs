@@ -44,6 +44,21 @@ fn rattle_name(name: &str) -> String {
     if KEYWORDS.contains(&name.as_str()) || TAKEN.contains(&name.as_str()) || name == "_" { format!("{name}_") } else { name }
 }
 
+/// The name of a type, a function or a constant. One that gets a `_` gets one more where the header has that name too.
+fn module_name(header: &Header, name: &str) -> String {
+    let mut written = rattle_name(name);
+    let is_taken = |written: &str| {
+        header.typedefs.contains_key(written)
+            || header.functions.contains_key(written)
+            || header.constants.contains_key(written)
+            || header.tags.iter().any(|tag| tag.name.as_deref() == Some(written))
+    };
+    while written != name && is_taken(&written) {
+        written.push('_');
+    }
+    written
+}
+
 /// A typedef that already has its meaning in Rattle: `typedef uint8_t u8;`, and the ones that `parse` knows.
 fn is_builtin(name: &str) -> bool {
     matches!(name, "bool" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" | "f32" | "f64")
@@ -75,7 +90,7 @@ fn tag_names(header: &Header) -> Vec<String> {
                 Some(_) => true,
                 None => false,
             };
-            if other { format!("{}_{name}", keyword(tag.kind)) } else { rattle_name(name) }
+            if other { format!("{}_{name}", keyword(tag.kind)) } else { module_name(header, name) }
         }));
     }
     let mut loose = 0;
@@ -205,7 +220,7 @@ impl<'a> Writer<'a> {
                     return self.kind(target);
                 }
                 self.typedef(name);
-                rattle_name(name)
+                module_name(header, name)
             }
             Type::Tag(index) => {
                 let tag = &header.tags[*index];
@@ -284,7 +299,7 @@ impl<'a> Writer<'a> {
         }
         let Some(target) = self.header.typedefs.get(name) else { return };
         let target = self.kind(target);
-        self.types.push_str(&format!("pub type {} = {target};\n\n", rattle_name(name)));
+        self.types.push_str(&format!("pub type {} = {target};\n\n", module_name(self.header, name)));
     }
 
     fn tag(&mut self, index: usize) {
@@ -369,7 +384,7 @@ impl<'a> Writer<'a> {
 
     fn function(&mut self, name: &str, function: &Function, underscore: bool) -> String {
         let mut text = String::new();
-        let written = rattle_name(name);
+        let written = module_name(self.header, name);
         let symbol = symbol(name, function, underscore);
         if symbol != written {
             text.push_str(&format!("    #[link_name = \"{}\"]\n", symbol));
@@ -589,20 +604,26 @@ const STACK: usize = 1 << 30;
 
 /// The module for what `wanted` files declare, and for each type that it needs.
 pub fn module(source: &Source, wanted: &(dyn Fn(&str) -> bool + Sync), title: &str) -> Written {
+    module_with_tagged_members(source, wanted, title, false)
+}
+
+/// `module` for a header that the compiler read with `-fms-extensions` or `-fplan9-extensions`, if `tagged` is set:
+/// `struct tag;` in a struct is then a member.
+pub fn module_with_tagged_members(source: &Source, wanted: &(dyn Fn(&str) -> bool + Sync), title: &str, tagged: bool) -> Written {
     let spawned = std::thread::scope(|scope| {
-        std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, || module_here(source, wanted, title)).map(|thread| thread.join())
+        std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, || module_here(source, wanted, title, tagged)).map(|thread| thread.join())
     });
     match spawned {
         Ok(Ok(written)) => written,
         // The panic was already reported. Not `resume_unwind`, which Rattle cannot type: a panic aborts there.
         Ok(Err(_)) => panic!("bindgen: writing the module panicked"),
         // No address space for the stack: the thread of the caller will have to do.
-        Err(_) => module_here(source, wanted, title),
+        Err(_) => module_here(source, wanted, title, tagged),
     }
 }
 
-fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str) -> Written {
-    let header = parse::read(source);
+fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str, tagged: bool) -> Written {
+    let header = parse::read_with_tagged_members(source, tagged);
     let files: BTreeSet<usize> = (0..source.files.len()).filter(|index| wanted(&source.files[*index])).collect();
     let (macros, header, unread_macro) = macros(source, header, &files);
     let underscore = source
@@ -637,7 +658,7 @@ fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str) -> W
                 if let Body::Constants { names, of } = &tag.body {
                     let of = if tag.name.is_some() { writer.names[*index].clone() } else { writer.scalar(of) };
                     for (name, value) in names {
-                        constants.push_str(&format!("pub const {}: {of} = {};\n", rattle_name(name), value.number));
+                        constants.push_str(&format!("pub const {}: {of} = {};\n", module_name(&header, name), value.number));
                         writer.check.push_str(&format!("_Static_assert({name} == {}, \"{name}\");\n", in_c(*value)));
                     }
                 }
