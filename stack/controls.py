@@ -4802,17 +4802,11 @@ CONTROLS = [
      "a_postgres_step_begins_read_committed_then_takes_the_lock"),
     # whose table holds the list of migrations
     ("migrate", "migrate/src/backend.rs",
-     "let Some(table) = trusted_table(self, TABLE).map_err(shown)? else { return Ok(Vec::new()) };", "let table = trusted_table(self, TABLE).ok().flatten().unwrap_or_else(|| TABLE.into());",
-     "a_postgres_table_of_another_role_is_neither_read_nor_written"),
-    ("migrate", "migrate/src/backend.rs",
      "let table = lock_trusted_table(self, TABLE).map_err(|e| e.to_string())?;", "let table = trusted_table(self, TABLE).map_err(|e| e.to_string())?.unwrap();\n        let _ = lock_trusted_table;",
      "a_postgres_table_of_another_role_is_neither_read_nor_written"),
     ("postgres", "postgres/src/migrate.rs",
      "    match row.get_text(1)? {\n", "    match row.get_text(1)?.filter(|_| false) {\n",
      ("a_table_of_another_role_is_refused_before_a_row_of_it_is_read", "a_trigger_that_comes_while_a_migration_runs_is_refused_before_the_record")),
-    ("postgres", "postgres/src/migrate.rs",
-     "    trusted_table(conn, &table)?.ok_or(missing)\n", "    let _ = missing;\n    Ok(table)\n",
-     ("a_trigger_that_comes_while_a_migration_runs_is_refused_before_the_record", "applies_missing_migrations_in_order", "applies_only_the_missing_ones")),
     ("postgres", "postgres/src/lib.rs",
      "crypto::random::fill(buf).map_err(io::Error::other)", "{ buf.fill(7); Ok(()) }",
      "the_default_nonce_comes_from_the_system_and_is_fresh"),
@@ -10778,6 +10772,11 @@ CONTROLS = [
     ('client', 'client/src/proxy.rs', 'Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)', 'None::<String>', ('proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy', 'proxy::a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection')),
     ('client', 'client/src/proxy.rs', 'Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)', 'basic(credentials)', 'proxy::a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection'),
     ('client', 'client/src/proxy.rs', 'Proxy::with_authorization(&address, authorization.as_deref()).map(Some)', 'Ok(Proxy::with_authorization(&address, authorization.as_deref()).ok())', 'proxy::a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection'),
+    ('migrate', 'migrate/src/backend.rs', 'let Some(table) = lock_trusted_table_to_read(conn, TABLE).map_err(shown)? else { return Ok(Vec::new()) };', 'let table = lock_trusted_table_to_read(conn, TABLE).ok().flatten().unwrap_or_else(|| TABLE.into());', 'a_postgres_table_of_another_role_is_neither_read_nor_written'),
+    ('migrate', 'migrate/src/backend.rs', 'if Backend::in_transaction(self) {', 'if true {', 'a_postgres_table_of_another_role_is_neither_read_nor_written'),
+    ('migrate', 'migrate/src/backend.rs', 'let ended = Backend::rollback(self);', 'let ended = Ok(());', 'a_postgres_table_of_another_role_is_neither_read_nor_written'),
+    ('migrate', 'migrate/src/backend.rs', 'let table = lock_trusted_table(self, TABLE).map_err(|e| e.to_string())?;', 'let table = postgres::migrate::trusted_table(self, TABLE).map_err(|e| e.to_string())?.unwrap();\n        let _ = lock_trusted_table;', 'a_postgres_table_of_another_role_is_neither_read_nor_written'),
+    ('postgres', 'postgres/src/migrate.rs', '    trusted_table(conn, &table)?.map(Some).ok_or(GONE)\n', '    Ok(Some(table))\n', ('a_trigger_that_comes_while_a_migration_runs_is_refused_before_the_record', 'applies_missing_migrations_in_order', 'applies_only_the_missing_ones')),
 ]
 
 
