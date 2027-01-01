@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 359
+  row_count: 360
   rattle_state_counts:
-    "Yes": 269
+    "Yes": 270
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -2795,6 +2795,16 @@ rows:
     evidence: [stack/protobuf]
     test_file: stack/protobuf/src/tests.rs
     test_name: signed_varints_use_sign_extension_and_keep_unknown_enums
+    achieved_at: 2027-01-02
+  - id: lib-yaml
+    area: library
+    feature: "Reading and writing YAML without anchors, tags or quoted, plain or flow values over several lines"
+    rust: "serde_yaml crate"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/yaml]
+    test_file: stack/yaml/src/tests.rs
+    test_name: a_config_has_block_mappings_lists_and_compact_entries
     achieved_at: 2027-01-02
   - id: tool-stack-depth
     area: tooling

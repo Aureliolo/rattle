@@ -73,6 +73,7 @@ CRATES=(
   "jobs:jobs:datetime"
   "runtime:runtime:"
   "regex:regex:"
+  "yaml:yaml:"
   "number:number:"
   "protobuf:protobuf:"
   "server:server:http,http2,runtime,datetime"

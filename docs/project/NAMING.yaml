@@ -105,6 +105,7 @@ words:
   - {"word": "words", "meaning": "The words that Starlark and Python read alike (rattle/bazel/words.bzl), and the words of a command line, as the compiler is given them"}
   - {"word": "ws", "meaning": "WebSockets"}
   - {"word": "x", "meaning": "X.509 certificates, as in TLS (the folder is `x509`; the script drops trailing digits, so its word is `x`)"}
+  - {"word": "yaml", "meaning": "YAML, a text format for configuration files"}
 retired:
   - {"name": "buzztail", "instead": "`cargo rattle`, crates, `Rattle.json`, `crates.bzl`", "kept_only_in": ["rfcs/0000-packages.md", "docs/project/MISTAKES.yaml", ".github/scripts/test_naming.py"]}
   - {"name": "rattle-pkg", "instead": "`cargo rattle`", "kept_only_in": ["rfcs/0000-packages.md"]}

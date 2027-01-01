@@ -41,6 +41,8 @@ Each of these crates is adapted from the folder of the same name in Open Rattle
 - stack/mysql: written by ggerasimenkov, adapted at commits
   ba2781e7e2f0515496676c15341194d46791f78a and
   ff19b9a5cef2fbaa2fa310a31c37f27ef43e64b7.
+- stack/yaml: written by Fabian, adapted at commit
+  b2b35741f456c13c621c26da3547882e7307bb2a.
 
 Verus standard library specifications
 rattle/benchmarks/verus-contracts/tables/ and rattle/benchmarks/verus-contracts/trials/
