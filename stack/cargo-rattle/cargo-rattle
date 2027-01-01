@@ -12953,6 +12953,40 @@ def stray_line(strays, total):
         "it is" if total == 1 else "they are", "it" if total == 1 else "them", ", ".join(words))
 
 
+def unread_proofs(folder, crates):
+    """What the crate in FOLDER has beside src/, specs/, lemmas/ and proofs/ that holds .antt files: names in FOLDER, a
+    folder's with a slash at its end. No step reads them, and a person who writes `spec/` may think that one does. What
+    belongs to others is passed by: the CRATES (folders) of this project, a package below this one, a target folder.
+    A link is not followed; `os.walk` alone enters a junction of Windows before Python 3.12."""
+    found = set()
+    for here, dirs, names in os.walk(folder):
+        below = Path(here).relative_to(folder).parts
+        if below and (Path(here) in crates or MANIFEST in names or "prove.lock" in names):
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if d not in ("target", "node_modules") and not d.startswith(".")
+                   and (below or d not in _input_folders(False)) and not is_link(Path(here, d))]
+        found.update(below[0] + "/" if below else name for name in names if name.endswith(".antt"))
+    return sorted(found)
+
+
+def unread_hint(name):
+    """The proof folder whose name is close to NAME, one that `unread_proofs` found, as words to add, or nothing."""
+    near = difflib.get_close_matches(name[:-1].lower(), _PROOF_FOLDERS, n=1, cutoff=0.8) if name.endswith("/") else None
+    return " (did you mean %s/?)" % near[0] if near else ""
+
+
+def unread_line(unread):
+    """The one line about what `unread_proofs` found in all crates, as (path, hint) pairs, or None if there is nothing."""
+    if not unread:
+        return None
+    words = [q(path, 80) + hint for path, hint in unread[:_PROVE_STRAY_NAMES]]
+    if len(unread) > len(words):
+        words.append("and %d more" % (len(unread) - len(words)))
+    return ("warning: nothing in %s is checked: `prove` reads the .antt files of a crate only in its specs/, lemmas/ and proofs/"
+            % ", ".join(words))
+
+
 _PROVE_MOST = 1 << 20  # the largest number that crates.bzl takes for a setting
 _PROVE_BIN = "bazel-out/k8-fastbuild/bin"
 _PROVE_CRATE_BYTES = 256 << 20  # the most that the files of one crate may have in all: they are copied
@@ -14338,6 +14372,7 @@ class Prove:
         self.read_sums = {}
         self.read_folders = []
         self.strays, self.strays_seen = [], 0  # what specs/, lemmas/ and proofs/ have that no step reads
+        self.unread = []  # what else in the crates of your own package holds .antt files, which no step reads either
 
     # --- running the compiler
     def say(self, verb, text):
@@ -14917,16 +14952,28 @@ class Prove:
         if len(self.strays) < _PROVE_STRAY_KEPT:
             self.strays.append((self.path(path) + ("/" if is_folder else ""), stray_hint(name, is_folder)))
 
+    def find_unread(self, order):
+        """The .antt files of the crates ORDER that are in none of the folders that `snapshot` walks. Those of another
+        package are not yours to rename, so they get no word, unless `-p` names it."""
+        crates = {crate.folder for crate in self.project.crates.values()}
+        for folder in sorted({self.project.crates[name].folder for name in order if not self.leaves_tests(self.project.crates[name])}):
+            self.unread += [(self.path(folder / name) + ("/" if name.endswith("/") else ""), unread_hint(name))
+                            for name in unread_proofs(folder, crates)]
+
     def tell_left_out(self):
-        """One line for the whole run about what `snapshot` left out, before the first step."""
-        line = stray_line(self.strays, self.strays_seen)
-        if line:
-            print(visible(line), file=sys.stderr)
+        """What no step reads, before the first step: one line for the whole run about what `snapshot` left out, and one
+        about what `find_unread` found."""
+        for line in (unread_line(self.unread), stray_line(self.strays, self.strays_seen)):
+            if line:
+                print(visible(line), file=sys.stderr)
+        count = self.strays_seen + len(self.unread)
+        if count:
             if self.json is not None:  # an editor or an agent reads only the stream on standard output
-                self.json.left_out = self.strays_seen
-                self.json.emit({"reason": "left-out", "count": self.strays_seen, "files": [
+                left = self.strays + [(name, "not read: not in specs/, lemmas/ or proofs/" + hint) for name, hint in self.unread]
+                self.json.left_out = count
+                self.json.emit({"reason": "left-out", "count": count, "files": [
                     {"file": visible(name.rstrip("/")), "kind": "folder" if name.endswith("/") else "file", "hint": hint}
-                    for name, hint in sorted(self.strays, key=lambda item: (item[1] is None, item[0]))[:_PROVE_STRAY_JSON]]})
+                    for name, hint in sorted(left, key=lambda item: (item[1] is None, item[0]))[:_PROVE_STRAY_JSON]]})
 
     def check_unedited(self):
         """The steps read copies. If a file of a crate is another now (or is new, or gone), the verdict
@@ -15457,6 +15504,7 @@ class Prove:
         if any(self.project.crates[name].kind == "bin" for name in wanted):
             (self.out / "bin").mkdir(exist_ok=True)
         self.stamp_copies()
+        self.find_unread(order)
         self.tell_left_out()
         programs = []
         skipped = {}  # {a package whose tests are not proved: its crates in this proof}
