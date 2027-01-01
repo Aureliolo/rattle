@@ -62,6 +62,22 @@ class Selection(unittest.TestCase):
             self.assertEqual(p["antt"]["crates"], [], f)
         self.assertFalse(plan(["rattle/compiler/limits/BUILD.bazel"])["antt"]["lib"])
 
+    def test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check(self):
+        for f in ("rattle/logic/semantics/integers/src/Lib.antt", "rattle/reference/antt-project.json",
+                  "rattle/compiler/backend/x86/assembler/specs/Assembler.antt"):
+            p = plan([f])
+            self.assertTrue(p["antt"]["lib"], f)
+            self.assertFalse(p["antt"]["run"], f)
+            self.assertIn("antt-proofs", p["required"], f)
+        for f in ("rattle/logic/README.md", "rattle/compiler/limits/BUILD.bazel"):
+            self.assertFalse(plan([f])["antt"]["lib"], f)
+
+    def test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check(self):
+        for f in ("rattle/bootstrap/proof/src/Arithmetic.antt", "rattle/bootstrap/mounts/generate.sh",
+                  "rattle/bootstrap/steps.sh", "x86-model/x86/antt/X86/Init.antt", "x86-model/x86/a.lean",
+                  ".github/scripts/recheck_proved.sh"):
+            self.assertIn("antt-proofs", plan([f])["required"], f)
+
     def test_the_postgres_crate_selects_the_library_check_and_no_antt_test(self):
         for f in ("stack/postgres/src/message.rs", "stack/postgres/src/pool.rs", "stack/postgres/src/framing/src/Frame.antt",
                   "stack/postgres/src/framing/antt-project.json"):

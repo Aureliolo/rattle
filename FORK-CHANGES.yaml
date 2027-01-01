@@ -2326,5 +2326,12 @@ files:
   - {"path": "antt/crates/antt-values/src/term.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/names.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "A second separator after the host of a UNC path no longer drops the share from the URI"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a UNC path with one and with two separators after the host"}
+  - {"path": "antt/fixtures/native/accept/Lib.antt", "change": "edited", "why": "Mod lines for new fixtures at the edges of a machine word"}
+  - {"path": "antt/fixtures/native/reject/Lib.antt", "change": "edited", "why": "Mod lines for new fixtures at the edges of a machine word"}
+  - {"path": "antt/crates/antt-elab/src/tests/mod.rs", "change": "edited", "why": "The stopwatch test waits for a thread that computes, so that a clock of the whole process turns it red"}
+  - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "One leading slash in a POSIX address; `\\\\?\\` paths as without the prefix; a share's address back to its path on Windows"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Tests for these addresses and for the guard of the drive root"}
   - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Expose the derived payload equality check for proof advice (#452)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Keep missing payload bounds visible in derived equality advice (#452)"}
