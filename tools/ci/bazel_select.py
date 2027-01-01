@@ -316,7 +316,11 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
         try:
             everything_set, errs = query(all_q, cwd, bazel)
             errors += [f"{ws}: {e}" for e in errs]
-            reached = None if reach_q == all_q else query(reach_q, cwd, bazel)[0]  # None: all
+            reached = None  # all
+            if reach_q != all_q:
+                reached, errs = query(reach_q, cwd, bazel)
+                # A folder that the query names and that is gone: Bazel answers with the rest, and its tests would be skipped.
+                errors += [f"{ws}: {e}" for e in errs if "no targets found beneath" in e]
             labels = everything_set if reached is None else reached & everything_set
             if ws == reach.RATTLE:
                 proved, _ = query("tests(//compiler:proved)", cwd, bazel)

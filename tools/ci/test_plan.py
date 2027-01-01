@@ -74,7 +74,8 @@ class Selection(unittest.TestCase):
 
     def test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check(self):
         for f in ("rattle/bootstrap/proof/src/Arithmetic.antt", "rattle/bootstrap/mounts/generate.sh",
-                  "rattle/bootstrap/steps.sh", "x86-model/x86/antt/X86/Init.antt"):
+                  "rattle/bootstrap/steps.sh", "x86-model/x86/antt/X86/Init.antt", "x86-model/x86/a.lean",
+                  ".github/scripts/recheck_proved.sh"):
             self.assertIn("antt-proofs", plan([f])["required"], f)
 
     def test_the_postgres_crate_selects_the_library_check_and_no_antt_test(self):

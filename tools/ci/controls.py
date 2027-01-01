@@ -48,7 +48,8 @@ CONTROLS = [
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
     # a change that builds its own compiler no longer takes the tests that run the compiler as a file
     (CI + "bazel_select.py", "plan.builds_compiler = builds_compiler", "plan.builds_compiler = False",
-     "test_bazel_select", "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file"),
+     "test_bazel_select", ("test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file",
+                           "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error")),
     (CI + "bazel_select.py", 'os.environ.get(SHARE_ENV) == "1"', "True",
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
     (".github/workflows/nightly.yml", "needs: [changed, variants, compiler,", "needs: [changed, compiler,", "test_lanes", "test_a_red_variant_group_makes_the_night_red"),
@@ -1048,7 +1049,7 @@ CONTROLS = [
                            "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so",
                            "test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached",
                            "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs",
-                           "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file",
+                           "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error",
                            "test_a_reached_loopback_test_runs_and_proves_its_program")),
     # --- lanes.py: one issue per lane
     (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
@@ -1466,12 +1467,31 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "os.environ[LOCKED_ABOVE] = json.dumps(held)", "os.environ[LOCKED_ABOVE] = os.pathsep.join(held)",
      "test_check_watch", ("test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole",
                           "test_a_folder_with_a_line_break_in_its_name_is_told_to_the_programs_whole",
-                          "test_the_programs_that_a_command_starts_while_it_holds_the_lock_are_told_the_folder")),
+                          "test_the_programs_that_a_command_starts_while_it_holds_the_lock_are_told_the_folder",
+                          "test_every_locked_folder_is_told_and_told_on_whole")),
     # --- the proved kernel's recheck: what its script reads besides the proofs did not select it
-    (CI + "plan.py", "(logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts)/|bootstrap/steps\\.sh$", "(logic|reference|compiler/backend)/",
+    (CI + "plan.py", "|bootstrap/proof|bootstrap/mounts))/", "))/",
      "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
-    (CI + "plan.py", '(model == "x86-model" and path.endswith(".antt"))', "False",
+    (CI + "plan.py", "(?:x86-model|rattle/", "(?:rattle/",
      "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    (CI + "plan.py", "\\.github/scripts/recheck_proved\\.sh$|", "",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    (CI + "plan.py", "|rattle/bootstrap/steps\\.sh$", "",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    # --- a folder or a tag that the selection's queries name and that is gone skipped its tests without a word
+    (CI + "bazel_select.py", 'errors += [f"{ws}: {e}" for e in errs if "no targets found beneath" in e]', "pass",
+     "test_bazel_select", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error"),
+    ("tools/proofs/reach.py", "//tests/errors/...", "//tests/gone/...",
+     "test_bazel_select", ("test_what_the_queries_name_is_in_the_tree",
+                           "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file",
+                           "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error")),
+    (CI + "bazel_select.py", "sorted((found - builds) | loopback)", "sorted(found - builds)",
+     "test_bazel_select", "test_local_runs_a_reached_loopback_test_not_its_program"),
+    (CI + "bazel_select.py", "if reached != all_targets:", "if True:",
+     "test_bazel_select", "test_local_runs_a_reached_loopback_test_not_its_program"),
+    ("stack/cargo-rattle/cargo-rattle", "_LOCKED_BEFORE = _locked_above()",
+     '_LOCKED_BEFORE = [p for p in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep) if p]',
+     "test_check_watch", "test_every_locked_folder_is_told_and_told_on_whole"),
     # --- an archive with a folder that Git takes as a repository, its parts spread over two folders
     ("stack/cargo-rattle/cargo-rattle", 'if "commondir" in here or {"objects", "refs"} <= here:', 'if {"objects", "refs"} <= here:',
      "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),
@@ -2801,6 +2821,8 @@ COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/a
 COPY.append("stack/proof_controls.py")
 COPY.append("tools/incremental")    # test_red.py gives red.py's arguments to the parser of build.py
 COPY.append("rattle/tests/programs/library_variants.sh")    # test_variant_edits.py runs its `refuses`
+# test_bazel_select.py asks that what the selection's queries name is there
+COPY += ["rattle/tests/defs.bzl", "rattle/tests/errors/BUILD.bazel", "rattle/tests/language/aligned/BUILD.bazel"]
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]

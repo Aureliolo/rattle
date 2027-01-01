@@ -265,7 +265,7 @@ class Local(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
-    @unittest.skipUnless((B.ROOT / "rattle/BUILD.bazel").is_file(), "the folder rattle/ is not here")
+    @unittest.skipUnless((B.ROOT / "rattle/tests/defs.bzl").is_file(), "the folder rattle/tests is not here")
     def test_what_the_queries_name_is_in_the_tree(self):
         # Bazel has an empty answer for a tag that nothing has and for a folder that is gone
         folders = re.findall(r"//(\S+)/\.\.\.", B.reach.COMPILER_TESTS)
@@ -329,6 +329,18 @@ class Selection(unittest.TestCase):
                 self.assertNotIn("//tests/library:l_test", got, path)
             got = {l for _, l in selection(["rattle/tests/x/t.rt"])["tests"]}
         self.assertEqual(got, {"//tests/x:one_test", "//tests/x:two_test"})
+
+    def test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error(self):
+        gone = "ERROR: Skipping '//tests/errors/...': no targets found beneath 'tests/errors'"
+
+        def ask(expr, cwd, bazel="bazel"):
+            found, errors = fake_query(expr, cwd, bazel)
+            return found, [gone] if "//tests/errors/..." in expr else errors
+
+        tmp, root = repo(["rattle/compiler/c.rt"])
+        with tmp:
+            said = B.select(root, "HEAD~1", "HEAD", query=ask, graph=fake_graph, timings={})["errors"]
+        self.assertIn(f"rattle: {gone}", said)
 
     def test_a_change_to_a_build_input_selects_everything(self):
         sel = selection(["rattle/MODULE.bazel"])
