@@ -835,29 +835,51 @@ class Enums(unittest.TestCase):
         values = types.values("Quantity")
         self.assertEqual(len(values), 6)
         self.assertEqual([types.code("Quantity", v) for v in values[:3]],
-                         ["Quantity::UpTo(73u8)", "Quantity::Unlimited", "Quantity::Shift(-2i16)"])
+                         ["Quantity::Unlimited", "Quantity::UpTo(73u8)", "Quantity::Shift(-2i16)"])
         self.assertEqual([cargo_rattle._st_show(v) for v in values[:3]],
-                         ["Quantity::UpTo(73)", "Quantity::Unlimited", "Quantity::Shift(-2)"])
+                         ["Quantity::Unlimited", "Quantity::UpTo(73)", "Quantity::Shift(-2)"])
         self.assertEqual(len(set(values)), 6)
-        self.assertTrue(cargo_rattle._st_has_call(("Ok", values[0])))
-        self.assertFalse(cargo_rattle._st_has_call(values[1]))
-        self.assertEqual(types.code("Option<Quantity>", ("Some", values[0])), "Some(Quantity::UpTo(73u8))")
+        self.assertTrue(cargo_rattle._st_has_call(("Ok", values[1])))
+        self.assertFalse(cargo_rattle._st_has_call(values[0]))
+        self.assertEqual(types.code("Option<Quantity>", ("Some", values[1])), "Some(Quantity::UpTo(73u8))")
 
     def test_each_variant_gets_a_place_before_any_variant_gets_two(self):
         enums = cargo_rattle._st_enums("enum E { A(u8), B(u8), C, D, E, F, G }")
         types = cargo_rattle._StTypes({}, [255, 256], enums=enums)
         self.assertEqual([types.code("E", v) for v in types.values("E")],
-                         ["E::A(255u8)", "E::B(255u8)", "E::C", "E::D", "E::E", "E::F"])
+                         ["E::C", "E::D", "E::E", "E::F", "E::G", "E::A(255u8)"])
+
+    def test_the_unit_variants_keep_their_places(self):
+        enums = cargo_rattle._st_enums("enum E { A(u8), B(u8), C(u8), D(u8), F(u8), X, Y }")
+        types = cargo_rattle._StTypes({}, [], enums=enums)
+        self.assertEqual([types.code("E", v) for v in types.values("E")][:3], ["E::X", "E::Y", "E::A(0u8)"])
+
+    def test_an_input_still_comes_from_the_constructor_of_its_enum(self):
+        source = ("pub enum Count { Units(u8) }\n"
+                  "impl Count { #[total] pub fn units(n: u8) -> Count ensures { result ≡ Count.Units n } { Count::Units(n) } }\n"
+                  "pub fn weigh(c: Count) -> u32 ensures { ⊤ } { 1 }\n")
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums(source),
+                                      ctors=cargo_rattle._st_constructors(functions))
+        check = fake_checker(refused=("strength_canary_det", "_det", "_no"))
+        with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+            [v] = cargo_rattle._st_one_crate(job, "c", [f for f in functions if f.name == "weigh"], types)
+        self.assertEqual(v.verdict, "loose", v.why)
+        # with a unit variant too, the variants stay its values
+        types = cargo_rattle._StTypes({}, [], enums={"Count": [("Units", "u8"), "None"]}, ctors=types.ctors)
+        self.assertEqual(types.code("Count", types.values("Count")[0]), "Count::None")
 
     def test_pair_payloads_vary_both_fields_within_the_same_budget(self):
         enums = cargo_rattle._st_enums("enum Quote { Line(u8, i8, ), Empty, Tax(u16) }")
         types = cargo_rattle._StTypes({}, [-1, 255, 256], enums=enums)
         values = types.values("Quote")
         self.assertEqual([types.code("Quote", v) for v in values],
-                         ["Quote::Line(255u8, -1i8)", "Quote::Empty", "Quote::Tax(255u16)",
+                         ["Quote::Empty", "Quote::Line(255u8, -1i8)", "Quote::Tax(255u16)",
                           "Quote::Line(255u8, 0i8)", "Quote::Tax(256u16)", "Quote::Line(0u8, -1i8)"])
-        self.assertEqual(cargo_rattle._st_show(values[0]), "Quote::Line(255, -1)")
-        self.assertTrue(cargo_rattle._st_has_call(("Ok", values[0])))
+        self.assertEqual(cargo_rattle._st_show(values[1]), "Quote::Line(255, -1)")
+        self.assertTrue(cargo_rattle._st_has_call(("Ok", values[1])))
         self.assertEqual(len(set(values)), 6)
 
     def test_unsupported_payloads_do_not_become_unit_variants(self):

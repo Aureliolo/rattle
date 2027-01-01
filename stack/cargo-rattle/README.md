@@ -750,8 +750,10 @@ contract on `Err(1)`, not just on some error. This needs a payload the command c
 
 For an enum result, `strength` can try unit variants and variants that take one or two integers. For example,
 `Count::Units(0)` and `Count::Units(1)` can show that a contract leaves the count open, even when
-`Units` is the only variant. It tries at most six values, giving each of the first six supported
-variants a turn before trying a second payload. The compiler must prove that the outcomes differ.
+`Units` is the only variant. It tries at most six values, starting with unit variants, then one payload
+per remaining variant before trying a second. For an enum with no unit variant and a public constructor
+with a contract, it uses the constructor instead. If either outcome calls a constructor, the compiler
+must prove the outcomes differ.
 
 For `&mut [T]`, a witness can change the elements, not the length. For instance, a contract that promises only
 `length items.new ≡ length items.old` can allow both `[0]` and `[1]` for the same input `[0]`. If the only legal

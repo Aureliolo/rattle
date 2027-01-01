@@ -17921,11 +17921,12 @@ class _StTypes:
 
             ok, err = _st_type_args(result.group(1))
             return arm("Ok", ok) + arm("Err", err)
-        if kind in self.enums:
-            # Give each variant a turn before trying a second payload of any one.
+        # A constructor also says what it makes, so its values can be inputs. Without a unit variant, leave the type to it.
+        if kind in self.enums and (kind not in self.ctors or any(isinstance(v, str) for v in self.enums[kind])):
+            # The unit variants first, then each other variant gets a turn before any one tries a second payload.
             limit = 6
             arms = []
-            for variant in self.enums[kind][:limit]:
+            for variant in sorted(self.enums[kind], key=lambda v: not isinstance(v, str))[:limit]:
                 if isinstance(variant, str):
                     arms.append([("variant", kind, variant)])
                 else:
