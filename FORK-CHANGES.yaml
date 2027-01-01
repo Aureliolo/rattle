@@ -2345,3 +2345,4 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "A build that fails on two allocators names the libraries whose `fn main` brought one (#1537)"}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`two_mains_test`: what a build says about a library's `fn main` (#1537)"}
   - {"path": "rattle/compiler/resolve/proofs/Invariants/Headers/Impls.antt", "change": "edited", "why": "The loop invariants of `refuse_repeated_supertrait`"}
+  - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What the functions of `build::mains` may do (#1537)"}
