@@ -1439,6 +1439,9 @@ CONTROLS = [
     # --- the lock file of watch: a link is followed
     ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
      "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
+    # --- the folders that a command holds, told to what it starts: cut at the separator of PATH
+    ("stack/cargo-rattle/cargo-rattle", 'os.environ.get(LOCKED_ABOVE, "").split("\\n"):', 'os.environ.get(LOCKED_ABOVE, "").split(os.pathsep):',
+     "test_check_watch", "test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole"),
     # --- an archive with a folder that Git takes as a repository, its parts spread over two folders
     ("stack/cargo-rattle/cargo-rattle", 'if "commondir" in here or {"objects", "refs"} <= here:', 'if {"objects", "refs"} <= here:',
      "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),

@@ -915,7 +915,11 @@ class BuildLockTests(Case):
 
     def test_bench_takes_the_lock_of_the_folder_that_it_builds_into(self):
         taken = []
-        with mock.patch.object(cargo_rattle, "hold_build_lock", side_effect=lambda target, make=True: taken.append(target)):
+        def hold(target, make=True):
+            taken.append(target)
+            raise SystemExit(0)  # no further: not every system can start the stand-in's program
+
+        with mock.patch.object(cargo_rattle, "hold_build_lock", side_effect=hold):
             write(self.folder / "benches/b.rt", "fn main() {}\n")
             self.run_in(self.folder, "bench", "--compiler", str(self.compiler))
         self.assertIn(self.folder / "target", [Path(t) for t in taken])
@@ -944,6 +948,21 @@ class BuildLockTests(Case):
             self.assertEqual(os.environ.get(cargo_rattle.LOCKED_ABOVE), os.path.realpath(target))
             cargo_rattle.release_build_lock()  # as `run` does before its program starts
             self.assertNotIn(cargo_rattle.LOCKED_ABOVE, os.environ)
+
+    def test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole(self):
+        target = self.tmp / ("a%sb" % os.pathsep) / "target"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            cargo_rattle.hold_build_lock(target)
+            above = os.environ[cargo_rattle.LOCKED_ABOVE]
+            cargo_rattle.release_build_lock()
+        other = open(target / "build.lock", "a+b")  # the parent's, as its program sees it
+        self.addCleanup(other.close)
+        cargo_rattle._lock_now(other)
+        waits = AssertionError("waits for its parent")
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}), \
+                mock.patch.object(cargo_rattle, "_lock_waiting", side_effect=waits):
+            cargo_rattle.hold_build_lock(target)
 
     def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
         mine = self.tmp / "mine"
