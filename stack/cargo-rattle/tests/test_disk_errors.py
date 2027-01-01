@@ -13,6 +13,7 @@ import sys
 import unittest
 from unittest import mock
 
+import test_prove
 from test_build import Base, cargo_rattle, write
 from test_cargo_rattle import SCRIPT
 
@@ -169,6 +170,46 @@ class DiskErrorsInAPackage(Packing):
         self.assertEqual(status, 1, err)
         self.assertIn("pipe is not a plain file", err)
 
+    def test_a_disk_that_fails_at_any_listing_of_the_package_folder_gives_no_archive(self):
+        shut, archive = os.path.abspath(self.folder), self.work / "parser-0.1.0.zip"
+        for when in (1, 2, 3):  # `pack` lists its folder three times
+            archive.unlink(missing_ok=True)
+            isdir, listdir, scandir, listed = os.path.isdir, os.listdir, os.scandir, []
+
+            def listing(real, path):
+                if os.path.abspath(os.fspath(path)) == shut:
+                    listed.append(path)
+                    if len(listed) >= when:
+                        raise OSError(errno.EIO, "Input/output error", shut)
+                return real(path)
+
+            def is_folder(path):  # from the failure on, the disk does not even say that it is a folder
+                return not (len(listed) >= when and os.path.abspath(os.fspath(path)) == shut) and isdir(path)
+            with self.subTest(when=when), mock.patch.object(os.path, "isdir", is_folder), \
+                    mock.patch.object(os, "listdir", lambda path=".": listing(listdir, path)), \
+                    mock.patch.object(os, "scandir", lambda path=".": listing(scandir, path)), \
+                    mock.patch.object(cargo_rattle.Path, "iterdir",
+                                      lambda path: [path / name for name in os.listdir(path)]):
+                status, _, err = self.run_in(self.work, "pack", str(self.folder))
+                self.assertGreaterEqual(len(listed), when)
+                self.assertEqual(status, 1, err)
+                self.assertIn("cannot read %s: Input/output error" % shut, err)
+                self.assertFalse(archive.exists())
+
+    def test_a_manifest_that_the_disk_cannot_answer_for_is_not_made_up_from_rattle_toml(self):
+        write(self.folder / "rattle.toml", '[package]\nname = "parser"\n')
+        bad, stat = os.path.abspath(self.folder / "Rattle.json"), os.stat
+
+        def fails(path, *args, **kwargs):
+            if not isinstance(path, int) and os.path.abspath(os.fspath(path)) == bad:
+                raise OSError(errno.EIO, "Input/output error", bad)
+            return stat(path, *args, **kwargs)
+        with mock.patch.object(os, "stat", fails):
+            status, _, err = self.run_in(self.work, "pack", str(self.folder))
+        self.assertEqual(status, 1, err)
+        self.assertIn("cannot read %s: Input/output error" % bad, err)
+        self.assertFalse((self.work / "parser-0.1.0.zip").exists())
+
     def test_only_folders_are_listed(self):
         write(self.folder / "one/a.rt", "// a\n")
         write(self.folder / "one/two/b.rt", "// b\n")
@@ -189,6 +230,34 @@ class DiskErrorsInAPackage(Packing):
             status, _, err = self.run_in(self.work, "pack", str(self.folder))
         self.assertEqual(status, 1, err)
         self.assertIn("cannot read %s: Input/output error" % shut, err)
+
+
+class DiskErrorsInAProof(test_prove.ProveBase):
+    def crate(self):
+        files = {"specs/Lib.antt": "-- s\n", "proofs/Lib.antt": "-- p\n"}
+        return self.package(self.work / "p", {"sift": ("lib", ["std"], files)})
+
+    def refused(self, pkg, name, bad):
+        """`prove` when `os.NAME` of BAD fails: it names BAD and starts no step."""
+        real = getattr(os, name)
+
+        def fails(path=".", *args, **kwargs):
+            if kwargs.get("follow_symlinks", True) and not isinstance(path, int) and os.path.abspath(os.fspath(path)) == bad:
+                raise OSError(errno.EIO, "Input/output error", bad)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(os, name, fails):
+            status, _, err = self.prove(pkg)
+        self.assertEqual(status, 1, err)
+        self.assertIn("cannot read %s: Input/output error" % bad, err)
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_folder_of_a_crate_that_cannot_be_listed_stops_prove(self):
+        pkg = self.crate()
+        self.refused(pkg, "scandir", os.path.abspath(pkg / "crates/sift/proofs"))
+
+    def test_a_folder_of_a_crate_that_the_disk_cannot_answer_for_stops_prove(self):
+        pkg = self.crate()
+        self.refused(pkg, "stat", os.path.abspath(pkg / "crates/sift/specs"))
 
 
 if __name__ == "__main__":

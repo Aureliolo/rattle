@@ -668,11 +668,11 @@ def package_manifest(folder):
     bt = folder / MANIFEST
     rt = folder / "rattle.toml"
     for file in (bt, rt):
-        if file.exists() and not file.is_file():
+        if _there(file) and not file.is_file():
             die("%s is not a plain file" % file)
-    if bt.exists():
+    if _there(bt):
         return _json_object(bt), False
-    if not rt.exists():
+    if not _there(rt):
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
             "crates)" % (MANIFEST, folder, MANIFEST))
     pkg = _package_table(rt)[1]
@@ -720,6 +720,25 @@ def _ignored_by_git(folder):
         print("cargo rattle: note: Git does not trust the owner of this folder, so it cannot say which files of this "
               "archive it ignores: look for a file that does not belong in the package before you share it", file=sys.stderr)
     return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
+
+
+def _there(path):
+    """Whether something is at PATH. `exists` says no where the system cannot answer, from Python 3.14 on."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        die("cannot read %s: %s" % (os.path.abspath(path), error.strerror or error))
+    return True
+
+
+def _walk_all(base):
+    """`os.walk` that stops at a folder it cannot list. `os.walk` alone leaves out what is in it, without a word."""
+    def stop(error):
+        if not isinstance(error, FileNotFoundError):  # a folder that a crate does not have
+            die("cannot read %s: %s" % (error.filename, error.strerror or error))
+    return os.walk(base, onerror=stop)
 
 
 def _refuse_unreadable(path, error=None):
@@ -13939,7 +13958,7 @@ def _copy_to_write(source, dest):
 
 
 class Prove:
-    walk_inputs = staticmethod(os.walk)
+    walk_inputs = staticmethod(_walk_all)
 
     def __init__(self, args):
         self.args = args
@@ -14521,7 +14540,7 @@ class Prove:
             base = crate.folder / folder
             if base.is_symlink():
                 die("%s is a symbolic link, which a crate cannot have" % base)
-            if not base.exists():
+            if not _there(base):
                 continue
             if not base.is_dir():
                 die("%s is not a folder" % base)
@@ -14631,7 +14650,7 @@ class Prove:
                 found[folder] = []
                 continue
             files = []
-            for dirpath, dirnames, names in os.walk(base):
+            for dirpath, dirnames, names in _walk_all(base):
                 for name in dirnames + names:
                     if (Path(dirpath) / name).is_symlink():
                         die("%s is a symbolic link, which a crate cannot have" % (Path(dirpath) / name))
@@ -19089,7 +19108,7 @@ def _editor_files(base):
         return (name.startswith(".#") or name.endswith("~") or (name.startswith("#") and name.endswith("#"))
                 or (name.startswith(".") and name.endswith((".swp", ".swo", ".swn"))))
 
-    for parent, dirs, files in os.walk(base):
+    for parent, dirs, files in _walk_all(base):
         yield parent, dirs, [name for name in files if not temporary(name)]
 
 

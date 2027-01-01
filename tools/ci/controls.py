@@ -2296,6 +2296,15 @@ CONTROLS = [
      "test_download_limits", "test_a_head_that_comes_byte_by_byte_is_given_up"),
     ("stack/cargo-rattle/cargo-rattle", "            if size < _SLOW_BYTES:", "            if False:",
      "test_download_limits", ("test_a_body_that_comes_byte_by_byte_is_given_up", "test_a_package_is_fetched_with_the_same_limits")),
+    # --- a disk that fails is taken for a folder or a file that is not there
+    ("stack/cargo-rattle/cargo-rattle", "    if not os.path.isdir(path) and (not error or isinstance(error, NotADirectoryError)):", "    if not os.path.isdir(path):",
+     "test_disk_errors", ("test_a_disk_that_fails_at_any_listing_of_the_package_folder_gives_no_archive",
+                          "test_a_disk_error_in_a_folder_stops_pack_and_an_earlier_archive_stays")),
+    ("stack/cargo-rattle/cargo-rattle", "        os.stat(path)\n    except FileNotFoundError:\n", "        os.stat(path)\n    except OSError:\n",
+     "test_disk_errors", ("test_a_manifest_that_the_disk_cannot_answer_for_is_not_made_up_from_rattle_toml",
+                          "test_a_folder_of_a_crate_that_the_disk_cannot_answer_for_stops_prove")),
+    ("stack/cargo-rattle/cargo-rattle", "    return os.walk(base, onerror=stop)\n", "    return os.walk(base)\n",
+     "test_disk_errors", "test_a_folder_of_a_crate_that_cannot_be_listed_stops_prove"),
     # --- the note on ignored files is lost, or the folder's own settings choose a program that Git starts
     ("stack/cargo-rattle/cargo-rattle", "    if hidden:  # a file with a password", "    if False:  # a file with a password",
      "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started",
