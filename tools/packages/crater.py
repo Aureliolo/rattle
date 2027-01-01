@@ -519,8 +519,12 @@ def judge(entry, out, expected_sha, container_failed=None):
     row["steps"] = out["steps"]
     row["peak_memory_bytes"] = out.get("peak_memory_bytes", 0)
     row["verdict"] = "ok" if row["sha256_ok"] and all(s["verdict"] == "ok" for s in out["steps"].values()) and len(out["steps"]) == 3 else "refused"
+    # every step is run and said, so a step that is missing after one that passed was cut off with the container
+    gone = next((b for a, b in zip(STEPS, STEPS[1:]) if out["steps"].get(a, {}).get("verdict") == "ok" and b not in out["steps"]), None)
     if not row["sha256_ok"]:
         row["verdict"], row["cause"] = "sha256", "the archive's hash is not the index's"
+    elif gone:
+        row["verdict"], row["cause"] = "error", "container: no result of %s" % gone
     else:
         for name in STEPS:
             s = out["steps"].get(name)
@@ -752,7 +756,7 @@ def changes(old, new, names):
             lost.append("- %s %s: %s" % (clean(name), clean(y["version"]), described(y)))
         elif x["verdict"] != "ok" and y["verdict"] == "ok":
             gained.append("- %s %s" % (clean(name), clean(y["version"])))
-        elif x.get("summary") != y.get("summary") or x["verdict"] != y["verdict"]:
+        elif (x.get("summary"), x["verdict"], x.get("cause")) != (y.get("summary"), y["verdict"], y.get("cause")):
             other.append("- %s %s: before %s\n  now %s" % (clean(name), clean(y["version"]), described(x), described(y)))
     missing = sorted(n for n in names if n not in old or n not in new)
     lines = []
@@ -783,7 +787,8 @@ def between(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     pin(out, {"old": args.old, "new": args.new, "manifest": sha256_of(args.manifest),
-              "image": args.image, "limit": args.limit, "memory": args.memory})  # with more time a package can pass
+              "image": args.image, "limit": args.limit, "memory": args.memory,  # with more time a package can pass
+              "top": args.top, "cpus": args.cpus})
     manifest = load_jsonl(args.manifest)
     names = [e["name"] for e in select(manifest, args.only, args.sample, args.seed)]
     names += sorted(set(args.only or ()) - {e["name"] for e in select(manifest)})  # a typo is not an answer
@@ -794,15 +799,16 @@ def between(args):
         one.resume, one.shard = True, None
         if Path(one.out).exists():  # a container that failed is not an answer about the package: ask again
             kept = [r for r in load_jsonl(one.out) if r["verdict"] != "error"]
-            Path(one.out).write_text("".join(json.dumps(r, separators=(",", ":"), sort_keys=True) + "\n" for r in kept),
-                                     "utf-8", newline="\n")
+            with open(one.out, "w", encoding="utf-8", newline="\n") as f:
+                f.write("".join(json.dumps(r, separators=(",", ":"), sort_keys=True) + "\n" for r in kept))
         print("== %s: %s" % (side, volume), file=sys.stderr, flush=True)
         with contextlib.redirect_stdout(sys.stderr):
             run(one)
         rows[side] = [r for r in load_jsonl(one.out) if r["verdict"] != "error"]
     text, lost, missing = changes(rows["old"], rows["new"], names)
     sys.stdout.write(text)
-    (out / "changes.md").write_text(text, "utf-8", newline="\n")
+    with open(out / "changes.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
     return 2 if missing or not names else 1 if lost else 0
 
 

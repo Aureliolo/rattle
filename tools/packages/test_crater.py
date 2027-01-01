@@ -258,6 +258,14 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(self.judge(prove_rc=124)["verdict"], "timeout")
         self.assertEqual(self.judge(prove_rc=137, oom=1)["verdict"], "memory")
 
+    def test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package(self):
+        cut = self.text().split(self.M + " STEP build")[0]
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, crater.parse_output(cut, self.M), "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of build"))
+        cut = self.text().split(self.M + " STEP prove")[0]
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, crater.parse_output(cut, self.M), "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of prove"))
+
     def test_wrong_hash(self):
         out = crater.parse_output(self.text(), self.M)
         self.assertEqual(crater.judge({"name": "x", "vers": "0.1.0"}, out, "b" * 64)["verdict"], "sha256")
@@ -408,7 +416,7 @@ class BetweenTests(unittest.TestCase):
         self.between()
         with self.assertRaisesRegex(SystemExit, "another comparison"):
             self.between("--new", "newer")
-        for more in (("--limit", "9000"), ("--memory", "1g"), ("--image", "other")):  # its timeouts would be told as the answer
+        for more in (("--limit", "9000"), ("--memory", "1g"), ("--image", "other"), ("--top", "other"), ("--cpus", "4")):  # its timeouts would be told as the answer
             with self.subTest(more), self.assertRaisesRegex(SystemExit, "another comparison"):
                 self.between(*more)
 
@@ -431,6 +439,25 @@ class BetweenTests(unittest.TestCase):
         text, lost, missing = crater.changes([row("check")], [row("prove")], ["x"])
         self.assertEqual((lost, missing), (0, 0))
         self.assertIn("Fails differently (1):\n- x 1.0.0: before check refused: error: no\n  now prove refused: error: no\n", text)
+
+    def test_a_package_that_fails_in_the_same_step_for_another_reason_is_told(self):
+        row = lambda cause: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": "ok/ok/refused", "cause": cause,
+                             "steps": {"prove": {"verdict": "refused", "error": ["", cause]}}}
+        text, lost, missing = crater.changes([row("prove: unproved-goal")], [row("prove: moved-value")], ["x"])
+        self.assertEqual((lost, missing), (0, 0))
+        self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
+
+    def test_the_files_are_written_as_python_3_9_can(self):
+        def write_text(path, data, encoding=None, errors=None):  # the signature before 3.10: no newline=
+            with open(path, "w", encoding=encoding, errors=errors) as f:
+                return f.write(data)
+
+        with mock.patch.object(crater.Path, "write_text", write_text):
+            try:
+                self.between()
+                self.assertEqual(self.between()[0], 1)  # the second run rewrites the kept rows
+            except TypeError as e:
+                self.fail("not in Python 3.9: %s" % e)
 
     def test_no_package_starts_on_a_full_disk(self):
         status, text = self.between("--min-free-gb", "1e12")

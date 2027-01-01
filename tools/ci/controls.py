@@ -1981,6 +1981,24 @@ CONTROLS = [
     # the version of a tool (`Claude Code 2.1 (claude-opus-5-6)`) stays in the harness, and the trailer's model is then refused
     ('.github/scripts/model_declaration.py', '    text = re.sub(r"\\s+v?\\d+(\\.\\d+)*\\s*$", "", text)  # the tool\'s own version (PrivacyOnion)\n', '',
      "test_model_declaration", "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool"),
+    # a container that stops after a step that passed reads as a compiler's refusal, and is kept
+    ("tools/packages/crater.py", "    elif gone:\n", "    elif False:\n", "test_crater",
+     "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
+    # a package that fails for another reason is not told
+    ("tools/packages/crater.py", '!= (y.get("summary"), y["verdict"], y.get("cause")):', '!= (y.get("summary"), y["verdict"], x.get("cause")):',
+     "test_crater", "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told"),
+    # the rows of another package folder or another number of CPUs count for this comparison
+    ("tools/packages/crater.py", '"top": args.top, ', "", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
+    ("tools/packages/crater.py", ', "cpus": args.cpus})', "})", "test_crater", "test_a_folder_of_another_comparison_is_refused"),
+    # Python 3.9 has no newline= in write_text
+    ("tools/packages/crater.py", """            with open(one.out, "w", encoding="utf-8", newline="\\n") as f:
+                f.write(""", """            if True:
+                Path(one.out).write_text(newline="\\n", data=""", "test_crater",
+     "test_the_files_are_written_as_python_3_9_can"),
+    ("tools/packages/crater.py", """    with open(out / "changes.md", "w", encoding="utf-8", newline="\\n") as f:
+        f.write(text)
+""", """    (out / "changes.md").write_text(text, "utf-8", newline="\\n")
+""", "test_crater", "test_the_files_are_written_as_python_3_9_can"),
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),
@@ -2822,7 +2840,9 @@ CONTROLS = [
     # The comparison before a release misses a package that no longer passes, or starts packages on a full disk.
     ("tools/packages/crater.py", 'if x["verdict"] == "ok" and y["verdict"] != "ok":', 'if x["verdict"] != "ok" and y["verdict"] != "ok":',
      "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open",
-                     "test_a_package_that_fails_in_another_step_is_told")),
+                     "test_a_package_that_fails_in_another_step_is_told",
+                     "test_a_package_that_fails_in_the_same_step_for_another_reason_is_told",
+                     "test_the_files_are_written_as_python_3_9_can")),
     ("tools/packages/crater.py", "return None if disk_is_low(args) else run_one", "return run_one",
      "test_crater", "test_no_package_starts_on_a_full_disk"),
 ]
@@ -2839,8 +2859,6 @@ COPY += ["rattle/tests/defs.bzl", "rattle/tests/errors/BUILD.bazel", "rattle/tes
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
-
-
 # a night of ours that found no compiler is green, so the commit counts as checked
 for lane in ("nightly.yml", "nightly-bench.yml"):
     CONTROLS.append((".github/workflows/" + lane, 'if [ "$OURS" = true ] && [ "$PINNED" != true ]; then', "if false; then",
