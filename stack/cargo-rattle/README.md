@@ -755,9 +755,9 @@ with unit variants, then one payload per remaining variant before trying a secon
 no unit variant and a public constructor with a contract, it uses the constructor instead. If either
 outcome calls a constructor, the compiler must prove the outcomes differ.
 
-For a direct enum input, the two proposed outcomes have to work on the same value. When the enum
-has a public constructor, `strength` can use its `ensures` to describe that input even if the enum
-also has a unit variant. It can still try the unit variant as a result.
+The two proposed outcomes have to work on the same input. For an enum with a public constructor,
+`strength` can use the constructor's `ensures` to describe the input, even inside a tuple or a struct
+with public fields. It can still try a unit variant as a result or to satisfy a caller's precondition.
 
 For `&mut [T]`, a witness can change the elements, not the length. For instance, a contract that promises only
 `length items.new ≡ length items.old` can allow both `[0]` and `[1]` for the same input `[0]`. If the only legal

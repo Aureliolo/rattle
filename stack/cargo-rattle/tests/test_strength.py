@@ -829,6 +829,10 @@ class Made(unittest.TestCase):
 
 
 class Enums(unittest.TestCase):
+    AMOUNT = ("pub enum Amount { Missing, Units(u8) }\n"
+              "impl Amount { #[total] pub fn units(n: u8) -> Amount\n"
+              "    ensures { result ≡ types.Units n } { Amount::Units(n) } }\n")
+
     def test_integer_variants_share_the_six_places_and_keep_their_type(self):
         source = "pub enum Quantity { UpTo(u8), Unlimited, Shift( i16, ), Other(bool) }"
         types = cargo_rattle._StTypes({}, [-2, 73, 256], enums=cargo_rattle._st_enums(source))
@@ -872,9 +876,7 @@ class Enums(unittest.TestCase):
         self.assertEqual(types.code("Count", types.values("Count")[0]), "Count::None")
 
     def test_unit_variants_stay_available_outside_the_twins(self):
-        source = ("pub enum Amount { Missing, Units(u8) }\n"
-                  "impl Amount { #[total] pub fn units(n: u8) -> Amount ensures { result ≡ types.Units n } { Amount::Units(n) } }\n"
-                  "pub fn weigh(c: Amount) -> u32 ensures { ⊤ } { 1 }\n")
+        source = self.AMOUNT + "pub fn weigh(c: Amount) -> u32 ensures { ⊤ } { 1 }\n"
         job, root = job_for(source)
         self.addCleanup(shutil.rmtree, root.parent, True)
         functions, _ = cargo_rattle._st_functions(source, root)
@@ -887,6 +889,39 @@ class Enums(unittest.TestCase):
         self.assertEqual(types.code("Amount", values[0]), "Amount::Missing")
         self.assertEqual(types.values("Amount"), values)
         for refused, wanted in (((), "loose"), (("_in",), "open")):
+            check = fake_checker(refused=("strength_canary_det", "_det", "_no") + refused)
+            with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+                [v] = cargo_rattle._st_one_crate(job, "c", [weigh], types)
+            self.assertEqual(v.verdict, wanted, v.why)
+
+    def test_nested_constructor_inputs_do_not_replace_result_samples(self):
+        source = self.AMOUNT + "pub struct Line { pub amount: Amount }\n"
+        functions, _ = cargo_rattle._st_functions(source, Path("lib.rt"))
+        kind = "(Line, bool)"
+        for order in ((False, True), (True, False)):
+            types = cargo_rattle._StTypes(cargo_rattle._st_structs(source), [], enums=cargo_rattle._st_enums(source),
+                                          ctors=cargo_rattle._st_constructors(functions))
+            for twins in order:
+                value = types.values(kind, for_twins=twins)[0]
+                if twins:
+                    self.assertIn((None, "p.0.amount ≡ types.Units (0)"), types.facts("p", kind, value))
+                else:
+                    self.assertIn("Amount::Missing", types.code(kind, value))
+            # The constructor argument would be at depth four. Its failure must not
+            # prevent a literal unit variant at depth three in the ordinary search.
+            with self.assertRaises(cargo_rattle._StNoValues):
+                types.values(kind, depth=1, for_twins=True)
+            self.assertIn("Amount::Missing", types.code(kind, types.values(kind, depth=1)[0]))
+
+    def test_a_nested_enum_still_needs_a_constructor_and_a_checked_caller(self):
+        source = self.AMOUNT + "pub fn weigh(p: (Amount, bool)) -> u32 ensures { ⊤ } { 1 }\n"
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        weigh = next(f for f in functions if f.name == "weigh")
+        ctors = cargo_rattle._st_constructors(functions)
+        for available, refused, wanted in ((ctors, (), "loose"), ({}, (), "open"), (ctors, ("_in",), "open")):
+            types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums(source), ctors=available)
             check = fake_checker(refused=("strength_canary_det", "_det", "_no") + refused)
             with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
                 [v] = cargo_rattle._st_one_crate(job, "c", [weigh], types)
@@ -1153,6 +1188,63 @@ pub fn choose() -> Amount
         self.assertEqual(found["weigh"]["witness"]["inputs"], "c = Amount::units(0)")
         self.assertEqual(found["keep"]["verdict"], "fixed", found)
         self.assertEqual(found["choose"]["verdict"], "loose", found)
+
+    def test_constructor_inputs_in_tuples_and_public_structs(self):
+        rows = self.verdicts("""#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy, Drop)]
+pub enum Amount { Missing, Units(u8) }
+
+impl Amount {
+    #[total]
+    pub fn units(n: u8) -> Amount
+        ensures { result ≡ types.Units n }
+    { Amount::Units(n) }
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Line { pub amount: Amount, pub count: u8 }
+
+#[total]
+pub fn pair(p: (Amount, bool)) -> u32
+    ensures { ⊤ }
+{ 1 }
+
+#[total]
+pub fn line(l: Line) -> u32
+    ensures { ⊤ }
+{ 1 }
+
+#[total]
+pub fn nested(p: (Line, bool)) -> u32
+    ensures { ⊤ }
+{ 1 }
+
+#[total]
+pub fn keep(l: Line) -> Line
+    ensures { result ≡ l }
+{ l }
+
+#[total]
+pub fn missing(l: Line) -> u8
+    requires { l.amount ≡ types.Missing }
+    ensures { result ≡ 0 }
+{ 0 }
+
+#[total]
+pub fn choose() -> Line
+    ensures { ⊤ }
+{ Line { amount: Amount::Missing, count: 0 } }
+""")
+        self.assertEqual(len(rows), 7)
+        found = {row["function"]: row for row in rows}
+        for name in ("pair", "line", "nested"):
+            self.assertEqual(found[name]["verdict"], "loose", found[name])
+            self.assertIn("Amount::units(0)", found[name]["witness"]["inputs"])
+        self.assertEqual(found["keep"]["verdict"], "fixed", found)
+        self.assertEqual(found["missing"]["verdict"], "fixed", found)
+        self.assertEqual(found["choose"]["verdict"], "loose", found)
+        self.assertIn("Amount::Missing", found["choose"]["witness"]["first"])
 
     def test_a_contract_can_leave_a_boolean_field_open(self):
         rows = self.verdicts("""#![targets("x86_64-linux")]

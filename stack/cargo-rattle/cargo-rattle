@@ -17718,7 +17718,7 @@ class _StTypes:
         self.closed = set(closed)  # structs with a field that is not `pub`
         self.defs, self.models = defs or {}, set(models)
         self.enums, self.ctors = enums or {}, ctors or {}
-        self.made = {}  # (type, depth): what `values` found, or why it found nothing
+        self.made = {}  # (type, depth, for_twins): what `values` found, or why it found nothing
         self.turn = 0
 
     def for_function(self, f, turn=0):
@@ -17753,12 +17753,8 @@ class _StTypes:
             if required:
                 choices = [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
                     v == required[0] for v in required) else []
-            elif for_twins and kind in self.enums and kind in self.ctors:
-                # Twins need facts that pin the input. A literal variant can show
-                # that a caller exists, but only a constructor supplies those facts.
-                choices = [v for v in self._constructed(kind, 0) if v not in excluded]
             else:
-                choices = self.values(kind, excluded=excluded)
+                choices = self.values(kind, excluded=excluded, for_twins=for_twins)
             domains.append(choices)
         return domains
 
@@ -17859,23 +17855,24 @@ class _StTypes:
         n = int(text) if text.isdigit() else _st_constant(self.consts, text, self.turn)
         return n if n is not None and n <= 64 else None
 
-    def values(self, kind, depth=0, excluded=()):
+    def values(self, kind, depth=0, excluded=(), *, for_twins=False):
         """A few values of a type, the plainest first."""
         # An exclusion belongs to one argument, never to the cached type.
         # Push it through each tag before that arm spends its payload budget.
         if excluded:
-            return [v for v in self._values(kind, depth, excluded) if v not in excluded]
-        if (kind, depth) not in self.made:
+            return [v for v in self._values(kind, depth, excluded, for_twins=for_twins) if v not in excluded]
+        key = kind, depth, for_twins
+        if key not in self.made:
             try:
-                self.made[kind, depth] = self._values(kind, depth)
+                self.made[key] = self._values(kind, depth, for_twins=for_twins)
             except _StNoValues as why:
-                self.made[kind, depth] = why
-        found = self.made[kind, depth]
+                self.made[key] = why
+        found = self.made[key]
         if isinstance(found, _StNoValues):
             raise _StNoValues(*found.args)
         return found
 
-    def _values(self, kind, depth, excluded=()):
+    def _values(self, kind, depth, excluded=(), *, for_twins=False):
         if depth > 3:
             raise _StNoValues(kind)
         if kind in _ST_UINTS or kind in _ST_SINTS:
@@ -17888,7 +17885,8 @@ class _StTypes:
         if ref:
             return self.values(ref.group(1), depth + 1)
         if kind.startswith("(") and kind.endswith(")"):
-            return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
+            return self.product([self.values(t, depth + 1, for_twins=for_twins)
+                                 for t in _st_type_args(kind[1:-1])])
 
         def payloads(tag, payload):
             omit = [v[1] for v in excluded if isinstance(v, tuple) and v[:1] == (tag,)]
@@ -17925,8 +17923,10 @@ class _StTypes:
 
             ok, err = _st_type_args(result.group(1))
             return arm("Ok", ok) + arm("Err", err)
-        # A constructor also says what it makes, so its values can be inputs. Without a unit variant, leave the type to it.
-        if kind in self.enums and (kind not in self.ctors or any(isinstance(v, str) for v in self.enums[kind])):
+        # Twins need constructor facts for enum inputs, including fields that
+        # facts() visits in tuples and structs. Other callers can use unit variants.
+        if kind in self.enums and (kind not in self.ctors or
+                                   (not for_twins and any(isinstance(v, str) for v in self.enums[kind]))):
             # The unit variants first, then each other variant gets a turn before any one tries a second payload.
             limit = 6
             arms = []
@@ -17954,7 +17954,7 @@ class _StTypes:
             if len(fields) > _ST_MOST_FIELDS:  # a value holds all of them, at each depth
                 raise _StNoValues(kind)
             return [{"struct": kind, "fields": list(zip([n for n, _ in fields], values))}
-                    for values in self.product([self.values(t, depth + 1) for _, t in fields])]
+                    for values in self.product([self.values(t, depth + 1, for_twins=for_twins) for _, t in fields])]
         raise _StNoValues(kind)
 
     def _constructed(self, kind, depth):
