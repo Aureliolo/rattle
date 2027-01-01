@@ -18043,6 +18043,20 @@ class _StTypes:
         return "%s { %s }" % (kind, ", ".join("%s: %s" % (n, self.code(t, v))
                                              for (n, t), (_, v) in zip(self.structs[kind], value["fields"])))
 
+    def pinnable(self, kind, domain):
+        """Keep the inputs that both trial functions can describe in a clause."""
+        kept, missing = [], None
+        for value in domain:
+            try:
+                self.facts("x", kind, value)
+            except _StNoValues as why:
+                missing = why.args
+            else:
+                kept.append(value)
+        if not kept and missing is not None:
+            raise _StNoValues(*missing)
+        return kept
+
     def facts(self, path, kind, value):
         """[(a term of the logic, the value that it has)] for a term `path` of this type. For a value that a
         constructor makes, [(None, what its `ensures` says of the value at `path`)]."""
@@ -18617,14 +18631,21 @@ def _st_one_crate(job, name, functions, types, examples=False):
 
     def candidates(f, counter):
         """[(inputs, [outcomes])] to try for one function, each input once: a later round adds its outcomes to it."""
-        out = []
+        out, missing = [], None
         for local in types.turns(f, [made[f].concrete(k) for k in [k for _, k, _ in f.params] + [f.returns]]):
-            for values, outcomes in round_of(f, counter, local):
+            try:
+                trials = round_of(f, counter, local)
+            except _StNoValues as why:
+                missing = why.args
+                continue
+            for values, outcomes in trials:
                 had = next((found for tried, found in out if tried == values), None)
                 if had is None:
                     out.append((values, outcomes))
                 else:
                     had += [outcome for outcome in outcomes if outcome not in had]
+        if not out and missing is not None:
+            raise _StNoValues(*missing)
         return out
 
     def round_of(f, counter, local):
@@ -18633,6 +18654,9 @@ def _st_one_crate(job, name, functions, types, examples=False):
         domains = local.inputs(f, kinds, for_twins=True)
         if not all(domains):
             return []
+        # If a Some cannot be written, still try None. Filter before the bounded
+        # product, keeping the original domains for mutable slice outcomes.
+        pinned = [local.pinnable(k, d) for k, d in zip(kinds, domains, strict=True)]
         result_kind = helpers.concrete(f.returns)
         mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
@@ -18643,10 +18667,10 @@ def _st_one_crate(job, name, functions, types, examples=False):
                     number = value.strip("`") == "true"
                 if number is not None:
                     shown[term.strip()] = number
-        inputs = _StTypes.product(domains, most=60)
+        inputs = _StTypes.product(pinned, most=60)
         hinted = tuple(shown.get("known.args.%s" % p, shown.get("known.args.%s.%s" % (p, "old" if how == "mut" else "now")))
                        for p, _, how in f.params)
-        if all(h is not None for h in hinted) and all(type(h) is type(d[0]) for h, d in zip(hinted, domains)):
+        if all(h is not None for h in hinted) and all(type(h) is type(d[0]) for h, d in zip(hinted, pinned)):
             inputs = [hinted] + inputs
         picked = []
         for values in inputs:

@@ -927,6 +927,38 @@ class Enums(unittest.TestCase):
                 [v] = cargo_rattle._st_one_crate(job, "c", [weigh], types)
             self.assertEqual(v.verdict, wanted, v.why)
 
+    def test_unsupported_arms_do_not_spend_the_input_budget(self):
+        # The first three values of each argument are Ok with an enum payload.
+        # No all-Err tuple fits in the first sixty combinations before filtering.
+        args = ", ".join(f"{p}: Result<Amount, u8>" for p in "abcd")
+        source = self.AMOUNT + f"pub fn weigh({args}) -> u8 ensures {{ ⊤ }} {{ 0 }}\n"
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        weigh = next(f for f in functions if f.name == "weigh")
+        types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums(source))
+        for refused, wanted in (((), "loose"), (("_in",), "open"), (("_w",), "open")):
+            check = fake_checker(refused=("strength_canary_det", "_det", "_no") + refused)
+            with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+                [v] = cargo_rattle._st_one_crate(job, "c", [weigh], types)
+            self.assertEqual(v.verdict, wanted, v.why)
+            if wanted == "loose":
+                self.assertEqual(v.witness[0], (("Err", 0),) * 4)
+
+    def test_an_unwritable_round_does_not_discard_another_round(self):
+        source = "pub enum E { A, B }\npub fn f(x: [E; N]) -> u8 ensures { ⊤ } { 0 }\n"
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        functions, _ = cargo_rattle._st_functions(source, root)
+        # An empty array has a literal in the logic even when its elements do not.
+        for sizes in ([0, 1], [1, 0]):
+            types = cargo_rattle._StTypes({}, [], {"N": sizes}, enums=cargo_rattle._st_enums(source))
+            check = fake_checker(refused=("strength_canary_det", "_det", "_no"))
+            with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+                [v] = cargo_rattle._st_one_crate(job, "c", functions, types)
+            self.assertEqual(v.verdict, "loose", v.why)
+            self.assertEqual(v.witness[0], ([],))
+
     def test_pair_payloads_vary_both_fields_within_the_same_budget(self):
         enums = cargo_rattle._st_enums("enum Quote { Line(u8, i8, ), Empty, Tax(u16) }")
         types = cargo_rattle._StTypes({}, [-1, 255, 256], enums=enums)
@@ -1269,6 +1301,50 @@ pub fn keep(x: Quote) -> Quote
         witness = found["quote"]["witness"]
         self.assertEqual({witness["first"], witness["second"]},
                          {"result = Quote::Line(0, false)", "result = Quote::Line(0, true)"})
+
+    def test_an_unsupported_payload_does_not_hide_the_other_arm(self):
+        rows = self.verdicts("""#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy, Drop)]
+pub enum Amount { Missing, Units(u8) }
+
+#[total]
+pub fn optional(x: Option<Amount>) -> u8
+    ensures { ⊤ }
+{ 0 }
+
+#[total]
+pub fn recover(x: Result<Amount, u8>) -> u8
+    requires { x ≢ Err 0 }
+    ensures { ⊤ }
+{ 0 }
+
+#[total]
+pub fn success(x: Result<u8, Amount>) -> u8
+    ensures { ⊤ }
+{ 0 }
+
+#[total]
+pub fn present(x: Option<Amount>) -> u8
+    requires { x ≢ None }
+    ensures { ⊤ }
+{ 0 }
+
+#[total]
+pub fn constant(x: Option<Amount>) -> u8
+    requires { x ≢ None }
+    ensures { result ≡ 0 }
+{ 0 }
+""")
+        found = {row["function"]: row for row in rows}
+        self.assertEqual(len(rows), 5)
+        for name, value in (("optional", "None"), ("recover", "Err(1)"), ("success", "Ok(0)")):
+            self.assertEqual(found[name]["verdict"], "loose", found[name])
+            self.assertEqual(found[name]["witness"]["inputs"], "x = " + value)
+        self.assertEqual(found["present"]["verdict"], "open", found)
+        self.assertIsNone(found["present"]["witness"])
+        self.assertIn("Amount", found["present"]["why"])
+        self.assertEqual(found["constant"]["verdict"], "fixed", found)
 
     def test_exact_inputs_survive_the_bounded_product(self):
         inputs = self.loose_input('''#![targets("x86_64-linux")]

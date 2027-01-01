@@ -746,7 +746,9 @@ pub fn halve(a: u32) -> u32
 for each function.
 
 An input can be a `Result`, too. If only `Err(1)` meets `requires`, both proposed outcomes must keep the
-contract on `Err(1)`, not just on some error. This needs a payload the command can write in a clause.
+contract on `Err(1)`, not just on some error. The command skips inputs it cannot describe in a
+clause. For example, it can still try `None` for `Option<Amount>` when it cannot write the payload
+of `Some`. If `requires` rules out `None`, that example cannot be used.
 
 For an enum result, `strength` can try unit variants and variants with one or two fields, each an
 integer or a `bool`. For example, `Quote::Line(0, false)` and `Quote::Line(0, true)` can show that a
