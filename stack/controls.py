@@ -536,10 +536,7 @@ CONTROLS = [
      "self.color = color(value).or(self.color)",
      "self.color = color(value)",
      "style::a_value_it_does_not_know_is_skipped"),
-    ("ui-terminal", "ui-terminal/src/width.rs",
-     "let toned = tone(c) && char_width(first) == 2;",
-     "let toned = false && tone(c);",
-     ("fields::keys_move_and_delete_whole_characters", "width::what_is_drawn_as_one_is_one_cluster")),
+    ('ui-terminal', 'ui-terminal/src/width.rs', 'let toned = tone(c) && within(TONED, last);', 'let toned = false && tone(c) && within(TONED, last);', ('fields::keys_move_and_delete_whole_characters', 'width::what_is_drawn_as_one_is_one_cluster', 'width::emoji_of_narrow_characters_are_one_cluster_too')),
     ("ui-terminal", "ui-terminal/src/fields.rs",
      "given(node) != self.from",
      "given(node) == self.from",
@@ -594,10 +591,7 @@ CONTROLS = [
     ("ui-terminal", "ui-terminal/src/layout.rs",
      "                _ if self.measuring => {}\n", "",
      "layout::a_caption_is_laid_out_once_at_each_level"),
-    ("ui-terminal", "ui-terminal/src/paint.rs",
-     "if x > 0 && !(row[x - 1].lead.is_ascii_graphic() || row[x - 1].lead == ' ') {",
-     "if x > 0 && row[x - 1].lead == TAIL {",
-     "paint::the_terminal_shows_the_new_frame_whatever_it_showed"),
+    ('ui-terminal', 'ui-terminal/src/paint.rs', 'if x > 0 && !steady(&row[x - 1]) {', 'if x > 0 && row[x - 1].lead == TAIL && !steady(&row[x - 1]) {', ('paint::the_terminal_shows_the_new_frame_whatever_it_showed', 'paint::a_character_with_marks_never_moves_what_follows_it')),
     ("ui-terminal", "ui-terminal/src/paint.rs",
      "if old.is_none_or(|old| !looks(&old.rows[y]).eq(looks(row))) {",
      "if old.is_none_or(|old| looks(&old.rows[y]).eq(looks(row)) || true) {",
@@ -11064,6 +11058,9 @@ CONTROLS = [
     ('ui', 'ui/src/a11y.rs', '!(matches!(first, "none" | "presentation") && focus_index(node).is_some())', 'true', 'a11y::what_can_have_the_focus_keeps_its_role_under_presentation'),
     ('ui', 'ui/src/lint.rs', '"{" | ";" | "=" | "," | "(" | "["', '"{" | "}" | ";" | "=" | "," | "(" | "["', 'lint::a_hook_handed_to_what_a_block_gives_is_not_called'),
     ('ui', 'ui/src/format.rs', 'attr_line.len() + brace <= WIDTH', 'attr_line.len() + 0 * brace <= WIDTH', 'format::an_element_without_children_counts_the_brace_that_closes_it'),
+    ('ui-terminal', 'ui-terminal/src/width.rs', 'let joined = last == JOINER && emoji(first) && emoji(c);', 'let joined = last == JOINER && char_width(c) == 2 && (emoji(first) || emoji(c) || true);', 'width::emoji_of_narrow_characters_are_one_cluster_too'),
+    ('ui-terminal', 'ui-terminal/src/fields.rs', 'clusters(line).take(column).map(str::len).sum::<usize>()', 'line.char_indices().nth(column).map_or(line.len(), |(at, _)| at)', 'fields::up_and_down_never_part_a_character_from_its_marks'),
+    ('ui-terminal', 'ui-terminal/src/paint.rs', 'cell.marks.is_empty() && (', 'true && (', 'paint::a_character_with_marks_never_moves_what_follows_it'),
 ]
 
 
