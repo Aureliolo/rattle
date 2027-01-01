@@ -142,17 +142,21 @@ fn is_main(item: Item<'_>) -> bool {
         && !has_attribute(item, "cfg_attr")
 }
 
+/// Whether `items` or a module written out among them declares an allocator that no condition can leave out.
 #[never_panics]
 #[unconfined]
 fn has_allocator(items: List<'_, Item<'_>>) -> bool {
-    for item in (0..items.len()).filter_map(|at| items.get(at)) {
-        if has_attribute(item, "global_allocator") && !has_attribute(item, "cfg") {
-            return true;
-        }
-        if let ItemKind::Module { items: Some(inner), .. } = item.kind()
-            && has_allocator(inner)
-        {
-            return true;
+    // A list instead of a recursion, since a source may nest its modules deeply.
+    let mut open = Vec::new();
+    open.push(items);
+    while let Some(items) = open.pop() {
+        for item in (0..items.len()).filter_map(|at| items.get(at)) {
+            if has_attribute(item, "global_allocator") && !has_attribute(item, "cfg") {
+                return true;
+            }
+            if let ItemKind::Module { items: Some(inner), .. } = item.kind() {
+                open.push(inner);
+            }
         }
     }
     false
