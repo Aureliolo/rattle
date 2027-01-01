@@ -310,6 +310,19 @@ fn following_a_link_in_a_label_leaves_the_box_alone() {
 }
 
 #[test]
+fn a_radio_hidden_on_focus_is_not_picked() {
+    let page = |hidden| el("div", &[], vec![
+        input(&[("type", "radio"), ("name", "n")]),
+        el("div", if hidden { &[("hidden", "")] } else { &[] }, vec![
+            input(&[("type", "radio"), ("name", "n"), ("data-on-focus", "page 1"), ("data-on-input", "r")]),
+        ]),
+    ]);
+    let mut s = start(vec![page(false), page(true)]);
+    press(&mut s, &["Tab", "ArrowDown"]);
+    assert_eq!(s.state().log, ["page 1:focus"]);
+}
+
+#[test]
 fn one_radio_button_of_a_group_is_checked() {
     let radio = |value: &str, checked: bool| {
         let mut attrs = vec![("type", "radio"), ("name", "n"), ("value", value), ("data-on-input", "r")];
@@ -321,6 +334,12 @@ fn one_radio_button_of_a_group_is_checked() {
     assert_eq!(session.state().log, ["r:input=b"]);
     assert_eq!(text(&mut session), "( )(*)\n(*)");
     assert_eq!(session.focus(), Some(&vec![1]));
+
+    // The arrow keys skip options in a hidden section in either direction.
+    let hidden = el("div", &[("hidden", "")], vec![radio("courier", false)]);
+    let mut session = one(vec![radio("post", true), hidden, radio("pickup", false)]);
+    press(&mut session, &["Tab", "ArrowDown", "ArrowUp"]);
+    assert_eq!(session.state().log, ["r:input=pickup", "r:input=post"]);
 }
 
 #[test]

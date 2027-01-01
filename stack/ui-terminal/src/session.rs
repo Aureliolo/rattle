@@ -535,10 +535,16 @@ impl<A: App> Session<A> {
 
     fn next_radio(&mut self, path: &Path, forward: bool) -> Result<(), Runaway> {
         let mut group = self.radios(path);
-        group.retain(|path| !disabled(self.runtime.shown(), path));
+        self.arrange();
+        let drawn = self.page.as_ref().map(Page::drawn).unwrap_or_default();
+        group.retain(|path| drawn.binary_search(&path).is_ok() && !disabled(self.runtime.shown(), path));
         if let Some(next) = next_focus(&group, Some(path), !forward).filter(|next| next != path) {
             self.set_focus(Some(next))?;
-            if let Some(path) = self.focus.clone() {
+            // A focus handler may just have hidden this choice.
+            self.arrange();
+            if let Some(path) = self.focus.clone()
+                && self.page.as_ref().is_some_and(|page| page.drawn().binary_search(&&path).is_ok())
+            {
                 self.click(&path, 0, 0)?;
             }
         }
