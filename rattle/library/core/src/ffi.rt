@@ -3,6 +3,9 @@
 
 //! Types for `extern "C"` and `extern "Rust"`.
 
+// These names are C's, as in Rust's `core::ffi`.
+#![allow(non_camel_case_types)]
+
 mod function;
 
 use crate::ptr::NonNull;
