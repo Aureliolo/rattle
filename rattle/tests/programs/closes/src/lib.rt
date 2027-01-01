@@ -1,10 +1,10 @@
 // Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the default tactic `auto` of this branch closes, with no help: `proofs/` turns `auto` on and has no
-//! lemma. The list is what `auto` of `main` proves, and another release line may close more or less. A change of a rule set in `library/core/specs/Lemmas/Auto.antt` that costs a goal fails here,
-//! and the error names the goal. Don't mend such a failure by adding a lemma or a rule to this package: the
-//! goals stand for code outside this repository, which has none.
+//! What the default tactic `auto` closes with no help: `proofs/` turns `auto` on and has no lemma. A change of a
+//! rule set in `library/core/specs/Lemmas/Auto.antt` that costs a goal fails here, and the error names the goal.
+//! Don't mend such a failure by adding a lemma or a rule to this package: the goals stand for code outside this
+//! repository, which has none.
 
 #![targets("x86_64-linux")]
 
