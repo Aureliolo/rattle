@@ -1150,6 +1150,7 @@ fn main() {
 ## 6. Test it
 
 ```sh
+cd "$REPO"
 stack/test.sh guide                  # the 25 tests, with rustc
 python3 -B stack/controls.py guide   # plant one bug at a time; the named test must fail
 python3 -B stack/guide/test.py       # this guide, and the real program, end to end
