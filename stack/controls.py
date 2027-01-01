@@ -11061,6 +11061,7 @@ CONTROLS = [
     ('ui-terminal', 'ui-terminal/src/width.rs', 'let joined = last == JOINER && emoji(first) && emoji(c);', 'let joined = last == JOINER && char_width(c) == 2 && (emoji(first) || emoji(c) || true);', 'width::emoji_of_narrow_characters_are_one_cluster_too'),
     ('ui-terminal', 'ui-terminal/src/fields.rs', 'clusters(line).take(column).map(str::len).sum::<usize>()', 'line.char_indices().nth(column).map_or(line.len(), |(at, _)| at)', 'fields::up_and_down_never_part_a_character_from_its_marks'),
     ('ui-terminal', 'ui-terminal/src/paint.rs', 'cell.marks.is_empty() && (', 'true && (', 'paint::a_character_with_marks_never_moves_what_follows_it'),
+    ('ui-live', 'ui-live/src/live.js', 'getAttribute.call(field.form, "id")', 'field.form.getAttribute("id")', 'the_script_of_the_page_passes_its_own_tests'),
 ]
 
 
