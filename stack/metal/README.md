@@ -29,7 +29,11 @@ exits 1. There is no CPU fallback.
 ## What has been checked
 
 On 2026-12-30 all six tests and the example passed on an Apple M4 Pro with
-macOS 26.5.2 (25F84) and rustc 1.100.1. No other Mac has run it.
+macOS 26.5.2 (25F84) and rustc 1.100.1. On 2027-01-01 they passed on
+[four more Macs](https://github.com/rattle-foundation/rattle/pull/1676#pullrequestreview-6585869712):
+an M4 Pro with macOS 15.3.1, an M1 Pro with macOS 26.2 and two of GitHub's,
+one with Apple silicon and macOS 26.7.3, the other with an Intel processor,
+a virtual GPU and macOS 15.8.3. No Intel Mac with its own GPU has run it.
 
 The portable tests also ran on Linux. They check empty and unequal inputs,
 group counts, wraparound, build and runtime errors and a deliberately
