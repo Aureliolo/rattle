@@ -1090,9 +1090,10 @@ fn an_address_value_that_adds_or_swallows_a_recipient_is_refused() {
         "Jane <jane@example.com <eve@example.org>",
         "jane@example.com Eve <eve@example.org>",
         "jane@example.com eve@example.org",
-        // `:;` ends an empty group, and these hold an address.
+        // `:;` ends a group of nobody, not an address.
         "Jane <jane@example.com>:;",
         "Jos\u{e9} <jose@example.com>:;",
+        "Jos\u{e9} <jose@example.com> (work):;",
         "jane@example.com:;",
     ] {
         for part in ["From", "To", "Cc"] {

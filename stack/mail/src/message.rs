@@ -469,8 +469,9 @@ fn is_one_address(value: &str) -> bool {
     // An address without brackets was read; the brackets were closed.
     let (mut bare, mut closed) = (false, false);
     let mut last = ' ';
-    let group = value.strip_suffix(":;");
-    let mut chars = group.unwrap_or(value).chars();
+    // `name:;` is a group of nobody: a name, never an address.
+    let (value, group) = value.strip_suffix(":;").map_or((value, false), |name| (name, true));
+    let mut chars = value.chars();
     while let Some(c) = chars.next() {
         let before = std::mem::replace(&mut last, c);
         match c {
@@ -500,9 +501,7 @@ fn is_one_address(value: &str) -> bool {
             _ => {}
         }
     }
-    // `:;` ends an empty group, so no address stands before it.
-    let empty = !bare && !closed;
-    !quoted && !literal && !angle && comments == 0 && (group.is_none() || empty)
+    !quoted && !literal && !angle && comments == 0 && !(group && (bare || closed))
 }
 
 /// Whether no domain literal `[...]` of `value` holds a quote, a parenthesis, an angle or square bracket
