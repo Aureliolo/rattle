@@ -44,7 +44,7 @@ The Lean model stays the reference until the AnTT one replays the same recording
 All 35 rows of `cases.tsv` replay by `refl` (22 integer rows, 5 branches and 8 loads and stores). They cover 21 of the 25 forms in `Exec`.
 There is no row for `subImm`, `subsImm`, `ret` or `ubfm`. The tests in `Ubfm.antt` check both directions of the unsigned bitfield operation.
 A wrong rule is found when `wsub` is turned into an addition.
-One more row, `CasesEmu.antt`, was recorded under an emulator (qemu-user), not on a chip: a `subs` of equal values, where only the carry-in of a subtraction sets C. The 35 rows hold no such case, and without it a model that ignored the carry-in was accepted.
+Seven more rows, in `CasesEmu.antt`, were recorded under an emulator (qemu-user), not on a chip. One is a `subs` of equal values, where only the carry-in of a subtraction sets C: the 35 rows hold no such case, and without it a model that ignored the carry-in was accepted. Six are of `sub` with a shifted immediate, `ldur` and `stur`, which have no row from a chip yet.
 The recordings for further forms come from `inputs.py` and `record.c` and need the comparison on a chip (`a64-compare`),
 which the AnTT model has no reader for yet. The next step for person 1 is the remaining forms of `Exec` (shifts, signed bitfields, multiplication, selects, partial loads
 and stores, the extended-register forms, `tbz`, logical immediates), each with its Lean test ported; for person 2 the whole of `ExecFloat` and `Float`.

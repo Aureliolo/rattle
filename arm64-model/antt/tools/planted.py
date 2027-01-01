@@ -13,6 +13,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
 # (name, file, old, new, module that must be refused); a file starting with "+" is a module copied in from tools/plants/.
 PLANTS = [
+    ("sub with a shifted immediate does not shift", "src/Exec.antt", "(wsub (readRegSP s rn) (imm * 4096))", "(wsub (readRegSP s rn) imm)", "CasesEmu"),
+    ("the offset of ldur is not sign-extended", "src/Exec.antt", "(readMem s (wadd (readRegSP s rn) (sext 9 imm)))", "(readMem s (wadd (readRegSP s rn) imm))", "CasesEmu"),
+    ("the offset of stur is not sign-extended", "src/Exec.antt", "(wadd (readRegSP s rn) (sext 9 imm)) (readReg s rt)", "(wadd (readRegSP s rn) imm) (readReg s rt)", "CasesEmu"),
     ("the carry-in of addFlags is dropped", "src/Exec.antt", "ltb 18446744073709551615 (x + y + cin)", "ltb 18446744073709551615 (x + y)", "CasesEmu"),
     ("a byte of sum: add becomes sub", "src/SumCode.antt", "0x8b010000", "0xcb010000", None),
     ("a byte of sum: b.cs becomes b.cc", "src/SumCode.antt", "0x54000182", "0x54000183", None),
