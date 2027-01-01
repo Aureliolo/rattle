@@ -269,6 +269,7 @@ Projects by other people that we build with, test for, or learn from. Each keeps
 | [RattleView](https://github.com/lhassa8/rattleview) | A kit for writing native Mac apps in Rattle, in beta. Its Rattle code and its example apps are proved not to panic, overflow or run forever, and a tested Rust layer puts them on screen | Running its proofs, and 15 broken copies that have to be refused, with our compiler |
 | [rattlekit](https://github.com/ohernandezdev/rattlekit) | Editor support for VS Code, Neovim, Helix, Emacs, Zed and JetBrains, and a linter | Showing what `cargo rattle prove` says in the editor. It is optional there and still experimental |
 | [saadfikri's VS Code extension](https://github.com/saadfikri/rattle-mac) | Rattle in the editor, with its own language server | Bringing it together with [ours](https://github.com/rattle-foundation/vscode-rattle); saadfikri owns the language server |
+| [A64 Crosscheck](https://github.com/ethaenall/a64-crosscheck) | Checks ARM64 instructions against real processors | Checking on Linux and macOS that calls preserve the flags used by later branches |
 
 You build something with Rattle, or for it? [Open an issue](https://github.com/rattle-foundation/rattle/issues/new) or say hello on [Discord](https://discord.gg/AAUDYuWYb2).
 
