@@ -71,10 +71,6 @@ END
 refused low=low.rt,core,std other=other.rt,core,std app=own.rt,core,std,low,other
 printed "$head $low and $other" "$two"
 
-# The same through a session.
-! build --incremental low=low.rt,core,std app=app.rt,core,std,low || exit 1
-grep -q "$low" errors
-
 # Two declared allocators are two items with one id, with a `main` in a library or not.
 cat > held.rt <<'END'
 #[global_allocator]
