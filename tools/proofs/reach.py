@@ -81,6 +81,11 @@ class Plan:
         return bool(self.full or any(self.packages.values()) or self.rattle_packages)
 
 
+# Tests that a change of the compiler runs although no edge of the build graph leads from compiler/ to them: they are
+# built by the compiler as the prebuilt file build/rattle. This one says what the default tactic closes.
+FOR_THE_COMPILER = ("tests/programs/closes",)
+
+
 def make_plan(changed, tree_paths, has_build, full_reason=None):
     """`changed`: paths from `git diff --name-only`. `tree_paths`: every path of the new tree (to find workspaces).
     `has_build(dir)`: does the folder have a BUILD file in the new tree."""
@@ -117,6 +122,8 @@ def make_plan(changed, tree_paths, has_build, full_reason=None):
             elif ws == RATTLE:
                 plan.rattle_packages.add(pkg)
                 plan.packages[RATTLE].add(pkg)
+                if pkg == "compiler" or pkg.startswith("compiler/"):
+                    plan.packages[RATTLE].update(p for p in FOR_THE_COMPILER if has_build(f"{RATTLE}/{p}"))
             else:
                 plan.packages[ws].add(pkg)
     return plan

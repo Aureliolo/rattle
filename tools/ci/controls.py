@@ -2727,6 +2727,9 @@ CONTROLS = [
     # The controls run side by side and share one folder for temporary files.
     (CI + "controls.py", "env=dict(os.environ, " + "TMPDIR=own)", "env=dict(os.environ)", "test_controls_choice",
      "test_each_control_has_a_folder_for_temporary_files_of_its_own"),
+    # A change of the compiler no longer runs what the default tactic closes: no edge of the build graph leads there.
+    ("tools/proofs/reach.py", 'plan.packages[RATTLE].update(p for p in FOR_THE_COMPILER if has_build(f"{RATTLE}/{p}"))', "pass",
+     "test_reach", "test_a_change_of_the_compiler_runs_what_the_default_tactic_closes"),
     # The comparison before a release misses a package that no longer passes, or starts packages on a full disk.
     ("tools/packages/crater.py", 'if x["verdict"] == "ok" and y["verdict"] != "ok":', 'if x["verdict"] != "ok" and y["verdict"] != "ok":',
      "test_crater", ("test_only_what_changed_with_the_first_open_goal", "test_a_second_run_asks_only_what_is_open")),
