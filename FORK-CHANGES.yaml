@@ -677,7 +677,7 @@ files:
   - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt", "change": "edited", "why": "Give each_index only its measure (#443)"}
   - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Lib.antt", "change": "edited", "why": "Check that each_index still owes a smaller measure but no invariant goals (#443)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Show when a total loop needs only a measure and which level arguments to use (#443)"}
-  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Exercise loop measures alone, a missing fact, mixed fields and a typo (#443). Check default equality proofs, missing Result and range guarantees, and operand order for Poll and one-sided ranges (#452)"}
+  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Exercise loop measures alone, a missing fact, mixed fields and a typo (#443). Check default equality proofs, missing Result and range guarantees, and operand order for Poll, one-sided ranges and ManuallyDrop (#452)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/builder.rt", "change": "edited", "why": "Share the test for the claim level with the loop hint (#443)"}
   - {"path": "rattle/logic/generated/src/Terms.antt", "change": "edited", "why": "`sixteen_bytes`, which stands for sixteen bytes of a quoted text (#453)"}
   - {"path": "rattle/compiler/proving/quote/src/bodies.rt", "change": "edited", "why": "Quote sixteen bytes in a row as one number, so that a long text nests less deep (#453)"}
@@ -1452,7 +1452,7 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/generics/exact_clones.rt", "change": "edited", "why": "Record the Clone witness of each ExactClone law (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants/Futures.antt", "change": "edited", "why": "Give invariants for the loops over laws and forwarded calls (#1097), and for the one loop of `law_path` (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants for passing the laws of a returned future (#1097)"}
-  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097), nor does a generic associated type (#1379). Explain termination and panic conditions for derived equality, including one-sided and inclusive ranges (#452)"}
+  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097), nor does a generic associated type (#1379). Explain termination and panic conditions for derived equality, including ranges and ManuallyDrop (#452)"}
   - {"path": "rattle/compiler/proving/validation/src/futures.rt", "change": "edited", "why": "Write a future that a real type shows with the types and tables that it is passed (#1379)"}
   - {"path": "antt/kernels/proved/kernel/src/advice/door.rs", "change": "edited", "why": "The table keyed by an id has groups of pages, so one far id takes little memory"}
   - {"path": "rattle/compiler/driver/files/BUILD.bazel", "change": "edited", "why": "Exports `src/disk.rt` to the test of what a step keeps of the files that it read"}
