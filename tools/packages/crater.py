@@ -519,8 +519,8 @@ def judge(entry, out, expected_sha, container_failed=None):
     row["steps"] = out["steps"]
     row["peak_memory_bytes"] = out.get("peak_memory_bytes", 0)
     row["verdict"] = "ok" if row["sha256_ok"] and all(s["verdict"] == "ok" for s in out["steps"].values()) and len(out["steps"]) == 3 else "refused"
-    # every step is run and said, so a step that is missing after one that passed was cut off with the container
-    gone = next((b for a, b in zip(STEPS, STEPS[1:]) if out["steps"].get(a, {}).get("verdict") == "ok" and b not in out["steps"]), None)
+    # every step is run and said, also after one that failed, so a step that is missing was cut off with the container
+    gone = next((name for name in STEPS if name not in out["steps"]), None)
     if not row["sha256_ok"]:
         row["verdict"], row["cause"] = "sha256", "the archive's hash is not the index's"
     elif gone:
@@ -745,6 +745,11 @@ def described(row):
     return "%s: %s" % (row["verdict"], clean(row.get("cause", "")))
 
 
+def reason(row):
+    """What tells two failures apart. Each open goal has the same cause, so the first one of each step counts too."""
+    return row.get("summary"), row["verdict"], row.get("cause"), [row.get("steps", {}).get(name, {}).get("goal") for name in STEPS]
+
+
 def changes(old, new, names):
     """What the new compiler does otherwise than the old one, and nothing else. Returns (text, how many packages are
     refused by the new one that the old one passed, how many have no result on a side)."""
@@ -756,7 +761,7 @@ def changes(old, new, names):
             lost.append("- %s %s: %s" % (clean(name), clean(y["version"]), described(y)))
         elif x["verdict"] != "ok" and y["verdict"] == "ok":
             gained.append("- %s %s" % (clean(name), clean(y["version"])))
-        elif (x.get("summary"), x["verdict"], x.get("cause")) != (y.get("summary"), y["verdict"], y.get("cause")):
+        elif reason(x) != reason(y):
             other.append("- %s %s: before %s\n  now %s" % (clean(name), clean(y["version"]), described(x), described(y)))
     missing = sorted(n for n in names if n not in old or n not in new)
     lines = []

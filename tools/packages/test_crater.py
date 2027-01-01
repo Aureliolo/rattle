@@ -265,6 +265,8 @@ class OutputTests(unittest.TestCase):
         cut = self.text().split(self.M + " STEP prove")[0]
         row = crater.judge({"name": "x", "vers": "0.1.0"}, crater.parse_output(cut, self.M), "a" * 64)
         self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of prove"))
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, {"sha256": "a" * 64, "steps": {"check": {"rc": 1, "log": "error: no"}}}, "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of build"))
 
     def test_wrong_hash(self):
         out = crater.parse_output(self.text(), self.M)
@@ -445,6 +447,12 @@ class BetweenTests(unittest.TestCase):
                              "steps": {"prove": {"verdict": "refused", "error": ["", cause]}}}
         text, lost, missing = crater.changes([row("prove: unproved-goal")], [row("prove: moved-value")], ["x"])
         self.assertEqual((lost, missing), (0, 0))
+        self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
+
+    def test_a_package_with_another_first_open_goal_is_told(self):
+        row = lambda goal: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": "ok/ok/refused", "cause": "prove: `_` has goals",
+                            "steps": {"prove": {"verdict": "refused", "error": ["", "`f` has goals"], "goal": goal}}}
+        text, _, _ = crater.changes([row("f-ends : x")], [row("g-overflow : y")], ["x"])
         self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
 
     def test_the_files_are_written_as_python_3_9_can(self):
