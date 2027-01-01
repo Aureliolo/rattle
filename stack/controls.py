@@ -4752,11 +4752,7 @@ CONTROLS = [
     ("migrate", "migrate/src/run.rs",
      "applied_at: now };", "applied_at: now.saturating_mul(0) };",
      ("the_time_applied_is_recorded", "a_migration_added_later_is_applied_alone")),
-    ("migrate", "migrate/src/split.rs",
-     "'\\'' | '\"' => {", "'\"' => {",
-     ("a_semicolon_in_a_string_does_not_end_a_statement", "what_cannot_be_split_safely_is_refused",
-      "sql_that_cannot_run_as_a_migration_is_found_before_anything_runs",
-      "strings_are_joined_over_a_line_end_only_without_a_block_comment")),
+    ('migrate', 'migrate/src/split.rs', '\'\\\'\' | \'"\' => {', '\'"\' => {', ('a_semicolon_in_a_string_does_not_end_a_statement', 'what_cannot_be_split_safely_is_refused', 'sql_that_cannot_run_as_a_migration_is_found_before_anything_runs', 'strings_are_joined_over_a_line_end_only_without_a_block_comment', 'a_semicolon_inside_a_statement_does_not_end_it')),
     ("migrate", "migrate/src/split.rs",
      "'$' => return Err(", "'$' if false => return Err(",
      "what_cannot_be_split_safely_is_refused"),
@@ -4793,9 +4789,7 @@ CONTROLS = [
     ("migrate", "migrate/src/split.rs",
      ".replace(['\\n', '\\r'], \" \")", ".replace(['\\n', '\\r', '\\x0b'], \" \")",
      "strings_are_joined_over_a_line_end_only_without_a_block_comment"),
-    ("migrate", "migrate/src/backend.rs",
-     'Err(e) if e == format!("no table {TABLE}") => return Ok(Vec::new()),', "",
-     "status_gives_the_version_and_the_pending_migrations_without_writing"),
+    ('migrate', 'migrate/src/backend.rs', 'Err(e) if e == format!("no table {TABLE}") => return Ok(Vec::new()),', '', ('status_gives_the_version_and_the_pending_migrations_without_writing', 'a_semicolon_inside_a_statement_does_not_end_it')),
     # migrate: a step begins READ COMMITTED
     ("migrate", "migrate/src/backend.rs",
      'const BEGIN_POSTGRES: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";', 'const BEGIN_POSTGRES: &str = "BEGIN";',
@@ -10782,6 +10776,9 @@ CONTROLS = [
     ('lsp', 'lsp/src/uses.rs', 'if source.is_partial && tokens(&source, name).next().is_some() {', 'if false {', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
     ('lsp', 'lsp/src/source.rs', 'self.is_partial.set(self.is_partial.get() || left < n);', '', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
     ('lsp', 'lsp/src/source.rs', 'self.is_partial.set(self.is_partial.get() || at < end);', '', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
+    ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if blocks == 0 => {", 'a_semicolon_inside_a_statement_does_not_end_it'),
+    ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if parens == 0 => {", 'a_semicolon_inside_a_statement_does_not_end_it'),
+    ('migrate', 'migrate/src/split.rs', '} else if is("case") {', '} else if false {', 'a_semicolon_inside_a_statement_does_not_end_it'),
 ]
 
 
