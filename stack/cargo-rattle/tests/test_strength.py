@@ -822,13 +822,52 @@ class Made(unittest.TestCase):
 
     def test_results_and_enums(self):
         types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums("enum E { A, B }\nenum F { C(u32) }\nenum G { D, H(u8) }"))
-        self.assertEqual(types.enums, {"E": ["A", "B"], "G": ["D"]})
+        self.assertEqual(types.enums, {"E": ["A", "B"], "F": [("C", "u32")], "G": ["D", ("H", "u8")]})
         values = types.values("Result<u32, E>")
         self.assertEqual(types.code("Result<u32, E>", values[0]), "Ok(0u32)")
         self.assertEqual(types.code("Result<u32, E>", values[-1]), "Err(E::B)")
 
 
 class Enums(unittest.TestCase):
+    def test_integer_variants_share_the_six_places_and_keep_their_type(self):
+        source = "pub enum Quantity { UpTo(u8), Unlimited, Shift( i16, ), Other(bool) }"
+        types = cargo_rattle._StTypes({}, [-2, 73, 256], enums=cargo_rattle._st_enums(source))
+        values = types.values("Quantity")
+        self.assertEqual(len(values), 6)
+        self.assertEqual([types.code("Quantity", v) for v in values[:3]],
+                         ["Quantity::UpTo(73u8)", "Quantity::Unlimited", "Quantity::Shift(-2i16)"])
+        self.assertEqual([cargo_rattle._st_show(v) for v in values[:3]],
+                         ["Quantity::UpTo(73)", "Quantity::Unlimited", "Quantity::Shift(-2)"])
+        self.assertEqual(len(set(values)), 6)
+        self.assertTrue(cargo_rattle._st_has_call(("Ok", values[0])))
+        self.assertFalse(cargo_rattle._st_has_call(values[1]))
+        self.assertEqual(types.code("Option<Quantity>", ("Some", values[0])), "Some(Quantity::UpTo(73u8))")
+
+    def test_each_variant_gets_a_place_before_any_variant_gets_two(self):
+        enums = cargo_rattle._st_enums("enum E { A(u8), B(u8), C, D, E, F, G }")
+        types = cargo_rattle._StTypes({}, [255, 256], enums=enums)
+        self.assertEqual([types.code("E", v) for v in types.values("E")],
+                         ["E::A(255u8)", "E::B(255u8)", "E::C", "E::D", "E::E", "E::F"])
+
+    def test_unsupported_payloads_do_not_become_unit_variants(self):
+        enums = cargo_rattle._st_enums("enum Generic<T> { A(T) } enum Pair { X(u8,u8), Y { value: u8 } } "
+                                       "enum Mixed { Empty, Flag(bool), Next(Box<Mixed>), Z(), Ref(&u8) }")
+        self.assertEqual(enums, {"Mixed": ["Empty"]})
+        with self.assertRaises(cargo_rattle._StNoValues):
+            cargo_rattle._StTypes({}, [], enums=enums).values("Pair")
+
+    def test_two_payloads_need_a_proof_that_they_differ(self):
+        source = "pub enum Count { Units(u8) }\npub fn any() -> Count { Count::Units(0) }\n"
+        job, root = job_for(source)
+        self.addCleanup(shutil.rmtree, root.parent, True)
+        [f], _ = cargo_rattle._st_functions(source, root)
+        types = cargo_rattle._StTypes({}, [], enums=cargo_rattle._st_enums(source))
+        for refused, wanted in (((), "loose"), (("_apart",), "open")):
+            check = fake_checker(refused=("strength_canary_det", "_det", "_no") + refused)
+            with mock.patch.object(cargo_rattle._Strength, "check_crate", check):
+                [v] = cargo_rattle._st_one_crate(job, "c", [f], types)
+            self.assertEqual(v.verdict, wanted, v.why)
+
     def test_a_crate_reads_its_own_enum_and_no_name_with_two_meanings(self):
         others = {}
         merge = cargo_rattle._st_merge_enums
@@ -945,7 +984,7 @@ def real_compiler():
 
 @unittest.skipUnless(real_compiler(), "no compiler package with a proof kit in $RATTLE_COMPILER")
 class RealCompiler(unittest.TestCase):
-    def loose_input(self, source):
+    def verdicts(self, source):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
             (package / "src").mkdir()
@@ -956,10 +995,44 @@ class RealCompiler(unittest.TestCase):
                                   "--compiler", real_compiler()], cwd=package, capture_output=True, text=True,
                                  encoding="utf-8", timeout=1800, check=False)
             self.assertEqual(run.returncode, 101, run.stderr)
-            [row] = map(json.loads, run.stdout.splitlines())
-            self.assertEqual(row["verdict"], "loose", row)
-            self.assertEqual({row["witness"]["first"], row["witness"]["second"]}, {"result = 0", "result = 1"})
-            return row["witness"]["inputs"]
+            return list(map(json.loads, run.stdout.splitlines()))
+
+    def loose_input(self, source):
+        [row] = self.verdicts(source)
+        self.assertEqual(row["verdict"], "loose", row)
+        self.assertEqual({row["witness"]["first"], row["witness"]["second"]}, {"result = 0", "result = 1"})
+        return row["witness"]["inputs"]
+
+    def test_one_variant_can_give_two_different_results(self):
+        rows = self.verdicts("""#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy, Drop)]
+pub enum Count { Units(u8) }
+
+#[derive(Clone, Copy, Drop)]
+pub enum Pair { Both(u8, u8) }
+
+#[total]
+pub fn choose() -> Count
+    ensures { ⊤ }
+{ Count::Units(0) }
+
+#[total]
+pub fn keep(x: Count) -> Count
+    ensures { result ≡ x }
+{ x }
+
+#[total]
+pub fn unsupported() -> Pair
+    ensures { ⊤ }
+{ Pair::Both(0, 1) }
+""")
+        self.assertEqual(len(rows), 3)
+        found = {row["function"]: row for row in rows}
+        self.assertEqual({name: row["verdict"] for name, row in found.items()},
+                         {"choose": "loose", "keep": "fixed", "unsupported": "open"}, found)
+        witness = found["choose"]["witness"]
+        self.assertEqual({witness["first"], witness["second"]}, {"result = Count::Units(0)", "result = Count::Units(1)"})
 
     def test_exact_inputs_survive_the_bounded_product(self):
         inputs = self.loose_input('''#![targets("x86_64-linux")]
