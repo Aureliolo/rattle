@@ -74,6 +74,31 @@ A browser tells of its keyboard only by showing less of the page. One that
 shrinks the page itself needs nothing more, and `keyboard` stays 0.
 [The safe area example](examples/safe_area.rs) has such a bar.
 
+## Links that open the app
+
+```rust
+use ui_state::app_links::AppLinks;
+use ui_web::opened;
+
+const LINKS: AppLinks<'static> = AppLinks::new(&["notes.example.org"], &["web+notes"]);
+
+opened::listen("opened")?; // once, as the app starts
+// ... and on each custom event "opened":
+if let Some(address) = opened::read(detail) {
+    history.open(&LINKS, &address)?; // or why it was refused
+}
+```
+
+The first address is the one the page was opened with, so the app starts at
+the page a link names; the server answers every page path with the app's HTML.
+An installed app hears of each later link too, in a browser that has
+`launchQueue`. Set `one_window` in its
+[`Links`](../ui-pwa/README.md) so that such a link goes to the open window,
+and `schemes` so that a `web+notes:` link opens the app at all.
+[`AppLinks`](../ui-state/README.md#links-that-open-the-app) decides which
+address is the app's, and refuses the rest. The address bar stays as it is.
+[The opened example](examples/opened.rs) shows where each link leads.
+
 ## Where the work happens
 
 - The app exports `ui_start` and calls `ui_web::start::<MyApp>(initial_state)`.

@@ -379,6 +379,7 @@ fn malformed_snapshots_do_not_start_an_app() {
 mod geo;
 mod js;
 mod notify;
+mod opened;
 mod safe_area;
 mod stream;
 mod typed;

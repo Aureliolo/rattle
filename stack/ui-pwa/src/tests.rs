@@ -307,3 +307,56 @@ fn a_held_folder_and_the_one_above_it_stay_where_they_are() {
     fs::rename(&inner, inner.with_extension("moved")).unwrap();
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_link_goes_to_the_open_window_when_asked() {
+    let mut links = Links::default();
+    links.one_window = true;
+    let text = linked_json(&Manifest::new("Notes"), &links);
+    assert!(text.ends_with(r#","launch_handler":{"client_mode":"focus-existing"}}"#), "{text}");
+}
+
+#[test]
+fn a_link_of_the_apps_scheme_opens_the_app() {
+    let mut links = Links::default();
+    links.schemes = vec!["web+notes".into(), "web+memo".into()];
+    let text = linked_json(&Manifest::new("Notes"), &links);
+    let handlers = concat!(
+        r#","protocol_handlers":[{"protocol":"web+notes","url":"./open?link=%s"},"#,
+        r#"{"protocol":"web+memo","url":"./open?link=%s"}]}"#
+    );
+    assert!(text.ends_with(handlers), "{text}");
+}
+
+#[test]
+fn a_scheme_no_browser_gives_a_site_is_refused_and_nothing_is_written() {
+    let dir = folder("scheme");
+    fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+    let app = Manifest::new("Notes");
+    let mut links = Links::default();
+    for bad in ["", "notes", "web+", "web+Notes", "WEB+notes", "web+notes2", "web+my-notes", "web+notes:", "https", "mailto"] {
+        links.schemes = vec!["web+notes".into(), bad.into()];
+        let refused = write_with_links(&dir, &app, &links, "index.html", &["index.html"]);
+        assert_eq!(refused, Err(LinksError::BadScheme { scheme: bad.into() }));
+    }
+    assert!(!dir.join(WORKER).exists() && !dir.join(MANIFEST).exists());
+    links.schemes = vec!["web+notes".into()];
+    write_with_links(&dir, &app, &links, "index.html", &["index.html"]).unwrap();
+    let none = write_with_links(&dir, &app, &links, "index.html", &[]);
+    assert_eq!(none, Err(LinksError::Pwa(PwaError::NoFiles)));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn without_links_both_ways_write_the_same_bytes() {
+    let dir = folder("no-links");
+    fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+    let app = Manifest::new("Notes");
+    let read = || [fs::read(dir.join(MANIFEST)).unwrap(), fs::read(dir.join(WORKER)).unwrap()];
+    write(&dir, &app, "index.html", &["index.html"]).unwrap();
+    let plain = read();
+    write_with_links(&dir, &app, &Links::default(), "index.html", &["index.html"]).unwrap();
+    assert_eq!(read(), plain);
+    assert_eq!(plain[0], app.to_json().into_bytes());
+    fs::remove_dir_all(&dir).unwrap();
+}
