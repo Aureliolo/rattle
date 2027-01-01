@@ -6,14 +6,14 @@ To run that check from the repository root use `python3 tools/ci/lean.py arm64-m
 
 ## Compiler and library
 
-Use the two artifacts from [rattle-macos-ci run 52394788325](https://github.com/rattle-foundation/rattle/actions/runs/52394788325)
+Use the `rattle-aarch64-macos` artifact from [rattle-macos-ci run 52394788325](https://github.com/rattle-foundation/rattle/actions/runs/52394788325)
 at commit `631d6848a021131ca9f3ddd9b4fa436f4c8cc915`. The downloads expire.
 The following SHA-256 values identify the extracted files, including saved copies.
 
 | Artifact | File | SHA-256 |
 | --- | --- | --- |
-| stage-a | rattle | `29e1426f7a8ff13d6cbcc75ccbcb3323a68c0d63a584337367e5529d00e3d8bd` |
-| libantt_facade | libantt_facade.dylib | `2b8dd1755dbd160479a3dd5e9bde44bc9db4d037873e15a8a7b0b60eeb177bac` |
+| rattle-aarch64-macos | rattle | `29e1426f7a8ff13d6cbcc75ccbcb3323a68c0d63a584337367e5529d00e3d8bd` |
+| rattle-aarch64-macos | libantt_facade.dylib | `2b8dd1755dbd160479a3dd5e9bde44bc9db4d037873e15a8a7b0b60eeb177bac` |
 
 ## Source and commands
 
