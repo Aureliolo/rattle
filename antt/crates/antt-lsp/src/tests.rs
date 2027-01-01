@@ -1986,9 +1986,16 @@ fn uris_and_paths() {
     assert_eq!(uri_to_path_for(there, true), "//server/share/a b.antt");
     assert_eq!(path_to_uri_for(&uri_to_path_for(there, true), true), there);
     // (no host name: it would name a device)
-    for device in ["file://./pipe/x", "file://%3F/C:/x", "file://a%5Cb/x"] {
+    for device in [
+        "file://./pipe/x",
+        "file://.%2Fpipe/x",
+        "file://%3F/C:/x",
+        "file://a%5Cb/x",
+    ] {
         assert_eq!(uri_to_path_for(device, true), device);
     }
+    // (elsewhere a drive letter is the name of a folder)
+    assert_eq!(uri_to_path_for("file:///C:/a.antt", false), "/C:/a.antt");
     assert_eq!(uri_to_path("untitled:Untitled-1"), "untitled:Untitled-1");
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
     assert_eq!(uri_to_path(&path_to_uri("/tmp/λ.antt")), "/tmp/λ.antt");
@@ -2033,6 +2040,8 @@ fn a_leading_double_slash_is_a_host_on_windows() {
         ("//x/b c.antt", "file:///x/b%20c.antt"),
         ("//", "file:///"),
         ("///a/b.antt", "file:///a/b.antt"),
+        // (no prefix of Windows here: these are the letters of a file's name)
+        (r"\\?\C:\f.antt", "file://%5C%5C%3F%5CC%3A%5Cf.antt"),
     ];
     let windows_cases = [
         (
@@ -2060,6 +2069,7 @@ fn a_leading_double_slash_is_a_host_on_windows() {
         (r"C:\d\..\..\f.antt", "file:///C%3A/f.antt"),
         (r"\\?\C:\d\f.antt", "file:///C%3A/d/f.antt"),
         (r"\\?\UNC\server\share\f.antt", "file://server/share/f.antt"),
+        (r"\\?\Volume{1}\f.antt", "file://%3F/Volume%7B1%7D/f.antt"),
     ];
     for (path, uri) in posix_cases {
         assert_eq!(path_to_uri_for(path, false), uri, "posix: {path}");

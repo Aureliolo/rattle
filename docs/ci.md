@@ -271,9 +271,8 @@ run (`tools/ci/bazel_select.py`, timings in `tools/ci/bazel_timings.json`). Noth
 
 The tests under `rattle/tests` run the compiler as a file (`//bazel:rattle`), so no reverse dependency leads from the compiler's
 sources to them. A change that builds its own compiler (`is_input` in `tools/ci/compiler.py`) therefore also takes
-`//tests/errors/...` and `//tests/language/...` (about 1,400 targets, about two shards more by the planner's times). All of
-`//tests` would be about 4,100 targets and ten shards, so a fault that only another folder of it shows is found by a run of
-everything.
+`//tests/errors/...` and `//tests/language/...`, and not all of `//tests`: a fault that only another folder of it shows is
+found by a run of everything.
 
 ### Proofs within the disk of a runner
 

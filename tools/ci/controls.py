@@ -1463,8 +1463,15 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
      "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
     # --- the folders that a command holds, told to what it starts: cut at the separator of PATH
-    ("stack/cargo-rattle/cargo-rattle", 'os.environ.get(LOCKED_ABOVE, "").split("\\n"):', 'os.environ.get(LOCKED_ABOVE, "").split(os.pathsep):',
-     "test_check_watch", "test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole"),
+    ("stack/cargo-rattle/cargo-rattle", "os.environ[LOCKED_ABOVE] = json.dumps(held)", "os.environ[LOCKED_ABOVE] = os.pathsep.join(held)",
+     "test_check_watch", ("test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole",
+                          "test_a_folder_with_a_line_break_in_its_name_is_told_to_the_programs_whole",
+                          "test_the_programs_that_a_command_starts_while_it_holds_the_lock_are_told_the_folder")),
+    # --- the proved kernel's recheck: what its script reads besides the proofs did not select it
+    (CI + "plan.py", "(logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts)/|bootstrap/steps\\.sh$", "(logic|reference|compiler/backend)/",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    (CI + "plan.py", '(model == "x86-model" and path.endswith(".antt"))', "False",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
     # --- an archive with a folder that Git takes as a repository, its parts spread over two folders
     ("stack/cargo-rattle/cargo-rattle", 'if "commondir" in here or {"objects", "refs"} <= here:', 'if {"objects", "refs"} <= here:',
      "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),
@@ -2718,7 +2725,8 @@ CONTROLS = [
      "test_controls_choice", ("test_a_miss_is_named_again_at_the_end", "test_a_miss_by_another_failing_test_shows_what_it_said")),
     # A change to the logic alone does not run the job in which the proved kernel rechecks its proofs.
     (CI + "plan.py", "self.rechecked = " + "True", "pass",
-     "test_plan", "test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check"),
+     "test_plan", ("test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check",
+                   "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check")),
     # A miss shows the end of the output, which is that of the tests that were to fail.
     (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
      "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),

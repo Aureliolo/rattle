@@ -11560,16 +11560,27 @@ _BUILD_LOCKS = {}  # the real path of a target folder -> its build.lock, open an
 BUILD_LOCK_WAIT = "cargo rattle: waiting for another cargo rattle in this target folder"
 # The real paths of the target folders whose build.lock a command above this one holds: what `test` and
 # `bench` start (a test may run `cargo rattle run` on its own package) must not wait for their lock.
-# One path a line: a folder can have the separator of PATH in its name (`;` on Windows).
+# A JSON list: a folder can have the separator of PATH (`;` on Windows) or a line break in its name.
 LOCKED_ABOVE = "CARGO_RATTLE_LOCKED_TARGET"
-_LOCKED_BEFORE = [p for p in os.environ.get(LOCKED_ABOVE, "").split("\n") if p]
+
+
+def _locked_above():
+    """The folders that LOCKED_ABOVE names; none when it is not set or is not such a list."""
+    try:
+        held = json.loads(os.environ.get(LOCKED_ABOVE, "[]"))
+    except ValueError:
+        return []
+    return [p for p in held if isinstance(p, str)] if isinstance(held, list) else []
+
+
+_LOCKED_BEFORE = _locked_above()
 
 
 def _tell_children():
     """LOCKED_ABOVE for every program that this process starts: what was there when it began, and what it holds."""
     held = list(dict.fromkeys(_LOCKED_BEFORE + list(_BUILD_LOCKS)))
     if held:
-        os.environ[LOCKED_ABOVE] = "\n".join(held)
+        os.environ[LOCKED_ABOVE] = json.dumps(held)
     else:
         os.environ.pop(LOCKED_ABOVE, None)
 
@@ -11581,7 +11592,7 @@ def hold_build_lock(target, make=True):
     until `release_build_lock` or the end of the command; a second call for the same folder does nothing. With MAKE off
     (`clean`), only a lock file that is there is waited for: a build that runs has one."""
     key = os.path.realpath(target)
-    if key in _BUILD_LOCKS or key in os.environ.get(LOCKED_ABOVE, "").split("\n"):
+    if key in _BUILD_LOCKS or key in _locked_above():
         return  # held here, or by the command that started this one (`test`, `bench`), which waits for it
     if make:
         writable_target(target).mkdir(parents=True, exist_ok=True)

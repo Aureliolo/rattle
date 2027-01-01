@@ -62,8 +62,9 @@ ANTT_MOUNTS = re.compile(r"^rattle/(reference/mounts/|compiler/[^/]+/(.*/)?src/)
 # after the decoder by hand, so a change to either selects it. Prose does not.
 ANTT_POSTGRES = re.compile(r"^stack/postgres/(?!.*\.md$)")
 # The Rattle logic, the reference front end and the compiler backend: the AnTT job has the proved kernel recheck what antt
-# admits of their proofs (.github/scripts/recheck_proved.sh). Prose does not.
-ANTT_RECHECKED = re.compile(r"^rattle/(logic|reference|compiler/backend)/(?!.*\.md$)")
+# admits of their proofs (.github/scripts/recheck_proved.sh, which also checks bootstrap/proof, runs bootstrap/mounts and
+# takes functions of bootstrap/steps.sh). Prose does not.
+ANTT_RECHECKED = re.compile(r"^rattle/((logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts)/|bootstrap/steps\.sh$)(?!.*\.md$)")
 # The second-spec checks under rattle/benchmarks/everyday/: the AnTT job checks them with the release checker. Prose does not.
 ANTT_SPEC_CHECKS = re.compile(r"^rattle/benchmarks/everyday/spec-checks/(?!.*\.md$)")
 # Paths that reach proofs (tools/proofs/reach.py: antt builds the checker that every proof runs, the models are read by a
@@ -284,6 +285,8 @@ class Plan:
         if re.search(r"\.md$|/README", path):
             self.docs = True
             return self.note(path, "model docs")
+        # (the table of system calls, which the logic imports, is cut from the x86 model's files)
+        self.rechecked = self.rechecked or (model == "x86-model" and path.endswith(".antt"))
         self.lean.add(model)
         if path.startswith("x86-model/x86/lean/"):
             self.lean.add("win-model")  # win-call imports it
