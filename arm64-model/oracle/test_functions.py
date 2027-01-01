@@ -62,7 +62,7 @@ class TestFunctions(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "1 functions, 1 cases, 9 model steps: all agree")
 
     def test_indirect_calls(self):
-        # X16 is the register used by call_import. X30 is both target and link.
+        # X16 holds only the target. X30 is both target and link.
         for name in ("blr16", "blr30"):
             with self.subTest(program=name), tempfile.TemporaryDirectory() as tmp:
                 app = functions.build(Path(tmp), [name])
@@ -76,6 +76,18 @@ class TestFunctions(unittest.TestCase):
             trace = subprocess.run([app], input="0 1\n3 7 9\n", text=True,
                                    capture_output=True, check=True).stdout
         self.check_rejected(trace.replace("blr16 ", "blr30 ", 1), "linked words differ")
+
+    def test_a_chip_that_writes_the_link_first(self):
+        # BLR X30 would go to its own return site: no crash, and only x0 lacks the link.
+        with tempfile.TemporaryDirectory() as tmp:
+            app = functions.build(Path(tmp), ["blr30"])
+            trace = subprocess.run([app], input="0 1\n3 7 9\n", text=True,
+                                   capture_output=True, check=True).stdout
+        header, row = trace.splitlines()
+        fields = row.split(" ")
+        self.assertEqual(int(fields[6]), 3 + int(header.split(" ")[2]) + 16 + 7)
+        fields[6] = str(3 + 7)
+        self.check_rejected(f"{header}\n{' '.join(fields)}\n", " x0: spec=")
 
     def test_no_vacuous_success(self):
         self.check_rejected("", "no observations")
