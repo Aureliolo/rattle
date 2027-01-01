@@ -408,6 +408,29 @@ class BetweenTests(unittest.TestCase):
         self.between()
         with self.assertRaisesRegex(SystemExit, "another comparison"):
             self.between("--new", "newer")
+        for more in (("--limit", "9000"), ("--memory", "1g"), ("--image", "other")):  # its timeouts would be told as the answer
+            with self.subTest(more), self.assertRaisesRegex(SystemExit, "another comparison"):
+                self.between(*more)
+
+    def test_a_name_that_is_not_in_the_manifest_is_no_pass(self):
+        status, text = self.between("--only", "kept", "kpet")
+        self.assertEqual(status, 2)
+        self.assertIn("NOT RUN (1), so this is not a whole answer: kpet\n", text)
+        self.assertIn("1 packages compared", text)
+
+    def test_no_package_at_all_is_no_pass(self):
+        (self.dir / "m.jsonl").write_text("", "utf-8")
+        self.assertEqual(self.between()[0], 2)
+
+    def test_a_goal_stays_a_code_span(self):
+        self.assertEqual(crater.quoted("a `b`\n@c \u202e d"), "`a 'b' @c d`")
+
+    def test_a_package_that_fails_in_another_step_is_told(self):
+        row = lambda step: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": step,
+                            "steps": {step: {"verdict": "refused", "error": ["error: no", ""]}}}
+        text, lost, missing = crater.changes([row("check")], [row("prove")], ["x"])
+        self.assertEqual((lost, missing), (0, 0))
+        self.assertIn("Fails differently (1):\n- x 1.0.0: before check refused: error: no\n  now prove refused: error: no\n", text)
 
     def test_no_package_starts_on_a_full_disk(self):
         status, text = self.between("--min-free-gb", "1e12")
