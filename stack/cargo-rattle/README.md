@@ -987,7 +987,7 @@ The report starts with the proof target, which is always `x86_64-linux` (`--json
 | `foreign` | Declared in an `extern` block, so it has no body here and its contract is assumed |
 | `not-compiled` | The scan finds it, the proof does not name it, and it is under a `cfg` (a `.rs` file may have one): the compiler probably never saw it, so a verdict says nothing of it |
 
-Every proof rests on the compiler, the proof checker and the standard library's contracts, so even `proved` is not "nothing is assumed" ([threat model](../../rattle/docs/THREAT_MODEL.md)). `proved` comes only from what the proof itself names. When every verdict exists, `prove` reads the list of functions that the compiler wrote of each crate's source (the `interface` line in `NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, spelled `mod-Trait-name`, `impl-Type-name` and `impl-Trait-for-Type-name`) and writes it into the record. `status` says `proved` only for a function whose spelling is in that list, once, and that has no `cfg`, `cfg_attr`, `#[path]` or other attribute with a path on it, on its `impl`, its `trait` or any module above it or in its file; anything else that the scan finds is `unproved`, or `not-compiled` for a function under a `cfg` that the list leaves out. Where the compiler gives no list, no function is reported as `proved` (functions with a contract remain `unproved`, not `not-compiled`). A method in `impl Trait for Type` takes its contract from the trait, which `status` does not read: it says so, and the word is `no-contract`. The scan finds the file of `mod NAME;` as the compiler does: the children of a module are in the folder with its name (only the crate's root has them beside it), the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. A module with two such files is read from neither, and the crate's list names both. A `mod` with `#[path]` in a `.rs` file is not followed, and a name that is only in the folder in other case, or is a link, is no file. The compiler does not say which files it read, so this rule is the scan's own, and the name in the proof's list is all that ties a function to the proof. A file that starts with `#![cfg(test)]` holds tests. Functions that a macro writes, nested functions, files that no `mod` names and `tests/` are not listed, and the record says nothing of them. A library is `proved` only through a program whose verdict covers it, and a crate with a setting that `prove` refuses (`proved: false`, `sliced: true`) keeps every program above it from counting. An attribute such as `#[trusted]` is not Rattle's and changes nothing; the line says so. Today `prove` makes no verdict for a program that calls a foreign function (it refuses with ``the program needs `NAME`, which is foreign``), so for foreign functions `proved-up-to` shows only where a crate declares foreign functions that its proved code does not call; it also shows whenever a crate accepts logic axioms via `"axioms"`.
+Every proof rests on the compiler, the proof checker and the standard library's contracts, so even `proved` is not "nothing is assumed" ([threat model](../../rattle/docs/THREAT_MODEL.md)). `proved` comes only from what the proof itself names. When every verdict exists, `prove` reads the list of functions that the compiler wrote of each crate's source (the `interface` line in `NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, spelled `mod-Trait-name`, `impl-Type-name` and `impl-Trait-for-Type-name`) and writes it into the record. `status` says `proved` only for a function whose spelling is in that list, once, and that has no `cfg`, `cfg_attr`, `#[path]` or other attribute with a path on it, on its `impl`, its `trait` or any module above it or in its file; anything else that the scan finds is `unproved`, or `not-compiled` for a function under a `cfg` that the list leaves out. Where the compiler gives no list, no function is reported as `proved` (functions with a contract remain `unproved`, not `not-compiled`). A method in `impl Trait for Type` takes its contract from the trait, which `status` does not read: it says so, and the word is `no-contract`. The scan finds the file of `mod NAME;` as the compiler does: the children of a module are in the folder with its name (only the crate's root has them beside it), the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. A module with two such files is read from neither, and the crate's list names both. A `mod` with `#[path]` in a `.rs` file is not followed, and a name that is only in the folder in other case, or is a link, is no file. The compiler does not say which files it read, so this rule is the scan's own, and the name in the proof's list is all that ties a function to the proof. A file that starts with `#![cfg(test)]` holds tests. Functions that a macro writes, methods that a trait asks for without a body, nested functions, files that no `mod` names and `tests/` are not listed, and the record says nothing of them. A library is `proved` only through a program whose verdict covers it, and a crate with a setting that `prove` refuses (`proved: false`, `sliced: true`) keeps every program above it from counting. An attribute such as `#[trusted]` is not Rattle's and changes nothing; the line says so. Today `prove` makes no verdict for a program that calls a foreign function (it refuses with ``the program needs `NAME`, which is foreign``), so for foreign functions `proved-up-to` shows only where a crate declares foreign functions that its proved code does not call; it also shows whenever a crate accepts logic axioms via `"axioms"`.
 
 `prove` asks the compiler which functions are foreign. `status` starts no compiler: it finds them by reading the source, which can miss some, and says so (`--json`: `assumptions_found_by` is `"source scan"`).
 
@@ -1235,11 +1235,22 @@ stdout in place of the one in Rattle.json, and the build needs no network
   `package`, are the archive's is `unchanged` and not written; one that differs (an edit, a
   new version) is `updated`, and gets exactly the archive's files. A folder with that file
   that no entry names, and no `path` entry points into, is `removed`, as `cargo vendor`
-  deletes what it did not write; `--no-delete` keeps it. Anything without the file is never
-  touched: if `PATH/NAME` exists without it (a folder or a file of yours, `vendor .` next to
-  a `src/` folder), that is an error, it is listed with the others, and nothing is written.
-  Running it again on the `packages` it printed removes nothing.
-- **`--locked` and `--frozen`.** `--locked` refuses, before anything is written, unless
+  deletes what it did not write; `--no-delete` keeps it. A build's `target` at the top of a package
+  leaves it `unchanged`. Anything without the file is never touched: if `PATH/NAME` exists without it
+  (a folder or a file of yours, `vendor .` next to a `src/` folder), that is an error, it is
+  listed with the others, and nothing is written. Running it again on the `packages` it printed
+  removes nothing.
+- **Your changes are kept.** A folder with a file that you changed or added, or one that can't be read, is not removed: it
+  becomes `PATH/.NAME.vendor-kept-1`, or the next free number, and a note says so. Take what is yours out of it, then
+  remove it. `vendor` leaves it alone, and `pack` leaves it out, also behind a link, and says so. Other line ends, a line end after `.cargo-checksum.json`, and what
+  Finder and Explorer write (`.DS_Store`, `._NAME`, `Thumbs.db`, `desktop.ini`) are no change.
+- **A run that stops** leaves the old package or the new one, and the next run finishes it. Until then they can be at
+  `.NAME.vendor-old` and `.NAME.vendor-new`: keep no files of your own there. A second run in the same folder waits for
+  the first. Windows has no such lock: run one at a time there, or a package can end up incomplete.
+- **The program itself in a vendored folder, or a member of the workspace that you put inside one,** is an error, like a
+  `path` package there, and nothing is written: set aside, the next command would not find it. A member that is the
+  vendored folder itself is updated or removed like any other package.
+- **`--locked` and `--frozen`.** `--locked` refuses, before anything is written but the end of a stopped run, unless
   `Rattle.lock.json` agrees with `Rattle.json` (see Lock). `--frozen` is `--locked` and
   `--offline`.
 - **Not done.** `--versioned-dirs` (a program lists one version of a package, so the
@@ -1620,7 +1631,9 @@ Rustdoc's rules, as far as Rattle has them:
 
 - **Which fences.** A fence of three or more backticks or tildes, bare or with `rust` or
   `rattle` and the words below. Any other word (`text`, `console`, `antt`) makes it not an
-  example. Indented code blocks are not examples.
+  example. A fence in a list item counts, however deep the item is. Indented code blocks are
+  not examples, and neither is a fence in a `>` quote. A fence in an HTML block or comment
+  counts, which it doesn't for rustdoc.
 - **`ignore`** (and `ignore-WORD`) is listed as ignored and never built. **`no_run`** builds the
   example and does not run it. **`compile_fail`** passes if the build fails. **`should_panic`**
   passes if the program panics (it is aborted by an illegal instruction: status 132, or the
@@ -1640,8 +1653,8 @@ Rustdoc's rules, as far as Rattle has them:
   (`name.rt`, `name/mod.rt`, `.rs` too), not a module with a `#[path]`.
 
 Not supported: `/** */` doc comments, a `?` at the end of an example (the wrapper's `main`
-returns nothing), and doc comments from macros. The scan reads lines, not Rattle: a `///` line
-inside a raw string, or braces in a raw string, can confuse the name of a test, never what runs.
+returns nothing), and doc comments from macros. Strings and comments are left out before the
+scan; the rest is read by lines, not as Rattle, so braces in a macro can confuse the name of a test.
 The examples are not run by Bazel, so they do not show in `bazel test //...`.
 
 The `stack/` crates are not in a Bazel module of their own: `stack/test.sh` (rustc) and
