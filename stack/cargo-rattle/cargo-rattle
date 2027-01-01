@@ -12958,15 +12958,19 @@ def unread_proofs(folder, crates):
     folder's with a slash at its end. No step reads them, and a person who writes `spec/` may think that one does. What
     belongs to others is passed by: the CRATES (folders) of this project, a package below this one, a target folder.
     A link is not followed; `os.walk` alone enters a junction of Windows before Python 3.12."""
-    found = set()
-    for here, dirs, names in os.walk(folder):
-        below = Path(here).relative_to(folder).parts
-        if below and (Path(here) in crates or MANIFEST in names or "prove.lock" in names):
-            dirs[:] = []
+    # Take only the first row of each walk. Before Python 3.12, os.walk recurses once per folder.
+    found, pending = set(), [(folder, None)]
+    while pending:
+        here, top = pending.pop()
+        _, dirs, names = next(os.walk(here), (here, [], []))
+        if top and (here in crates or MANIFEST in names or "prove.lock" in names):
             continue
-        dirs[:] = [d for d in dirs if d not in ("target", "node_modules") and not d.startswith(".")
-                   and (below or d not in _input_folders(False)) and not is_link(Path(here, d))]
-        found.update(below[0] + "/" if below else name for name in names if name.endswith(".antt"))
+        for d in dirs:
+            if d in ("target", "node_modules") or d.startswith(".") or (not top and d in _input_folders(False)):
+                continue
+            if not is_link(here / d):
+                pending.append((here / d, top or d + "/"))
+        found.update(top or name for name in names if name.endswith(".antt"))
     return sorted(found)
 
 
@@ -12980,10 +12984,11 @@ def unread_line(unread):
     """The one line about what `unread_proofs` found in all crates, as (path, hint) pairs, or None if there is nothing."""
     if not unread:
         return None
-    words = [q(path, 80) + hint for path, hint in unread[:_PROVE_STRAY_NAMES]]
+    # Keep the folder or file name when a long path has to be cut.
+    words = [("..." if len(path) > 80 else "") + json.dumps(path[-80:]) + hint for path, hint in unread[:_PROVE_STRAY_NAMES]]
     if len(unread) > len(words):
         words.append("and %d more" % (len(unread) - len(words)))
-    return ("warning: nothing in %s is checked: `prove` reads the .antt files of a crate only in its specs/, lemmas/ and proofs/"
+    return ("warning: unchecked .antt files at %s: `prove` reads the .antt files of a crate only in its specs/, lemmas/ and proofs/"
             % ", ".join(words))
 
 

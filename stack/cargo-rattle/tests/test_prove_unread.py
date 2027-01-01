@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """`prove` reads the .antt files of specs/, lemmas/ and proofs/. One in another folder of the crate, such as `spec/`, is
-in no step, so nothing in it is checked, and the verdict can still be yes. One line names each such folder (#1627).
+in no step, and the verdict can still be yes. One line names each such folder (#1627).
 
 Run: python3 -m unittest test_prove_unread -v
 """
@@ -17,7 +17,7 @@ from test_cargo_rattle import cargo_rattle
 
 
 def warnings(err):
-    return [line for line in err.splitlines() if line.startswith("warning: nothing in ")]
+    return [line for line in err.splitlines() if line.startswith("warning: unchecked .antt files at ")]
 
 
 class Unread(test_prove.ProveBase):
@@ -42,7 +42,7 @@ class Unread(test_prove.ProveBase):
         self.assertRegex(err, "Proved .*`sift`")
         lines = warnings(err)
         self.assertLessEqual(len(lines), 1, err)
-        return lines[0].removeprefix("warning: nothing in ").split(" is checked: ")[0].split(", ") if lines else []
+        return lines[0].removeprefix("warning: unchecked .antt files at ").split(": `prove` reads ")[0].split(", ") if lines else []
 
     def test_a_misspelled_folder_is_named_with_the_right_name_and_the_verdict_stays(self):
         pkg = self.lib({"spec/Lib.antt": "-- s\n", "proofs/Lib.antt": "-- p\n"})
@@ -71,6 +71,43 @@ class Unread(test_prove.ProveBase):
         self.assertEqual(self.told(pkg), [])
         write(pkg / "crates/low/spec/Lib.antt", "x")  # the control: the crate below is looked at as itself
         self.assertEqual(self.told(pkg), ['"crates/low/spec/" (did you mean specs/?)'])
+
+    def test_a_loose_file_beside_a_crate_does_not_hide_its_proofs(self):
+        pkg = self.at_root({"crates/Loose.antt": "x", "crates/low/proofs/Lib.antt": "-- proof"}, low="crates/low")
+        status, _, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertTrue(any(word.replace(os.sep, "/").endswith("/low/proofs/Lib.antt")
+                            for i in range(len(self.exec.calls)) for word in self.exec.words(i, "--antt")))
+        self.assertIn('warning: unchecked .antt files at "crates/": `prove` reads', err)
+
+    def test_a_file_beside_the_manifest_is_named_on_its_own(self):
+        self.assertEqual(self.told(self.at_root({"Loose.antt": "x"})), ['"Loose.antt"'])
+
+    def test_long_paths_keep_the_folder_names(self):
+        low = "crates/" + "x" * 90
+        pkg = self.at_root({low + "/spec/Lib.antt": "x", low + "/proof/Lib.antt": "x"}, low=low)
+        self.assertEqual(self.told(pkg), ['..."%s/proof/" (did you mean proofs/?)' % ("x" * 73),
+                                          '..."%s/spec/" (did you mean specs/?)' % ("x" * 74)])
+
+    def test_a_deep_tree_does_not_need_a_call_per_folder(self):
+        pkg = self.at_root({})
+        here = pkg / "vendor"
+        here.mkdir()
+        try:
+            for _ in range(1010):  # past the recursion limit of Python 3.11
+                try:
+                    (here / "a").mkdir()
+                except OSError as error:
+                    self.skipTest(str(error))
+                here = here / "a"
+            write(here / "Lib.antt", "x")
+            self.assertEqual(self.told(pkg), ['"vendor/"'])
+        finally:
+            if (here / "Lib.antt").is_file():
+                (here / "Lib.antt").unlink()
+            while here != pkg:
+                here.rmdir()
+                here = here.parent
 
     def test_the_copies_in_a_target_folder_of_another_name_are_no_files_of_the_crate(self):
         pkg = self.at_root({"specs/Lib.antt": "x", "target/copies/Lib.antt": "x"})

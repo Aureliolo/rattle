@@ -32,7 +32,8 @@ when there was one.
 An `.antt` file that is in none of these folders, as in a misspelled `spec/`, is not read either. For each crate of your own package, or of one
 that `-p` names, the line has the folder at the top of the crate that holds such files (`kind` is `"folder"`), or the file itself if it is in no folder,
 with a `hint` that starts with `"not read: not in specs/, lemmas/ or proofs/"`. Files in `src/` are not among them: a crate can include their text.
-A person gets a `warning:` line of its own. The verdict is the same with and without it.
+The warning for a person starts with `warning: unchecked .antt files at` and shows the last 80 characters of each long path.
+The JSON line keeps the whole path. A folder can also contain a crate whose proofs are checked. The warning leaves the verdict unchanged.
 
 ## A `goal` line
 
