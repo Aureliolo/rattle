@@ -46,6 +46,10 @@ CONTROLS = [
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
     (CI + "bazel_select.py", '("proofs", first)', '("proofs", later)',
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
+    # a change that builds its own compiler no longer takes the tests that run the compiler as a file
+    (CI + "bazel_select.py", "plan.builds_compiler = builds_compiler", "plan.builds_compiler = False",
+     "test_bazel_select", ("test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file",
+                           "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error")),
     (CI + "bazel_select.py", 'os.environ.get(SHARE_ENV) == "1"', "True",
      "test_bazel_select", "test_what_select_tells_the_workflow_names_every_proofs_shard_once"),
     (".github/workflows/nightly.yml", "needs: [changed, variants, compiler,", "needs: [changed, compiler,", "test_lanes", "test_a_red_variant_group_makes_the_night_red"),
@@ -76,10 +80,10 @@ CONTROLS = [
     (CI + "proof_reuse.py", "2 * option(\"optimize_too\")", "option(\"optimize_too\")",
      "test_proof_reuse", "test_bazel_variants_and_globs"),
     # --- plan.py: the mounts' source must select the AnTT proofs job
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.spec_checks or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.spec_checks or self.rechecked or self.full),',
      "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
     # --- plan.py: the everyday spec-checks project must select it too, and the job must check it with no axiom
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.rechecked or self.full),',
      "test_plan", ("test_the_everyday_spec_checks_select_the_library_check_and_no_antt_test",
                    "test_the_everyday_spec_checks_rule_and_the_unread_rule_meet_without_taking_from_each_other",
                    "test_a_green_ci_ok_needs_the_everyday_spec_checks_checked_never_a_silent_skip")),
@@ -88,7 +92,7 @@ CONTROLS = [
     (WF, '          if got != ("accepted", [], []):\n', '          if False:\n',
      "test_plan", "test_the_antt_job_checks_the_everyday_spec_checks_with_the_checker_it_built"),
     # --- plan.py: the PostgreSQL crate must select it too, for the framing proof, and the job must check that proof
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.spec_checks or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.spec_checks or self.rechecked or self.full),',
      "test_plan", ("test_the_postgres_crate_selects_the_library_check_and_no_antt_test",
                    "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip",
                    "test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other")),
@@ -303,6 +307,15 @@ CONTROLS = [
      "test_plan", ("test_a_new_folder_with_no_build_file_under_rattle_selects_no_bazel_target",
                    "test_the_target_of_a_link_and_a_file_of_a_deleted_package_are_selected",
                    "test_the_everyday_spec_checks_rule_and_the_unread_rule_meet_without_taking_from_each_other")),
+    # A `loopback` test is `manual`: only the selection names it.
+    (CI + "bazel_select.py",
+     "sorted((labels & crates) - set(mine) - programs_of(run)) + sorted(run)",
+     "sorted((labels & crates) - set(mine))",
+     "test_bazel_select",
+     "test_a_reached_loopback_test_runs_and_proves_its_program"),
+    (CI + "bazel_select.py", "                loopback &= ask(reached)\n", "                pass\n",
+     "test_bazel_select",
+     "test_local_runs_a_reached_loopback_test_not_its_program"),
     (CI + "bazel_select.py", "            changed.remove(path)\n", "            pass\n",
      "test_bazel_select", "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so"),
     # --- stack_scope.py
@@ -575,7 +588,7 @@ CONTROLS = [
     (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
      "test_lanes", "test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned"),
     (".github/workflows/nightly.yml", '          if [ "$state" = red ]; then exit 1; fi\n', "",
-     "test_lanes", "test_a_red_night_makes_the_run_red_too"),
+     "test_lanes", ("test_a_red_night_makes_the_run_red_too", "test_in_our_repository_a_night_without_a_compiler_is_red")),
     # A cache entry is restored from another path than the one it was saved from.
     (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
      "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),
@@ -603,7 +616,8 @@ CONTROLS = [
     (CI + "bazel_select.py", "    if own is not None:\n        return float(own)\n", "",
      "test_bazel_select", ("test_the_time_of_a_target_itself_wins_over_its_package", "test_the_slowest_tests_never_meet_in_one_shard",
                           "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs",
-                          "test_a_full_run_leaves_nothing_out_with_the_numbers_of_ci_and_of_the_night")),
+                       "test_a_full_run_leaves_nothing_out_with_the_numbers_of_ci_and_of_the_night",
+                          "test_a_reached_loopback_test_runs_and_proves_its_program")),
     (CI + "bazel_select.py", '            rc = runner([bazel, "build", *BUILD_FLAGS, *common], cwd=cwd)\n', "            rc = 0\n",
      "test_bazel_select", ("test_proof_targets_without_a_test_are_decided_by_a_build", "test_that_build_can_fail_the_shard")),
     (CI + "bazel_select.py", 'if rc == NO_TESTS and kind == "proofs" and', "if rc == NO_TESTS and",
@@ -1034,7 +1048,9 @@ CONTROLS = [
                            "test_a_change_that_no_proof_reads_selects_nothing_and_says_so",
                            "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so",
                            "test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached",
-                           "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs")),
+                           "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs",
+                           "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error",
+                           "test_a_reached_loopback_test_runs_and_proves_its_program")),
     # --- lanes.py: one issue per lane
     (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
      "test_lanes", "test_an_issue_with_another_title_is_not_ours"),
@@ -1447,6 +1463,35 @@ CONTROLS = [
     # --- the lock file of watch: a link is followed
     ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
      "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
+    # --- the folders that a command holds, told to what it starts: cut at the separator of PATH
+    ("stack/cargo-rattle/cargo-rattle", "os.environ[LOCKED_ABOVE] = json.dumps(held)", "os.environ[LOCKED_ABOVE] = os.pathsep.join(held)",
+     "test_check_watch", ("test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole",
+                          "test_a_folder_with_a_line_break_in_its_name_is_told_to_the_programs_whole",
+                          "test_the_programs_that_a_command_starts_while_it_holds_the_lock_are_told_the_folder",
+                          "test_every_locked_folder_is_told_and_told_on_whole")),
+    # --- the proved kernel's recheck: what its script reads besides the proofs did not select it
+    (CI + "plan.py", "|bootstrap/proof|bootstrap/mounts))/", "))/",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    (CI + "plan.py", "(?:x86-model|rattle/", "(?:rattle/",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    (CI + "plan.py", "\\.github/scripts/recheck_proved\\.sh$|", "",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    (CI + "plan.py", "|rattle/bootstrap/steps\\.sh$", "",
+     "test_plan", "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check"),
+    # --- a folder or a tag that the selection's queries name and that is gone skipped its tests without a word
+    (CI + "bazel_select.py", 'errors += [f"{ws}: {e}" for e in errs if "no targets found beneath" in e]', "pass",
+     "test_bazel_select", "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error"),
+    ("tools/proofs/reach.py", "//tests/errors/...", "//tests/gone/...",
+     "test_bazel_select", ("test_what_the_queries_name_is_in_the_tree",
+                           "test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file",
+                           "test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error")),
+    (CI + "bazel_select.py", "sorted((found - builds) | loopback)", "sorted(found - builds)",
+     "test_bazel_select", "test_local_runs_a_reached_loopback_test_not_its_program"),
+    (CI + "bazel_select.py", "if reached != all_targets:", "if True:",
+     "test_bazel_select", "test_local_runs_a_reached_loopback_test_not_its_program"),
+    ("stack/cargo-rattle/cargo-rattle", "_LOCKED_BEFORE = _locked_above()",
+     '_LOCKED_BEFORE = [p for p in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep) if p]',
+     "test_check_watch", "test_every_locked_folder_is_told_and_told_on_whole"),
     # --- an archive with a folder that Git takes as a repository, its parts spread over two folders
     ("stack/cargo-rattle/cargo-rattle", 'if "commondir" in here or {"objects", "refs"} <= here:', 'if {"objects", "refs"} <= here:',
      "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),
@@ -1916,14 +1961,15 @@ CONTROLS = [
      "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_ticked_needs_every_declaration_exact", "test_what_is_refused_stays_refused")),
     # a tool named alone before the words is passed over
-    ('.github/scripts/model_declaration.py', '        if words & TOOLS and words <= TOOLS | {"code", "cli"}:', '        if False:',
+    ('.github/scripts/model_declaration.py', '        if words & TOOLS and words <= TOOLS | KIND | {"code"}:', '        if False:',
      "test_model_declaration", "test_a_tool_named_alone_before_the_words_is_refused_and_a_word_in_a_sentence_is_not"),
     # a model with a comma in it, as a trailer may have, is cut at the comma
     ('.github/scripts/model_declaration.py', '[whole] if not declaration_problem(f"{harness} ({whole})") else ', '',
      "test_model_declaration", "test_a_model_in_the_field_is_what_the_trailer_check_takes"),
     # the small words of a name are not read, so `Gemini web app (...)` is read as `app (...)`
     ('.github/scripts/model_declaration.py', 'KIND = {"app", "web", "cli"}', 'KIND = set()',
-     "test_model_declaration", "test_small_words_at_the_end_of_a_tools_name_are_read_with_it"),
+     "test_model_declaration", ("test_a_tool_named_alone_before_the_words_is_refused_and_a_word_in_a_sentence_is_not",
+                                "test_small_words_at_the_end_of_a_tools_name_are_read_with_it")),
     # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
     ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper() and w not in KIND) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
      "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",
@@ -2522,11 +2568,13 @@ CONTROLS = [
     # --- a proved crate that no test names is proved by no run, or nobody hears of it
     ("tools/proofs/reach.py", "ALL_RATTLE = '%s union (%s)' % (_TESTS, UNTESTED_CRATES)", "ALL_RATTLE = _TESTS",
      "test_reach.Selection", "test_a_proved_crate_that_no_test_names_is_selected"),
-    (CI + "bazel_select.py", "                proofs += [(ws, l) for l in mine + sorted((labels & crates) - set(mine))]\n",
+    (CI + "bazel_select.py", "                proofs += [(ws, l) for l in mine + rest]\n",
      "                proofs += [(ws, l) for l in mine]\n",
-     "test_bazel_select", "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs"),
+     "test_bazel_select", ("test_a_proved_crate_that_no_test_names_is_built_with_the_proofs",
+                           "test_a_reached_loopback_test_runs_and_proves_its_program")),
     (CI + "bazel_select.py", "    timings = {**timings, \"targets\": {**small, **timings.get(\"targets\", {})}}\n", "",
-     "test_bazel_select", "test_a_proved_crate_that_no_test_names_is_built_with_the_proofs"),
+     "test_bazel_select", ("test_a_proved_crate_that_no_test_names_is_built_with_the_proofs",
+                           "test_a_reached_loopback_test_runs_and_proves_its_program")),
     ("tools/proofs/reach.py", '" ".join(left_out)) if left_out else query', '" ".join(left_out)) if False else query',
      "test_reach.Selection", "test_a_label_of_the_exceptions_is_taken_out_of_the_query_and_an_empty_list_changes_nothing"),
     (CI + "manual_tests.py", "    for label in sorted(unproved - set(reach.LEFT_OUT)):", "    for label in ():",
@@ -2727,8 +2775,15 @@ CONTROLS = [
     (CI + "step_memory.py", "math.ceil(peak) * percent", "peak * percent",
      "test_step_memory.Judging", "test_the_same_peak_passes_with_the_suggested_reservation"),
     # A miss is said again at the end, where the log of CI still shows it.
-    (CI + "controls.py", "    for line in missed:\n        print(line)\n", "",
-     "test_controls_choice", "test_a_miss_is_named_again_at_the_end"),
+    (CI + "controls.py", "    for line in said + missed:\n        print(line)\n", "",
+     "test_controls_choice", ("test_a_miss_is_named_again_at_the_end", "test_a_miss_by_another_failing_test_shows_what_it_said")),
+    # A change to the logic alone does not run the job in which the proved kernel rechecks its proofs.
+    (CI + "plan.py", "self.rechecked = " + "True", "pass",
+     "test_plan", ("test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check",
+                   "test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check")),
+    # A miss shows the end of the output, which is that of the tests that were to fail.
+    (CI + "controls.py", '("".join(others).rstrip()' + ' or text)', 'text',
+     "test_controls_choice", "test_a_miss_shows_the_test_that_was_not_to_fail"),
     # A step above its figure does not fail the run.
     (CI + "step_memory.py", "1 if wrong else 0", "0",
      "test_step_memory.Running", "test_a_step_above_its_figure_makes_the_run_fail"),
@@ -2778,10 +2833,17 @@ COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/a
 COPY.append("stack/proof_controls.py")
 COPY.append("tools/incremental")    # test_red.py gives red.py's arguments to the parser of build.py
 COPY.append("rattle/tests/programs/library_variants.sh")    # test_variant_edits.py runs its `refuses`
+# test_bazel_select.py asks that what the selection's queries name is there
+COPY += ["rattle/tests/defs.bzl", "rattle/tests/errors/BUILD.bazel", "rattle/tests/language/aligned/BUILD.bazel"]
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
 
+
+# a night of ours that found no compiler is green, so the commit counts as checked
+for lane in ("nightly.yml", "nightly-bench.yml"):
+    CONTROLS.append((".github/workflows/" + lane, 'if [ "$OURS" = true ] && [ "$PINNED" != true ]; then', "if false; then",
+                     "test_lanes", "test_in_our_repository_a_night_without_a_compiler_is_red"))
 
 def apply(base, rel, old, new):
     path = base / rel
@@ -2797,6 +2859,18 @@ FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
 SKIPPED = re.compile(r"^(\w+) \(.*\)(?:\n[^\n]*)? \.\.\. skipped (.*)$", re.M)
+
+
+SAID = {}  # row -> what unittest printed about its failing tests, for a miss to show
+SHOWN = 30  # lines of it
+
+
+def said_of(stderr, want):
+    """The end of what unittest printed. A failing test that was not to fail is shown rather than those that were."""
+    text = stderr.rstrip()
+    blocks = re.split(r"^={70}\n", text.rsplit("\n" + "-" * 70 + "\nRan ", 1)[0], flags=re.M)[1:]
+    others = [b for b in blocks if (found := RESULT.match(b)) and found[2] not in want]
+    return "\n".join(("".join(others).rstrip() or text).splitlines()[-SHOWN:])
 
 
 def run(control):
@@ -2828,6 +2902,8 @@ def run(control):
     if out.returncode != 0 and not found:
         last = (out.stderr.strip().splitlines() or ["?"])[-1]
         errors = {f"(the module did not run to its end, exit status {out.returncode}: {last})"}
+    if out.returncode != 0:
+        SAID[control] = said_of(out.stderr, set(test) if isinstance(test, tuple) else {test})
     return fails, errors, dict(SKIPPED.findall(out.stderr))
 
 
@@ -2857,7 +2933,7 @@ def main(argv):
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
-    missed, not_run = [], 0
+    missed, said, not_run = [], [], 0
     # Each control runs in a copy of its own; the report keeps the order of the list.
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         for control, (fails, errors, skipped) in zip(controls, pool.map(run, controls)):
@@ -2875,8 +2951,10 @@ def main(argv):
                 continue
             missed.append(f"MISSED  {module}.{names(test)} ({rel}): {why}")
             print(missed[-1])
+            if (fails or errors) and control in SAID:  # which test failed says too little: show what it said
+                said.append(f"---- {module}.{names(test)}, the end of its output:\n{SAID[control]}")
     # Once more at the end: check.py shows only the last lines of a step, and hundreds may follow a miss.
-    for line in missed:
+    for line in said + missed:
         print(line)
     print(f"ci-controls: {len(controls) - len(missed) - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if missed else 0

@@ -128,7 +128,7 @@ def read_field(field):
                 bad.append(problem)
     for part in re.split(r",|;|\band\b|\s\+\s|\.(?:\s|$)", re.sub(r"\([^()]*\)", "()", field)):
         words = set(re.sub(r"[\s*_`]+", " ", part).lower().split())
-        if words & TOOLS and words <= TOOLS | {"code", "cli"}:
+        if words & TOOLS and words <= TOOLS | KIND | {"code"}:
             bad.append(f"'{part.strip()}' names a tool and no model: write `Harness (model)`, e.g. {EXAMPLE}")
     return found, bad
 
