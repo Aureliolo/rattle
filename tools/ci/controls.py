@@ -1895,12 +1895,16 @@ CONTROLS = [
     # a model with a comma in it, as a trailer may have, is cut at the comma
     ('.github/scripts/model_declaration.py', '[whole] if not declaration_problem(f"{harness} ({whole})") else ', '',
      "test_model_declaration", "test_a_model_in_the_field_is_what_the_trailer_check_takes"),
+    # the small words of a name are not read, so `Gemini web app (...)` is read as `app (...)`
+    ('.github/scripts/model_declaration.py', 'KIND = {"app", "web", "cli"}', 'KIND = set()',
+     "test_model_declaration", "test_small_words_at_the_end_of_a_tools_name_are_read_with_it"),
     # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
-    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
+    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper() and w not in KIND) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
      "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",
                                          "test_a_model_in_the_field_is_what_the_trailer_check_takes",
                                          "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool",
                                          "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+                                         "test_small_words_at_the_end_of_a_tools_name_are_read_with_it",
                                          "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
     # the version of a tool (`Claude Code 2.1 (claude-opus-5-6)`) stays in the harness, and the trailer's model is then refused
     ('.github/scripts/model_declaration.py', '    text = re.sub(r"\\s+v?\\d+(\\.\\d+)*\\s*$", "", text)  # the tool\'s own version (PrivacyOnion)\n', '',

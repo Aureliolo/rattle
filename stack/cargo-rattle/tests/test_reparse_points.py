@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """What counts as a link on Windows. A folder that OneDrive keeps (often Documents and Desktop) is a reparse point, and
