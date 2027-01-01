@@ -746,7 +746,9 @@ pub fn halve(a: u32) -> u32
 for each function.
 
 An input can be a `Result`, too. If only `Err(1)` meets `requires`, both proposed outcomes must keep the
-contract on `Err(1)`, not just on some error. This needs a payload the command can write in a clause.
+contract on `Err(1)`, not just on some error. The command skips inputs it cannot describe in a
+clause. For example, it can still try `None` for `Option<Amount>` when it cannot write the payload
+of `Some`. If `requires` rules out `None`, that example cannot be used.
 
 For an enum result, `strength` can try unit variants and variants with one or two fields, each an
 integer or a `bool`. For example, `Quote::Line(0, false)` and `Quote::Line(0, true)` can show that a
@@ -755,9 +757,9 @@ with unit variants, then one payload per remaining variant before trying a secon
 no unit variant and a public constructor with a contract, it uses the constructor instead. If either
 outcome calls a constructor, the compiler must prove the outcomes differ.
 
-For a direct enum input, the two proposed outcomes have to work on the same value. When the enum
-has a public constructor, `strength` can use its `ensures` to describe that input even if the enum
-also has a unit variant. It can still try the unit variant as a result.
+The two proposed outcomes have to work on the same input. For an enum with a public constructor,
+`strength` can use the constructor's `ensures` to describe the input, even inside a tuple or a struct
+with public fields. It can still try a unit variant as a result or to satisfy a caller's precondition.
 
 For `&mut [T]`, a witness can change the elements, not the length. For instance, a contract that promises only
 `length items.new ≡ length items.old` can allow both `[0]` and `[1]` for the same input `[0]`. If the only legal
