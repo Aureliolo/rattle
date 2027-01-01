@@ -371,11 +371,14 @@ while :; do
     done
     # (set -m: the job gets a process group of its own, which holds its children too. It must not read the terminal.)
     set -m
+    # On macOS Bash can warn about setpgid before the child opens its files.
     {
-      status=0
-      do_step "${steps[n]}" > "$logs/$n.out" 2> "$logs/$n.err" 3>&- || status=$?
-      echo "$n $status" >&3
-    } < /dev/null &
+      {
+        status=0
+        do_step "${steps[n]}" > "$logs/$n.out" 2> "$logs/$n.err" 3>&- || status=$?
+        echo "$n $status" >&3
+      } 2>&0 < /dev/null &  # Restore stderr from fd 0 before replacing stdin.
+    } 0>&2 2>/dev/null
     pids[n]=$!
     set +m
     state[n]=started
