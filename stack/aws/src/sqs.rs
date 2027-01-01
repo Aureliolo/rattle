@@ -49,7 +49,9 @@ pub fn send(aws: &Aws, queue_url: &str, body: &str, date: &Date) -> Result<Strin
 }
 
 /// Takes up to `max` messages, waiting up to `wait` seconds for the first. The wait has to be shorter than
-/// the timeout of the client.
+/// the timeout of the client. Ten 1 MiB messages plus JSON exceed the default 10 MiB `max_body`.
+/// Request fewer messages or set `client::Options::max_body` to fit the whole reply, including JSON
+/// escapes and receipt handles. After `TooLarge`, messages can stay hidden until the visibility timeout.
 pub fn receive(aws: &Aws, queue_url: &str, max: u32, wait: u32, date: &Date) -> Result<Vec<Message>, Error> {
     check_queue(queue_url)?;
     if !(1..=10).contains(&max) || wait > 20 {
