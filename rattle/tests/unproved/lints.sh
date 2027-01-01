@@ -685,7 +685,7 @@ macro_rules! make { () => { let mut it = 1; drop(it); } }
 #[expect(dead_code)] fn back() { circle() }
 #[expect(unused_mut)] fn of_a_macro() { make!(); }
 #[expect(clippy::all)] fn of_another_tool() {}
-#[expect(non_snake_case)] fn of_another_lint() {}
+#[expect(non_ascii_idents)] fn of_another_lint() {}
 #[cfg(any())] #[expect(unused_mut)] fn gone() {}
 #[cfg(any())] mod left_out { fn it() { #![expect(unused_mut)] } }
 #[cfg_attr(all(), expect(unused_mut))] fn conditional() {}
@@ -701,6 +701,249 @@ finds left_out.rs 'left_out.rs:3:17 warning: unused variable: `it` [unused_varia
 printf '#![deny(unfulfilled_lint_expectations)]\n#[expect(unused_mut)]\nfn main() {}\n' > expects.rs
 fails expects.rs \
     'expects.rs:2:10 error: nothing here gives the warning `unused_mut`, so take it out of the `#[expect(..)]` [unfulfilled_lint_expectations]'
+
+# Names in another case than Rust's style gives them. rustc 1.101.0 warns at the same places, in the words behind each `^`:
+# "function `CheckSize` should have a snake case name". Where it says more, a comment tells what.
+for file in snake.rs snake.rt; do
+    cat > $file <<'END'
+#![allow(unused, non_camel_case_types, non_upper_case_globals)]
+fn CheckSize(NewSize: u64) -> bool { NewSize <= 1 }
+// ^ function
+//           ^ variable
+fn two__lines() {}
+// ^ function
+fn _Leading() {}
+// ^ function
+fn __fine__() {} fn size_2b() {} fn r#type() {}
+// Another language knows the name only if both are there.
+#[no_mangle] pub extern "C" fn WinMain(BadName: u32) {}
+//                                     ^ variable
+#[unsafe(no_mangle)] pub extern "C" fn WinProc() {}
+#[no_mangle] pub fn RustAbi() {}
+//                  ^ function
+#[no_mangle] pub extern "Rust" fn NamedAbi() {}
+//                                ^ function
+extern "C" fn Callback() {}
+//            ^ function
+#[export_name = "exported"] extern "C" fn Renamed() {}
+//                                        ^ function
+extern "C" { fn GetLastError(Code: u32) -> u32; static ErrorMode: u32; }
+struct Header { ContentLength: u64, _Kept: u32, size: u32 }
+//              ^ structure field   ^ structure field
+#[repr(C)] struct Point { PosX: u32 }
+//                        ^ structure field
+enum Event { Key { KeyCode: u32 }, Other(u32) }
+//                 ^ structure field
+trait Shape { fn GetArea(&self, ScaleBy: u32); fn Draw(&self) {} }
+//               ^ trait method ^ variable        ^ trait method
+// Only the trait is warned about, but the parameters are the impl's own.
+impl Shape for Header { fn GetArea(&self, By: u32) {} fn Draw(&self) { let InDraw = 1; } }
+//                                        ^ variable                       ^ variable
+impl Header { fn GetSize(&self) {} #[no_mangle] extern "C" fn HeaderFree() {} }
+//               ^ method
+mod HttpParts { pub fn parse() {} }
+//  ^ module
+fn lifetimes<'Long, 'short>(a: &'Long u32) {}
+//           ^ lifetime
+struct Borrowed<'Buf>(&'Buf u32); impl<'Buf> Borrowed<'Buf> {}
+//              ^ lifetime             ^ lifetime
+struct Unit; enum Kind { One, Two } const LIMIT: u32 = 3;
+mod more { pub const LAST: u32 = 9; pub struct Mark; }
+use more::{LAST, Mark as Sign};
+fn patterns(at: (u32, u32), (First, b): (u32, u32), mut Count: u32, Header { ContentLength: Len, .. }: Header) {
+//                           ^ variable                 ^ variable                          ^ variable
+    let (OkSoFar, _Unused) = at;
+    //   ^ variable
+    //            ^ variable
+    // A field's own name is the struct's choice.
+    let Header { ContentLength, .. } = new();
+    let Header { ref ContentLength, _Kept: mut KeptHere, .. } = new();
+    //                                         ^ variable
+    match at.0 { LIMIT | LAST => {} self::LIMIT => {} Whole @ 7 => {} Other => {} }
+    //                                                ^ variable      ^ variable
+    match at { (Either, 1) | (1, Either) => {} _ => {} }
+    //          ^ variable       ^ variable
+    match (Some(Unit), Mark2) { (None, _) => {} (Some(Unit), Sign) => {} }
+    let add = |ByHowMuch: u32| ByHowMuch;
+    //         ^ variable
+    for Index in 0..3 { if let Some(Found) = Some(1) {} }
+    //  ^ variable                  ^ variable
+    fn Inner(ItsOwn: u32) { let Deep = 1; fn Deeper() {} }
+    // ^ function
+    //       ^ variable         ^ variable   ^ function
+    struct Local { FieldName: u32 }
+    //             ^ structure field
+}
+use more::Mark as Mark2;
+fn globs(kind: Kind) { use Kind::*; match kind { One => {} Two => {} } }
+async fn waits(HowLong: u32) {}
+//             ^ variable
+#[allow(non_snake_case)] fn Allowed(AlsoThis: u32) { let AndThis = 1; }
+#[allow(nonstandard_style)] fn ByItsGroup() {}
+#[allow(bad_style)] fn ByItsOldGroup() {}
+#[allow(non_snake_case)] mod Quiet { fn AlsoQuiet() {} }
+#[warn(unused)] #[allow(unused)] fn NotOfUnused() {}
+//                                  ^ function
+fn parts(#[allow(non_snake_case)] One: u32, Two: u32) { #[allow(non_snake_case)] let Three = 1; }
+//                                          ^ variable
+fn new() -> Header { loop {} }
+END
+    marked $file non_snake_case
+    grep -qF 'warning: function `CheckSize` should have a snake case name [non_snake_case]' printed
+    for sort in variable 'structure field' method 'trait method' module lifetime; do
+        grep -q "^warning: $sort \`['A-Za-z_]*\` should have a snake case name \[non_snake_case\]" printed
+    done
+done
+
+# Only a `.rs` file may leave code out.
+printf '#[cfg(any())]\nfn LeftOut() {}\nfn main() {}\n' > no_name.rs
+finds no_name.rs
+
+for file in camel.rs camel.rt; do
+    cat > $file <<'END'
+#![allow(unused, non_snake_case, non_upper_case_globals)]
+struct http_header; struct Http_Header; struct Tail_1; struct lower; struct _private;
+//     ^ type              ^ type              ^ type         ^ type        ^ type
+struct HTTPHeader; struct X86_64; struct _Kept; struct Kept_; struct _1a; struct A; struct V1__2;
+//                                                                                         ^ type
+struct X86_x64; struct Mode2_On; struct r#type;
+//     ^ type          ^ type           ^ type
+// C's own names, but only the type's.
+#[repr(C)] struct stat_buf { size: u32 }
+#[repr(C, align(8))] struct stat_buf64<size_type> { size: size_type }
+//                                     ^ type parameter
+#[repr(C)] enum c_mode { c_read, Write }
+//                       ^ variant
+#[repr(transparent)] struct wrapped(u32);
+//                          ^ type
+#[repr(u8)] enum small { Good }
+//               ^ type
+type size_alias = u32;
+//   ^ type
+trait can_draw { type pen_type; fn with<with_pen>(&self); }
+//    ^ trait         ^ associated type ^ type parameter
+impl can_draw for X86_64 { type pen_type = u32; fn with<its_pen>(&self) {} }
+//                                                      ^ type parameter
+enum Event { key_down, Mouse_Up, V1_2 }
+//           ^ variant ^ variant
+fn generic<item_type, T, const N: u32>(a: item_type) {}
+//         ^ type parameter
+struct Of<T>(T); impl<of_what> Of<of_what> {}
+//                    ^ type parameter
+fn body() { struct in_body; enum Inner { in_enum } #[repr(C)] struct c_type { a: u32 } }
+//                 ^ type                ^ variant
+#[allow(non_camel_case_types)] enum allowed { also_this }
+#[allow(nonstandard_style)] mod quiet { struct by_its_group; }
+enum Parts { #[allow(non_camel_case_types)] one, two }
+//                                               ^ variant
+END
+    marked $file non_camel_case_types
+    grep -qF 'warning: type `http_header` should have an upper camel case name [non_camel_case_types]' printed
+    for sort in trait 'associated type' variant 'type parameter'; do
+        grep -q "^warning: $sort \`[A-Za-z_]*\` should have an upper camel case name \[non_camel_case_types\]" printed
+    done
+done
+
+for file in upper.rs upper.rt; do
+    cat > $file <<'END'
+#![allow(unused, non_snake_case, non_camel_case_types)]
+const maxSize: u32 = 1; const Limit: u32 = 2; const _kept: u32 = 3; const WITH_2b: u32 = 4; const r#mod: u32 = 5;
+//    ^ constant              ^ constant            ^ constant            ^ constant              ^ constant
+const MAX__SIZE: u32 = 1; const _: u32 = 2; const _LAST_2: u32 = 3;
+static counter: u32 = 1; static mut total: u32 = 1;
+//     ^ static variable            ^ static variable
+#[no_mangle] static environ: u32 = 1;
+#[unsafe(no_mangle)] pub static optarg: u32 = 1;
+#[export_name = "renamed"] static by_another: u32 = 1;
+//                                ^ static variable
+extern "C" { static errno: u32; }
+struct Own;
+trait Sized2 { const size: u32; const with_default: u32 = 1; }
+//                   ^ associated constant
+//                                    ^ associated constant
+impl Sized2 for Own { const size: u32 = 1; }
+impl Own { const inherent: u32 = 1; }
+//               ^ associated constant
+fn generic<const count: usize, const N: usize>() {}
+//               ^ const parameter
+mod other { pub const from_other: u32 = 5; }
+//                    ^ constant
+use other::from_other;
+fn patterns(at: (u32, u32)) {
+    match at.0 { maxSize => {} other::from_other => {} from_other => {} counted => {} }
+    //           ^ constant in pattern                 ^ constant in pattern
+    if let (maxSize, 1) = at {}
+    //      ^ constant in pattern
+    const inBody: u32 = 1; static alsoInBody: u32 = 1;
+    //    ^ constant              ^ static variable
+}
+#[allow(non_upper_case_globals)] const allowed: u32 = 1;
+#[allow(nonstandard_style)] mod quiet { const by_its_group: u32 = 1; }
+END
+    marked $file non_upper_case_globals
+    grep -qF 'warning: constant `maxSize` should have an upper case name [non_upper_case_globals]' printed
+done
+
+# Here rustc warns too, of each name with `Seen` in it and of the crate's, were it `App`. The step doesn't look into what a
+# macro is given or writes, a constant's value, a `for<'a>` or a pointer's type, and it isn't told whether the crate is a
+# library. Of the others it isn't sure that they are variables: a macro or another crate's `*` may have brought in a constant.
+cat > unseen.rs <<'END'
+#![allow(unused)]
+macro_rules! make { ($name:ident) => { fn $name() {} fn InMacroSeen() {} const LIMIT: u32 = 1; } }
+make!(GivenSeen);
+const VALUE: u32 = { let InValueSeen = 1; InValueSeen };
+fn pointers(a: fn(InPointerSeen: u32), b: for<'InForSeen> fn(&'InForSeen u32)) {}
+fn unsure(it: u32) { match it { LIMIT => {} OtherSeen => {} } }
+END
+finds unseen.rs
+cat > glob.rs <<'END'
+#![allow(unused)]
+use std::f64::consts::*;
+fn unsure(it: f64) -> bool { match it { PI => true, OtherSeen => false } }
+END
+finds glob.rs
+
+# The warning is for the crate's own code, and not for a crate below it. A `deny` makes it an error, also by the group, which
+# `unused` has no part in.
+printf 'pub fn BadName() {}\npub struct bad_type;\n' > crates/styled.rs
+printf '#![allow(unused)]\nuse styled::{BadName, bad_type};\nfn main() { BadName(); let _it: bad_type = bad_type; }\n' > above.rs
+below=(styled=crates/styled.rs)
+finds above.rs
+below=()
+cat > style.rs <<'END'
+#![allow(dead_code)]
+#![deny(nonstandard_style)]
+fn Denied() {}
+#[warn(non_upper_case_globals)] const warned: u32 = 1;
+struct denied;
+#[allow(unused)] fn NotUnused() {}
+#[forbid(non_snake_case)] mod strict { fn NoWayOut() {} }
+END
+fails style.rs \
+    'style.rs:3:4 error: function `Denied` should have a snake case name [non_snake_case]' \
+    'style.rs:4:39 warning: constant `warned` should have an upper case name [non_upper_case_globals]' \
+    'style.rs:5:8 error: type `denied` should have an upper camel case name [non_camel_case_types]' \
+    'style.rs:6:21 error: function `NotUnused` should have a snake case name [non_snake_case]' \
+    'style.rs:7:43 error: function `NoWayOut` should have a snake case name [non_snake_case]'
+printf '#![deny(warnings)]\npub fn Main() {}\n' > styled.rs
+fails styled.rs 'styled.rs:2:8 error: function `Main` should have a snake case name [non_snake_case]'
+
+# rustc 1.101.0 warns at the same places: "this lint expectation is unfulfilled".
+cat > expected_style.rs <<'END'
+#![allow(dead_code, unused_variables)]
+#[expect(non_snake_case)] fn Fulfilled() {}
+#[expect(non_snake_case)] fn plain(it: u32) -> Option<u32> { Some(it) }
+//       ^
+#[expect(non_camel_case_types)] enum fulfilled { One }
+#[expect(non_camel_case_types)] enum Plain { One }
+//       ^
+#[expect(non_upper_case_globals)] static fulfilled2: u32 = 1;
+#[expect(non_snake_case)] fn in_pointer(it: fn(InPointer: u32)) {}
+#[expect(non_snake_case)] fn in_for(it: for<'InFor> fn(&'InFor u32)) {}
+#[expect(nonstandard_style)] fn ByItsGroup() {}
+fn main() {}
+END
+marked expected_style.rs unfulfilled_lint_expectations
 
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'

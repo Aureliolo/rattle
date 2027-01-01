@@ -43,6 +43,8 @@ pub struct CrateItems<'a> {
     pub works_unnamed: HashSet<&'a str>,
     /// Whether it has a `Result` that is no alias.
     has_own_result: bool,
+    /// Whether a macro's call among its items may make more of them.
+    pub has_unseen: bool,
     /// Each `macro_rules!`, with its page's index.
     pub rules: Vec<(usize, Item<'a>)>,
     macros: HashMap<&'a str, Vec<Known<'a>>>,
@@ -125,6 +127,7 @@ impl<'a> CrateItems<'a> {
             names: HashSet::new(),
             works_unnamed: HashSet::new(),
             has_own_result: false,
+            has_unseen: false,
             rules: Vec::new(),
             macros: HashMap::new(),
             deprecations: Vec::new(),
@@ -136,6 +139,11 @@ impl<'a> CrateItems<'a> {
         for (position, page) in pages.iter().enumerate() {
             all.add_page(page);
             for &Entry { item, .. } in &page.items {
+                if let ItemKind::Macro { path, .. } = item.kind()
+                    && names_in_path(path).is_none_or(|it| it.last() != Some(&"thread_local"))
+                {
+                    all.has_unseen = true;
+                }
                 let Some(name) = name_of(item) else {
                     continue;
                 };
