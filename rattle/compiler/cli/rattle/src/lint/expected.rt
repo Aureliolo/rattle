@@ -119,14 +119,16 @@ pub fn may_be_missed<'a>(
             token_from(page.text, it.start).1 == "#"
                 || seen.bound.iter().any(
                     |&(name, _)| {
-                        let word = word_at(page, name);
-                        // Another crate's constant may have it.
-                        let may_warn = if it.lint == Lint::NonUpperCaseGlobals {
-                            !is_upper_case(word)
-                        } else {
-                            !is_snake_case(word)
-                        };
-                        is_inside(start_of(name)) && may_warn
+                        // First: the word is read only for a name that is there.
+                        is_inside(start_of(name)) && {
+                            let word = word_at(page, name);
+                            // Another crate's constant may have it.
+                            if it.lint == Lint::NonUpperCaseGlobals {
+                                !is_upper_case(word)
+                            } else {
+                                !is_snake_case(word)
+                            }
+                        }
                     },
                 )
                 || (0..tokens.len()).any(|index| may_hide_names(&tokens, index))
