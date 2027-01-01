@@ -1484,6 +1484,10 @@ Where it differs from Cargo, and why:
   limit, and a download that fails says why and writes nothing.
 - **32 MiB cap** mirrors `crates.bzl`'s `MOST_BYTES`: a package is source
   code, not a binary distribution.
+- **`pack` follows a link inside the package**, as the compiler does: the archive has the files at the link's path as
+  well, and no link. Refused are a link that leads out of the package or into `.git`, and one to a folder that it is
+  in itself. A link to a folder in `target` is left out, and a note names it; so is, without a note, a link with the
+  name of a file that `pack` leaves out (`build`).
 - **`pack` says which files Git ignores.** They go into the archive like every other file of the folder, and a note
   names them, since a file with a password is often one of them.
 - **`pack` is reproducible.** Every entry has a fixed time and mode, the system that

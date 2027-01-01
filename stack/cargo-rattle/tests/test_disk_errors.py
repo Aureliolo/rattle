@@ -25,8 +25,7 @@ class DiskErrors(Base):
         self.assertIn("--target-dir", words)
 
 
-@unittest.skipUnless(os.name == "posix" and os.geteuid(), "needs permissions that hold for this user")
-class Unreadable(Base):
+class Packing(Base):
     def setUp(self):
         super().setUp()
         self.folder = self.project("parser")
@@ -52,6 +51,9 @@ class Unreadable(Base):
         self.assertEqual(archive.exists(), done.returncode == 0)
         return done.returncode, done.stderr
 
+
+@unittest.skipUnless(os.name == "posix" and os.geteuid(), "needs permissions that hold for this user")
+class Unreadable(Packing):
     def test_pack_stops_at_what_it_may_not_read_and_names_it(self):
         for shut, mode in (("src/deep", 0), ("src/deep", 0o444), ("build", 0), ("src/target", 0),
                            (".", 0), (".", 0o311), (".", 0o444), ("src/deep/a.rt", 0)):
@@ -113,6 +115,65 @@ class Unreadable(Base):
             status, _, err = self.run_in(self.work, "pack", str(self.folder))
         self.assertEqual(status, 1, err)
         self.assertIn("cannot read %s: permission denied" % os.path.abspath(shut), err)
+
+
+class DiskErrorsInAPackage(Packing):
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_a_disk_error_in_a_folder_stops_pack_and_an_earlier_archive_stays(self):
+        self.assertEqual(self.pack()[0], 0)
+        archive = self.work / "parser-0.1.0.zip"
+        archive.write_bytes(b"earlier")
+        os.symlink("../build", self.folder / "src/link")
+        for bad, seen, times in ((".", ".", 1), ("src/deep", "src/deep", 1), ("src/deep", "src/deep", 9),
+                                 ("src/link", "src/link", 1), ("target/x", None, 9), (".git", None, 9)):
+            self.fails_to_list(archive, bad, seen, times, errno.EIO, "Input/output error")
+            if bad != "target/x" and bad != ".git":  # refused once, and open again when `pack` looks a second time
+                self.fails_to_list(archive, bad, seen, times, errno.EACCES, "permission denied. Change its permissions")
+
+    def fails_to_list(self, archive, bad, seen, times, number, says):
+        """`pack` when the first TIMES that BAD is listed fail with NUMBER: it names SEEN, or None if it packs."""
+        real, left = os.listdir, [times]
+        kind = PermissionError if number == errno.EACCES else OSError
+
+        def failing(path="."):
+            if left[0] and os.path.abspath(os.fspath(path)) == os.path.abspath(self.folder / bad):
+                left[0] -= 1
+                raise kind(number, "Input/output error", os.fspath(path))
+            return real(path)
+        # `iterdir` asks `listdir` or `scandir`, by the version of Python: here it asks `listdir`
+        with self.subTest(bad=bad, times=times, number=number), mock.patch.object(os, "listdir", failing), \
+                mock.patch.object(cargo_rattle.Path, "iterdir",
+                                  lambda path: [path / name for name in os.listdir(path)]):
+            status, _, err = self.run_in(self.work, "pack", str(self.folder))
+            self.assertLess(left[0], times)
+            if seen:
+                self.assertEqual(status, 1, err)
+                self.assertIn("cannot read %s: %s" % (os.path.abspath(self.folder / seen), says), err)
+                self.assertEqual(archive.read_bytes(), b"earlier")
+            else:  # nothing in there is packed
+                self.assertEqual(status, 0, err)
+                archive.write_bytes(b"earlier")
+
+    def test_only_folders_are_listed(self):
+        write(self.folder / "one/a.rt", "// a\n")
+        write(self.folder / "one/two/b.rt", "// b\n")
+        errors = {}
+        found = cargo_rattle._paths_below(self.folder / "one", errors)
+        self.assertEqual(sorted(p.relative_to(self.folder).as_posix() for p in found),
+                         ["one/a.rt", "one/two", "one/two/b.rt"])
+        self.assertEqual(errors, {})  # a build leaves many files in `target`, and each would be an error here
+
+    def test_a_disk_error_in_the_folder_itself_is_named(self):
+        shut, scan = os.path.abspath(self.folder), os.scandir
+
+        def fails(path="."):
+            if os.path.abspath(os.fspath(path)) == shut:
+                raise OSError(errno.EIO, "Input/output error", shut)
+            return scan(path)
+        with mock.patch.object(os, "scandir", fails):
+            status, _, err = self.run_in(self.work, "pack", str(self.folder))
+        self.assertEqual(status, 1, err)
+        self.assertIn("cannot read %s: Input/output error" % shut, err)
 
 
 if __name__ == "__main__":
