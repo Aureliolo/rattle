@@ -333,6 +333,8 @@ stop_unfinished() {
       left+=("$n")
     fi
   done
+  # (a launch that failed, as when the system allows no more processes: what Bash says about it is lost)
+  [ -z "$starting" ] || echo "test.sh: could not start $starting" >&2 || :
   if [ -n "$signalled" ]; then
     for n in ${left[@]+"${left[@]}"}; do
       IFS=: read -r kind folder name deps <<< "${steps[n]}"
@@ -340,13 +342,24 @@ stop_unfinished() {
       cat "$logs/$n.out" "$logs/$n.err" 2> /dev/null | tail -n 20 >&2 || :
     done
   fi
+  # (once more: on macOS a process that is just being made can miss the first)
+  for n in ${left[@]+"${left[@]}"}; do
+    kill -KILL -- "-${pids[n]}" 2> /dev/null || :
+  done
   rm -rf "$logs"
 }
-signalled=
+# on_signal STATUS: ends the script. While a step is being started, stderr is /dev/null and `pids` doesn't have the step
+# yet, so there the script ends right after it.
+on_signal() {
+  signalled=$1
+  [ -n "$starting" ] || exit "$1"
+}
+signalled=           # the exit status that a signal asks for
+starting=            # the step that is being started, if there is one
 trap stop_unfinished EXIT
-trap 'signalled=1; exit 129' HUP
-trap 'signalled=1; exit 130' INT
-trap 'signalled=1; exit 143' TERM
+trap 'on_signal 129' HUP
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 trap 'exit 141' PIPE
 while :; do
   for ((n = shown; n < last && running < jobs_limit; n++)); do
@@ -370,6 +383,7 @@ while :; do
       fi
     done
     # (set -m: the job gets a process group of its own, which holds its children too. It must not read the terminal.)
+    starting="$kind $folder"
     set -m
     # On macOS Bash can warn about setpgid before the child opens its files.
     {
@@ -382,6 +396,8 @@ while :; do
     pids[n]=$!
     set +m
     state[n]=started
+    starting=
+    [ -z "$signalled" ] || exit "$signalled"
     running=$((running + 1))
     if [ -n "$alone" ]; then
       break
