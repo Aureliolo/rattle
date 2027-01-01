@@ -638,7 +638,7 @@ files:
   - {"path": "rattle/compiler/known/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/lower/order/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291); `mod fitting` (#229)"}
   - {"path": "rattle/compiler/proving/descriptions/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
-  - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291). Expose the derived payload equality check for proof advice (#452)"}
   - {"path": "rattle/compiler/traits/held/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/abi/tables/recipes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/expand/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
@@ -677,7 +677,7 @@ files:
   - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt", "change": "edited", "why": "Give each_index only its measure (#443)"}
   - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Lib.antt", "change": "edited", "why": "Check that each_index still owes a smaller measure but no invariant goals (#443)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Show when a total loop needs only a measure and which level arguments to use (#443)"}
-  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Exercise loop measures alone, a missing fact, mixed fields and a typo (#443)"}
+  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Exercise loop measures alone, a missing fact, mixed fields and a typo (#443). Reject missing Result equality guarantees (#452)"}
   - {"path": "rattle/compiler/proving/proof-terms/src/builder.rt", "change": "edited", "why": "Share the test for the claim level with the loop hint (#443)"}
   - {"path": "rattle/logic/generated/src/Terms.antt", "change": "edited", "why": "`sixteen_bytes`, which stands for sixteen bytes of a quoted text (#453)"}
   - {"path": "rattle/compiler/proving/quote/src/bodies.rt", "change": "edited", "why": "Quote sixteen bytes in a row as one number, so that a long text nests less deep (#453)"}
@@ -860,7 +860,7 @@ files:
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call of a variadic import calls its own import (#879)"}
   - {"path": "rattle/compiler/elaborate/src/emit.rt", "change": "edited", "why": "Give a call its result type (#879)"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
-  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879). State when derived Option, Result, Poll and ControlFlow equality terminates (#452)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
   - {"path": "rattle/compiler/proving/descriptions/src/named.rt", "change": "edited", "why": "Describe a function pointer that binds a lifetime, such as `fn(&u8)`, where a bound asks for its Fn witness"}
   - {"path": "rattle/compiler/proving/descriptions/src/witnesses.rt", "change": "edited", "why": "Describe the `Output` of such a function pointer where a future's type mentions it (#1379)"}
@@ -1452,7 +1452,7 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/generics/exact_clones.rt", "change": "edited", "why": "Record the Clone witness of each ExactClone law (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants/Futures.antt", "change": "edited", "why": "Give invariants for the loops over laws and forwarded calls (#1097), and for the one loop of `law_path` (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants for passing the laws of a returned future (#1097)"}
-  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097), nor does a generic associated type (#1379)"}
+  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "A dialect Fn bound alone no longer prevents a proof of a returned future (#1097), nor does a generic associated type (#1379). Say when the `==` of a derived Option, Result, Poll or ControlFlow ends (#452)"}
   - {"path": "rattle/compiler/proving/validation/src/futures.rt", "change": "edited", "why": "Write a future that a real type shows with the types and tables that it is passed (#1379)"}
   - {"path": "antt/kernels/proved/kernel/src/advice/door.rs", "change": "edited", "why": "The table keyed by an id has groups of pages, so one far id takes little memory"}
   - {"path": "rattle/compiler/driver/files/BUILD.bazel", "change": "edited", "why": "Exports `src/disk.rt` to the test of what a step keeps of the files that it read"}
@@ -2283,6 +2283,8 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed, and say which lifetimes such a type has in its own bounds (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route, and bind first what a returned future is passed (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it"}
+  - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Describe equality of matching Some, Ok, Err, Ready, Break and Continue payloads for derived Option, Result, Poll and ControlFlow equality (#452)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Require termination only for the two payloads compared by derived Option, Result, Poll and ControlFlow equality (#452)"}
   - {"path": "rattle/compiler/syntax/expand/src/splice/appending.rt", "change": "edited", "why": "A macro's path takes no generic arguments"}
   - {"path": "rattle/tests/dialect/inferred_operands/src/main.rs", "change": "edited", "why": "Test an empty `<>` after `Self` in a value, in a pattern and before a member of a type with no size, and `<Self>::width::<u32>()` there"}
   - {"path": "rattle/compiler/syntax/lemmas/Grammar/Items/Prefixes.antt", "change": "edited", "why": "The grammar lemma for an attribute name that is a path (#6)"}
@@ -2324,3 +2326,5 @@ files:
   - {"path": "antt/crates/antt-values/src/term.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/names.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
   - {"path": "antt/crates/antt-refiner/src/matches/stated.rs", "change": "edited", "why": "A tactic's call in a type: readings are compared by one term over the patterns (Noel Manelsen; the commit names its origin)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Expose the derived payload equality check for proof advice (#452)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Keep missing payload bounds visible in derived equality advice (#452)"}
