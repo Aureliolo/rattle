@@ -1,0 +1,13 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Compare secret bytes with a different and with an equal value.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let copy = *core::hint::black_box(&SECRET);
+    let other = [7u8; 32];
+    core::hint::black_box(crypto::ct::eq(&secret, &other));
+    core::hint::black_box(crypto::ct::eq(&secret, &copy));
+}
