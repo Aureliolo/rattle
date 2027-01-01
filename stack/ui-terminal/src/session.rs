@@ -117,6 +117,11 @@ fn is_link(node: &Node) -> bool {
     node.tag() == "a" && attr(node, "href").is_some()
 }
 
+/// An element and all its parents take part in layout.
+fn visible(root: &Element, path: &[usize]) -> bool {
+    (0..=path.len()).all(|end| node_at(root, &path[..end]).is_some_and(crate::layout::drawn))
+}
+
 /// The form a control belongs to.
 fn form_of(root: &Element, path: &[usize]) -> Option<Path> {
     if let Some(id) = node_at(root, path).and_then(|node| attr(node, "form")) {
@@ -141,12 +146,14 @@ fn sent(node: &Node, draft: Option<&Draft>) -> String {
 }
 
 impl<A: App> Session<A> {
-    /// Starts an app in a terminal of this size. The first element with
+    /// Starts an app in a terminal of this size. The first visible, enabled element with
     /// `autofocus` has focus, and is not told.
     pub fn new(state: A::State, columns: usize, lines: usize) -> Session<A> {
         let runtime = Runtime::new(state);
         let root = runtime.shown();
-        let first = find(root, &|path, node| attr(node, "autofocus").is_some() && !disabled(root, path));
+        let first = find(root, &|path, node| {
+            attr(node, "autofocus").is_some() && !disabled(root, path) && visible(root, path)
+        });
         let focus = first.into_iter().next().map(|(path, _)| path);
         let mut session = Session {
             runtime,
@@ -200,10 +207,15 @@ impl<A: App> Session<A> {
     pub fn send(&mut self, msg: A::Msg) -> Result<(), Runaway> {
         let patches = self.runtime.dispatch(msg)?;
         self.patched(&patches);
-        Ok(())
+        self.leave_hidden()
     }
 
     pub fn input(&mut self, input: Input) -> Result<(), Runaway> {
+        self.take(input)?;
+        self.leave_hidden()
+    }
+
+    fn take(&mut self, input: Input) -> Result<(), Runaway> {
         match input {
             Input::Key { key, modifiers } => self.key(&key, modifiers),
             Input::Paste(text) => self.paste(&text),
@@ -303,9 +315,17 @@ impl<A: App> Session<A> {
         }
     }
 
-    /// Moves focus, and tells both elements. `None` takes it away.
+    /// Takes focus from an element that is no longer shown, and tells it, as a browser does.
+    fn leave_hidden(&mut self) -> Result<(), Runaway> {
+        match &self.focus {
+            Some(path) if !visible(self.runtime.shown(), path) => self.set_focus(None),
+            _ => Ok(()),
+        }
+    }
+
+    /// Moves focus, and tells both elements. `None` takes it away. An element that is not shown can't have it.
     pub fn set_focus(&mut self, to: Option<Path>) -> Result<(), Runaway> {
-        if to == self.focus {
+        if to == self.focus || to.as_ref().is_some_and(|path| !visible(self.runtime.shown(), path)) {
             return Ok(());
         }
         self.coming = to;
@@ -316,7 +336,8 @@ impl<A: App> Session<A> {
                 self.fire(&old, Event::Focus(FocusKind::Out))?;
             }
         }
-        self.focus = self.coming.take();
+        // A blur or change handler can close the destination before focus arrives.
+        self.focus = self.coming.take().filter(|path| visible(self.runtime.shown(), path));
         self.before = None;
         self.caret = self.value().len();
         self.page = None;
@@ -326,7 +347,7 @@ impl<A: App> Session<A> {
                 self.fire(&path, Event::Focus(kind))?;
             }
         }
-        Ok(())
+        self.leave_hidden()
     }
 
     /// Sends `change` for edits of the focused field that it wasn't sent for.
@@ -354,6 +375,7 @@ impl<A: App> Session<A> {
             self.closed |= key == "c" && modifiers.ctrl;
             return Ok(());
         }
+        self.leave_hidden()?;
         if key == "Tab" {
             self.arrange();
             let drawn = self.page.as_ref().map(Page::drawn).unwrap_or_default();
@@ -557,6 +579,7 @@ impl<A: App> Session<A> {
         if self.fire(&target, paste)?.prevented {
             return Ok(());
         }
+        self.leave_hidden()?;
         let Some(path) = self.focus.clone().filter(|path| !disabled(self.runtime.shown(), path)) else { return Ok(()) };
         match self.node(&path).and_then(kind) {
             Some(kind @ (Kind::Text | Kind::Area)) => self.edit(|edit, limit| edit.insert(text, kind == Kind::Area, limit)),
@@ -654,6 +677,10 @@ impl<A: App> Session<A> {
                 let Some(control) = self.labelled(&at, node) else { return Ok(()) };
                 if disabled(self.runtime.shown(), &control) {
                     return Ok(());
+                }
+                // A hidden control takes the click of its label, but not the focus.
+                if !visible(self.runtime.shown(), &control) {
+                    return self.click(&control, 0, 0);
                 }
                 self.set_focus(Some(control))?;
                 let control = self.focus.clone();

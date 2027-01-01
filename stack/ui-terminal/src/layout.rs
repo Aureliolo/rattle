@@ -280,7 +280,7 @@ impl Stack {
     }
 }
 
-fn drawn(node: &Node) -> bool {
+pub(crate) fn drawn(node: &Node) -> bool {
     let absent = match node.tag() {
         "head" | "title" | "meta" | "link" | "base" | "style" | "script" | "template" | "noscript" | "datalist"
         | "svg" | "canvas" | "video" | "audio" | "iframe" | "object" | "embed" | "map" | "colgroup" | "col" => true,
