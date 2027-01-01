@@ -119,6 +119,8 @@ struct Reader<'a> {
     at: usize,
     end: usize,
     depth: usize,
+    /// Why the type here isn't read, if it isn't, since then it isn't known where it ends. Empty where its text says it.
+    lost: Option<&'static str>,
 }
 
 /// The tokens as text, for a reason that names them.
@@ -283,6 +285,7 @@ impl<'a> Reader<'a> {
         self.depth += 1;
         let found = if self.depth > MAX_DEPTH {
             self.at = self.end;
+            self.lost = Some("a type with too many layers");
             Type::Other("a type with too many layers".to_string())
         } else {
             self.ty_inside()
@@ -294,8 +297,21 @@ impl<'a> Reader<'a> {
     fn unread(&mut self) -> Type {
         let text = text_of(self.rest());
         self.at = self.end;
+        self.lost = Some("");
         let short: String = text.chars().take(60).collect();
         Type::Other(format!("`{short}`"))
+    }
+
+    /// The type of a field or a parameter. One that isn't read may hide the ones after it, so it has
+    /// no form in C even behind a pointer.
+    fn ty_of_place(&mut self) -> Type {
+        let mut start = *self;
+        let found = self.ty();
+        match self.lost {
+            Some("") => start.unread(),
+            Some(reason) => Type::Other(reason.to_string()),
+            None => found,
+        }
     }
 
     fn ty_inside(&mut self) -> Type {
@@ -313,16 +329,25 @@ impl<'a> Reader<'a> {
         if self.eat_sign('!') {
             return Type::Never;
         }
+        let start = *self;
         if let Some(mut inside) = self.group('(') {
             if inside.at == inside.end {
                 return Type::Unit;
             }
             let whole = inside;
             let found = inside.ty();
+            if inside.lost.is_some() {
+                *self = start;
+                return self.unread();
+            }
             return if inside.at == inside.end { found } else { Type::Other(format!("the tuple `({})`", text_of(whole.rest()))) };
         }
         if let Some(mut inside) = self.group('[') {
             let element = inside.ty();
+            if inside.lost.is_some() {
+                *self = start;
+                return self.unread();
+            }
             if inside.eat_sign(';') {
                 return Type::Array(Box::new(element), inside.rest().to_vec());
             }
@@ -417,19 +442,19 @@ impl<'a> Reader<'a> {
             let (name, ty) = if named {
                 let name = self.word().filter(|name| name != "_");
                 self.at += 1;
-                (name, self.ty())
+                (name, self.ty_of_place())
             } else {
                 // A type alone, or a pattern and its type.
                 let mut pattern = self;
                 pattern.until(':');
                 let mut plain = self;
-                let ty = plain.ty();
+                let ty = plain.ty_of_place();
                 if plain.at == plain.end || plain.is_sign(0, ',') {
                     self = plain;
                     (None, ty)
                 } else {
                     self = pattern;
-                    let ty = if self.eat_sign(':') { self.ty() } else { self.unread() };
+                    let ty = if self.eat_sign(':') { self.ty_of_place() } else { self.unread() };
                     (None, ty)
                 }
             };
@@ -537,7 +562,7 @@ impl<'a> Reader<'a> {
             // The type may have commas of its own, in `<..>`.
             let start = field.at;
             field = Reader { at: start, end: self.end, ..field };
-            let ty = field.ty();
+            let ty = field.ty_of_place();
             // A default value.
             if field.is_sign(0, '=') {
                 field.until(',');
@@ -812,6 +837,16 @@ impl Attributes {
             "cfg_attr" => {
                 let Some(mut words) = inside.group('(') else { return };
                 let condition = text_of(words.until(',').rest());
+                match condition.as_str() {
+                    "test" => return,
+                    "not(test)" => {
+                        while words.eat_sign(',') {
+                            self.add(words.until(','));
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
                 let mut held = Attributes { docs: Vec::new(), repr: Vec::new(), export: None, path: None, condition: None, test: false };
                 while words.eat_sign(',') {
                     held.add(words.until(','));
@@ -829,5 +864,5 @@ impl Attributes {
 pub fn read(source: &str) -> Result<Module, String> {
     let tokens = lex::read(source)?;
     let ends = lex::pairs(&tokens)?;
-    Ok(Reader { tokens: &tokens, ends: &ends, at: 0, end: tokens.len(), depth: 0 }.module(false))
+    Ok(Reader { tokens: &tokens, ends: &ends, at: 0, end: tokens.len(), depth: 0, lost: None }.module(false))
 }
