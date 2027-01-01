@@ -51,7 +51,8 @@
             {
               "9.3.1" = "sha256-3+QcyQDRn7yG3Ug2uSHTMX3CKn1HgIK2EZf4mmNvGzo=";
             }
-            .${bazelVersion} or (throw "flake.nix has no hash for Bazel ${bazelVersion}, which rattle/.bazelversion names");
+            .${bazelVersion}
+              or (throw "flake.nix has no hash for Bazel ${bazelVersion}, which rattle/.bazelversion names");
           stripRoot = false;
         };
       });
@@ -65,6 +66,38 @@
         gnugrep
         gnused
       ];
+      releaseVersion = "0.1.0-preview.4";
+      releaseArchive = pkgs.fetchurl {
+        url = "https://github.com/rattle-foundation/rattle/releases/download/v${releaseVersion}/rattle-x86_64-linux.tar.xz";
+        hash =
+          {
+            "0.1.0-preview.4" = "sha256-KMjs3Rq99owX2HuWKxdkWLPADPbhm263uraSsbqnfvg=";
+          }
+          .${releaseVersion}
+            or (throw "flake.nix has no bootstrap archive hash for Rattle ${releaseVersion}");
+      };
+      releaseCompiler =
+        pkgs.runCommand "rattle-bootstrap-${releaseVersion}"
+          {
+            nativeBuildInputs = [
+              pkgs.gnutar
+              pkgs.xz
+            ];
+            meta = {
+              description = "Pinned release compiler trusted by rattle-from-release";
+              license = lib.licenses.asl20;
+              platforms = [ system ];
+              mainProgram = "rattle";
+              sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+            };
+          }
+          ''
+            tar -xJf ${releaseArchive} rattle-x86_64-linux/{rattle,licenses}
+            install -Dm755 rattle-x86_64-linux/rattle "$out/bin/rattle"
+            mkdir -p "$out/share/doc/rattle-bootstrap"
+            cp -r rattle-x86_64-linux/licenses "$out/share/doc/rattle-bootstrap/notices"
+            "$out/bin/rattle" --version
+          '';
       source = lib.fileset.toSource {
         root = ./.;
         # Keep the sibling layout and symlinks, excluding local build artifacts.
@@ -137,7 +170,7 @@
           export PATH="${rustLinkerPath}:$PATH"
           # nproc also controls concurrency in the self-hosting stages.
           export OMP_NUM_THREADS="$NIX_BUILD_CORES"
-          (cd rattle && ./bootstrap.sh)
+          (cd rattle && ./bootstrap.sh ''${RATTLE_BOOTSTRAP_COMPILER:+"$RATTLE_BOOTSTRAP_COMPILER"})
           runHook postBuild
         '';
 
@@ -175,6 +208,16 @@
           preBuild = ''
             export JOBS="$NIX_BUILD_CORES"
           '';
+        });
+        # This explicitly trusts the release compiler; the default still starts from AnTT.
+        rattle-from-release = rattle.overrideAttrs (old: {
+          RATTLE_BOOTSTRAP_COMPILER = "${releaseCompiler}/bin/rattle";
+          passthru = old.passthru // {
+            bootstrapCompiler = releaseCompiler;
+          };
+          meta = old.meta // {
+            description = "Rattle compiler bootstrapped from a pinned, trusted release";
+          };
         });
       };
 

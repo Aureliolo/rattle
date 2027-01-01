@@ -12,6 +12,16 @@ The build uses the repository's pinned Rust nightly and musl target, vendors the
 
 The compiler is installed at `result/bin/rattle`. Its repository, Cargo dependency, and Rust runtime license notices are under `result/share/doc/rattle/`. This package contains the compiler; the source tree supplies the standard library, contracts, and examples used when developing Rattle projects.
 
+## Starting from a release compiler
+
+```sh
+nix build .#rattle-from-release --cores 20
+```
+
+This package pins the Linux x86-64 compiler from `v0.1.0-preview.4` by the SHA-256 of its release archive and passes it to `bootstrap.sh` to build stage 1. AnTT is still built for source generation, using the bootstrap's existing lighter profile for a supplied compiler. Stages 2 through 5 and the final byte-for-byte comparison remain unchanged. The release compiler and its license notices are available as `rattle-from-release.bootstrapCompiler`.
+
+Choosing this package means trusting the downloaded release compiler as well as the source build's normal inputs; the default package continues to build stage 1 with AnTT. The pinned release must still understand the current compiler sources. If it no longer does, this package fails and needs a compatible release; it does not silently choose a different seed or switch the default bootstrap.
+
 ## Parallelism
 
 ```sh
