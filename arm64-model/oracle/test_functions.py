@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Reject broken observations. Independently plant call bugs in disposable model copies."""
+import random
 import shutil
 import struct
 import subprocess
@@ -59,6 +60,22 @@ class TestFunctions(unittest.TestCase):
         r = subprocess.run([functions.ORACLE], input=self.sample, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "1 functions, 1 cases, 9 model steps: all agree")
+
+    def test_indirect_calls(self):
+        # X16 is the register used by call_import. X30 is both target and link.
+        for name in ("blr16", "blr30"):
+            with self.subTest(program=name), tempfile.TemporaryDirectory() as tmp:
+                app = functions.build(Path(tmp), [name])
+                self.assertEqual(functions.compare(app, functions.ORACLE, random.Random(459),
+                                                   [name], 128), 0)
+
+    def test_wrong_indirect_register(self):
+        # Same layout and result. A trace for X16 cannot stand in for X30.
+        with tempfile.TemporaryDirectory() as tmp:
+            app = functions.build(Path(tmp), ["blr16"])
+            trace = subprocess.run([app], input="0 1\n3 7 9\n", text=True,
+                                   capture_output=True, check=True).stdout
+        self.check_rejected(trace.replace("blr16 ", "blr30 ", 1), "linked words differ")
 
     def test_no_vacuous_success(self):
         self.check_rejected("", "no observations")

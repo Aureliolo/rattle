@@ -96,6 +96,22 @@ For example, `cta` with x = 3 and y = 7 calls a leaf that returns 3 × 5 + 7.
 The caller adds 7, restores the frame and returns 29. This is a test in
 [test_functions.py](test_functions.py).
 
+### Indirect calls
+
+`test_functions.py` also runs two fixed functions, with 128 input pairs
+each. They use `adr` to load the address of a local callee. One calls
+through X16, the register used by the Mac import stub. The other calls
+through X30. It must read the old X30 as the target before writing the
+link to the same register. Run just these cases with
+`python3 -I oracle/test_functions.py TestFunctions.test_indirect_calls`.
+
+The callee adds its link to X0 and returns to an addition of X1. Subtracting
+both inputs from the result, modulo 2⁶⁴, gives the address just after BLR.
+Lean checks all nine linked words against its encoder. It checks the
+model's callee PC and link after BLR and the return site after the inner
+RET. It compares the same final state as for direct calls. These two
+fixed cases are outside the generator theorem below.
+
 ### What Lean proves
 
 [Calls.lean](../test/A64Test/Calls.lean) proves `A64Test.Functions.correct`
