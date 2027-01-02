@@ -21,6 +21,8 @@ const HOLDS_HTML = ["foreignObject", "desc", "title"];
 // browser's own members. One that only elements have needs an element.
 const member = (node, name) => Reflect.get(Element.prototype, name, node);
 const call = (node, name, ...given) => member(node, name).apply(node, given);
+// A host may be a shadow root, whose children are asked of its own prototype.
+const inner = (node, name) => Reflect.get(Object.getPrototypeOf(node), name, node);
 const parentOf = node => member(node, "parentNode");
 const childrenOf = node => member(node, "childNodes");
 const isElement = node => member(node, "nodeType") === Node.ELEMENT_NODE;
@@ -151,7 +153,7 @@ function apply(host, [op, path, a, b], pending, composing) {
     switch (op) {
         case "replace":
             release(node);
-            call(parentOf(node), "replaceChild", build(host.ownerDocument, a, childSpace(parentOf(node))), node);
+            call(parentOf(node), "replaceChild", build(member(host, "ownerDocument"), a, childSpace(parentOf(node))), node);
             break;
         case "text":
             if (member(node, "nodeType") !== Node.TEXT_NODE) throw new Error("expected a text node");
@@ -174,7 +176,7 @@ function apply(host, [op, path, a, b], pending, composing) {
         }
         case "insert":
             if (a > childrenOf(node).length) throw new Error("bad insertion index");
-            call(node, "insertBefore", build(host.ownerDocument, b, childSpace(node)), childrenOf(node)[a] ?? null);
+            call(node, "insertBefore", build(member(host, "ownerDocument"), b, childSpace(node)), childrenOf(node)[a] ?? null);
             break;
         case "remove":
             release(childrenOf(node)[a]);
@@ -205,10 +207,11 @@ const CUSTOM = 4;
 const characters = text => Array.from(text).length;
 
 // In a field, offsets into its value; elsewhere, the page's selected text.
+// A form with a field of one of these names answers with that field, no number.
 function selected(target) {
     const {selectionStart: start, selectionEnd: end, value} = target;
-    if (start == null) {
-        const text = String(target.ownerDocument.getSelection() ?? "");
+    if (typeof start !== "number") {
+        const text = String(member(target, "ownerDocument").getSelection() ?? "");
         return [0, characters(text), text];
     }
     return [characters(value.slice(0, start)), characters(value.slice(0, end)), value.slice(start, end)];
@@ -254,7 +257,7 @@ for (const [names, fields] of [
         (e, _, m) => [m.currentTime, m.duration ?? NaN, m.volume, m.playbackRate, m.muted, m.paused, m.ended]],
     ["animationstart animationend animationiteration animationcancel", e => [e.elapsedTime, e.animationName ?? "", e.pseudoElement ?? ""]],
     ["transitionrun transitionstart transitionend transitioncancel", e => [e.elapsedTime, e.propertyName ?? "", e.pseudoElement ?? ""]],
-    ["scroll scrollend", (e, _, target) => [target.scrollTop, target.scrollLeft]],
+    ["scroll scrollend", (e, _, target) => [scrolled(target, "scrollTop"), scrolled(target, "scrollLeft")]],
     ["selectstart select selectionchange", (e, _, target) => selected(target)],
     ["change beforeinput invalid reset",
         (e, _, target) => [typeof target.value === "string" ? inputValue(target) : "", ...fileFields(target.files)]],
@@ -268,6 +271,9 @@ typed.set(CONTACT, [1 << 16, e => e.numbers]);
 const PHASES = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
 const WAKE = 4;
 const LONG_PRESS = 500; // Milliseconds, as `gestures::LONG_PRESS`.
+
+// A scroll position of an element, a form with a field of that name included.
+const scrolled = (node, name) => typeof node[name] === "number" ? node[name] : member(node, name);
 
 // A page can make a `CustomEvent` with a standard name. Its data is its
 // detail, so it goes as a custom event.
@@ -356,10 +362,10 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
 
     // The browser tells the window. The app hears it on its root element,
     // as any custom event, once `languages()` has the new list.
-    const view = host.ownerDocument.defaultView;
+    const view = member(host, "ownerDocument").defaultView;
     function languagesChanged() {
         sendLanguages();
-        const root = host.firstElementChild;
+        const root = inner(host, "firstElementChild");
         if (root) call(root, "dispatchEvent", new CustomEvent("languagechange", {detail: navigator.languages}));
     }
 
@@ -390,9 +396,9 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
 
     // The document, not an element, hears that the selection outside a
     // field changed. A field's own event reaches the host by itself.
-    const page = host.ownerDocument;
+    const page = member(host, "ownerDocument");
     function handleSelection(event) {
-        if (applying || event.target !== page || page.activeElement?.selectionStart != null) return;
+        if (applying || event.target !== page || typeof page.activeElement?.selectionStart === "number") return;
         const node = page.getSelection()?.anchorNode;
         deliver(event.type, node && member(node, "nodeType") === Node.TEXT_NODE ? parentOf(node) : node, event);
     }
@@ -406,8 +412,8 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         for (const type of names) {
             if (listening.has(type)) continue;
             listening.add(type);
-            host.addEventListener(type, handle, {capture: true, passive: false});
-            if (typed.has(type)) host.addEventListener(type, handle, {passive: false});
+            call(host, "addEventListener", type, handle, {capture: true, passive: false});
+            if (typed.has(type)) call(host, "addEventListener", type, handle, {passive: false});
             if (type === "selectionchange") page.addEventListener(type, handleSelection);
             if (GESTURES.includes(type) && !following) {
                 following = true;
@@ -449,7 +455,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         if (contact(phase, id, event.clientX, event.clientY, time) && phase === 2) contact(WAKE, 0, 0, 0, time);
     }
     function followAll(target, change) {
-        target[change]("pointerdown", follow, true);
+        call(target, change, "pointerdown", follow, true);
         for (const type of PHASES.slice(1)) page[change](type, follow, true);
     }
 
@@ -520,7 +526,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
                     }
                 }
                 // A refused edit can leave the model unchanged with no patches.
-                if (live && kind === 1 && host.contains(target)) syncField(target, pending, composing);
+                if (live && kind === 1 && call(host, "contains", target)) syncField(target, pending, composing);
             } finally {
                 applying = false;
             }
@@ -548,7 +554,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     const channels = new Map();
     function run(name, code) {
         const answer = detail => {
-            const root = live && host.firstElementChild;
+            const root = live && inner(host, "firstElementChild");
             if (root) call(root, "dispatchEvent", new CustomEvent(name, {detail}));
         };
         let receive = null;
@@ -579,7 +585,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     }
 
     let live = false;
-    const saved = host.ownerDocument.createDocumentFragment();
+    const saved = member(host, "ownerDocument").createDocumentFragment();
     function unmount() {
         if (!live) return;
         live = false;
@@ -587,11 +593,11 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         channels.clear();
         active.delete(host);
         active.delete(app);
-        for (const type of events) host.removeEventListener(type, handle);
-        host.removeEventListener("mousedown", keepFocus);
+        for (const type of events) call(host, "removeEventListener", type, handle);
+        call(host, "removeEventListener", "mousedown", keepFocus);
         for (const type of listening) {
-            host.removeEventListener(type, handle, true);
-            host.removeEventListener(type, handle);
+            call(host, "removeEventListener", type, handle, true);
+            call(host, "removeEventListener", type, handle);
         }
         page.removeEventListener("selectionchange", handleSelection);
         followAll(host, "removeEventListener");
@@ -600,14 +606,14 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         view?.removeEventListener("languagechange", languagesChanged);
         release(host);
         app.ui_stop();
-        host.replaceChildren(saved);
+        inner(host, "replaceChildren").call(host, saved);
     }
 
     try {
         // An app that gets its frames from another program has no such export.
         if (app.ui_languages) sendLanguages();
         const first = hydrate ? null : frame(app.ui_start());
-        const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
+        const root = hydrate ? null : build(member(host, "ownerDocument"), first, childSpace(host));
         if (!hydrate) release(host);
         for (let parent = parentOf(host); parent; parent = parentOf(parent)) {
             if (active.has(parent)) {
@@ -620,13 +626,13 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         live = true;
         active.set(app, unmount);
         active.set(host, unmount);
-        if (root) host.replaceChildren(root);
-        for (const type of events) host.addEventListener(type, handle);
-        host.addEventListener("mousedown", keepFocus);
+        if (root) inner(host, "replaceChildren").call(host, root);
+        for (const type of events) call(host, "addEventListener", type, handle);
+        call(host, "addEventListener", "mousedown", keepFocus);
         if (app.ui_languages) view?.addEventListener("languagechange", languagesChanged);
         drain();
         if (first) listen(customNames(first, new Set()));
-        else for (const node of host.querySelectorAll("*")) {
+        else for (const node of inner(host, "querySelectorAll").call(host, "*")) {
             listen(customNames(Object.fromEntries(call(node, "getAttributeNames").map(n => [n, ""])), new Set()));
         }
         // A handler can move or remove another edited field, or suggest a
@@ -638,7 +644,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
             const drafts = new Map(Array.from(pending, field => [field, inputValue(field)]));
             for (const field of pending) {
                 pending.delete(field);
-                if (host.contains(field)) deliver("input", field, undefined, pending, drafts.get(field));
+                if (call(host, "contains", field)) deliver("input", field, undefined, pending, drafts.get(field));
             }
         }
     } catch (error) {

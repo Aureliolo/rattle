@@ -10,6 +10,9 @@
 //! whose items are all disabled still opens, so they are announced, but
 //! focus stays on the button; Escape and Tab close it as ever, and Enter
 //! or Space press the button again, which closes it too.
+//! The list is marked `data-ui-keep-focus`, so that in `ui-web` a click on an
+//! item leaves the focus on the button: an app that closes the menu when the
+//! button loses it (send `Escape`) would else close it before the click.
 
 use crate::part::{bool_text, open_text, Part};
 use crate::roving::{step_by, typeahead_by, Orientation};
@@ -196,6 +199,7 @@ impl Menu {
         });
         Part::new("ul", "menu")
             .attr("role", "menu")
+            .attr("data-ui-keep-focus", "")
             .attr("id", &self.id)
             .attr(naming, name)
             .attr("data-state", open_text(self.open))

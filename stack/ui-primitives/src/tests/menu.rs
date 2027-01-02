@@ -8,6 +8,15 @@ fn menu() -> Menu {
 }
 
 #[test]
+fn the_list_does_not_take_the_focus_from_the_button() {
+    let mut menu = menu();
+    menu.toggle();
+    let view = menu.view("File").unwrap();
+    assert_eq!(attr(&view, &vec![1], "data-ui-keep-focus").as_deref(), Some(""), "the list");
+    assert_eq!(attr(&view, &vec![0], "data-ui-keep-focus"), None, "a click focuses the button");
+}
+
+#[test]
 fn arrows_open_move_round_and_skip_disabled_items() {
     let mut menu = menu();
     assert_eq!(menu.key(Key::Down), Reply { focus: Some(Target::Item(0)), chose: None }, "Down opens on the first");
