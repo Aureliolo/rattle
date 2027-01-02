@@ -43,11 +43,14 @@ class NixWorkflow(unittest.TestCase):
         self.assertTrue(actions[0].startswith("actions/checkout@"))
         install = next(body for _, body in W.run_blocks(self.text) if "apt-get install" in body)
         self.assertIn("sudo apt-get install --yes nix-bin nix-setup-systemd", install)
+        self.assertIn('sudo usermod -aG nix-users "$USER"', install)
         self.assertIn("experimental-features = nix-command flakes", install)
         self.assertIn("sandbox = true", install)
         self.assertIn("sudo systemctl restart nix-daemon.service", install)
         self.assertNotIn("primary-key:", self.text)
         self.assertNotIn("keep-outputs", self.text)
+        evaluate = next(body for _, body in W.run_blocks(self.text) if "nix flake check" in body)
+        self.assertEqual(evaluate.strip(), "sg nix-users -c 'nix flake check --no-build --no-update-lock-file'")
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs Bash and POSIX processes")
     def test_build_failure_survives_reporting_and_success_runs_stub_smoke_commands(self):
@@ -61,6 +64,7 @@ class NixWorkflow(unittest.TestCase):
                 tools.mkdir()
                 # Stub every external command; this tests shell scheduling, not a compiler build.
                 commands = {
+                    "sg": '#!/bin/sh\nprintf "%s\\n" "$@" > "$SG_ARGS"\n[ "$1" = nix-users ] && [ "$2" = -c ] || exit 2\nexec /bin/sh -c "$3"\n',
                     "nix": f'#!/bin/sh\nprintf "%s\\n" "$*" > "$ARGS"\nexit {build_status}\n',
                     "date": "#!/bin/sh\necho time-sample\n",
                     "free": "#!/bin/sh\necho memory-sample\n",
@@ -96,11 +100,14 @@ echo disk-sample
                     binary.with_name("rattle.given-antt").touch()
                 summary = root / "summary"
                 args = root / "args"
+                sg_args = root / "sg-args"
                 env = dict(os.environ, PATH=str(tools), RUNNER_TEMP=directory,
-                           GITHUB_STEP_SUMMARY=str(summary), ARGS=str(args), DF_CALLED=str(root / "df-called"))
+                           GITHUB_STEP_SUMMARY=str(summary), ARGS=str(args), SG_ARGS=str(sg_args), DF_CALLED=str(root / "df-called"))
                 done = subprocess.run([bash, "-euo", "pipefail", "-c", script], cwd=root, env=env,
                                       capture_output=True, text=True, timeout=10)
                 self.assertEqual(done.returncode, status, done.stderr)
+                self.assertTrue(sg_args.is_file(), "the build must explicitly activate the Nix socket group")
+                self.assertEqual(sg_args.read_text().splitlines(), ["nix-users", "-c", "nix " + args.read_text().strip()])
                 self.assertEqual(args.read_text().strip().split(), ["build", ".#rattle-from-release", "--cores", "4", "--max-jobs", "1", "--no-update-lock-file", "--print-build-logs"])
                 self.assertIn(f"exit {status},", summary.read_text())
                 self.assertEqual("smoke-check-ran" in summary.read_text(), status == 0)

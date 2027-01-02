@@ -69,6 +69,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes nix-bin nix-setup-systemd
+          sudo usermod -aG nix-users "$USER"
           sudo tee -a /etc/nix/nix.conf > /dev/null <<'EOF'
           experimental-features = nix-command flakes
           cores = 4
@@ -78,7 +79,7 @@ jobs:
           sudo systemctl restart nix-daemon.service
           nix --version
       - name: Evaluate the flake
-        run: nix flake check --no-build --no-update-lock-file
+        run: sg nix-users -c 'nix flake check --no-build --no-update-lock-file'
       - name: Build and measure
         run: |
           start=$SECONDS
@@ -103,7 +104,7 @@ jobs:
             exit "$status"
           }
           trap finish EXIT
-          nix build .#rattle-from-release --cores 4 --max-jobs 1 --no-update-lock-file --print-build-logs
+          sg nix-users -c 'nix build .#rattle-from-release --cores 4 --max-jobs 1 --no-update-lock-file --print-build-logs'
           test -f result/bin/rattle.given-antt
           ./result/bin/rattle --version | tee -a "$GITHUB_STEP_SUMMARY"
           sha256sum result/bin/rattle | tee -a "$GITHUB_STEP_SUMMARY"
