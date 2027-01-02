@@ -140,7 +140,8 @@ class Generate(unittest.TestCase):
     def test_no_take_goes_behind_a_skip_behind_a_map(self):
         # rustc's `take` then may not run the `map`'s closure, which Rattle and rustc's own `for` loop run.
         kept = set()
-        for seed in range(600):
+        # Seed 815 is the first with a chain that would end in `.take(8)` there.
+        for seed in range(900):
             for line in generate.generate(seed, ["counted", "closures"]).splitlines():
                 mapped = line.partition(".map(")[2]
                 self.assertNotIn(".take(", mapped.partition(".skip(")[2], f"seed {seed}: {line}")
