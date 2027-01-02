@@ -3,22 +3,16 @@
 # antt, then has the proved kernel (antt-core) check what antt wrote into its cache. A text that
 # antt admits and the proved kernel refuses fails the step.
 #
-# Usage, from the root of the repository: recheck_proved.sh ANTT ANTT_CORE
+# Usage, from the root of the repository: recheck_proved.sh ANTT ANTT_CORE [--antt-lib]
+# With --antt-lib check the projects in antt/lib instead, including mounted libraries and examples.
 # rattle/reference/mounts must be as the repository has them, and x86-model must be there. Needs
 # the GNU tools (sed -E -i, sha256sum, truncate): the ones that macOS comes with stop it.
 set -euo pipefail
 antt=$(realpath "$1") core=$(realpath "$2")
-[ -d rattle/logic ] && [ -d x86-model ] || { echo "run this at the root of the repository" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export ANTT_CACHE_DIR=$work/cache
 
-cd rattle
-# The model's table of system calls, which the logic imports: the same files that Bazel makes.
-eval "$(sed -n '/^model_header() {/,/^# Lists the libraries/p' bootstrap/steps.sh | sed '$d')"
-rm -rf build/call-table
-X86_MODEL=$PWD/../x86-model write_call_table build/call-table/src
-(cd reference && bash ../bootstrap/mounts/generate.sh)
 
 libraries() { # every library under $1 but the table's stub, as antt takes it
   find "$1" -name antt-project.json -not -path 'logic/linux/table/*' | sort | while read -r project; do
@@ -26,9 +20,35 @@ libraries() { # every library under $1 but the table's stub, as antt takes it
     if [ -d "$folder/src" ]; then echo "$folder/src"; else echo "$folder"; fi
   done
 }
-checked=0
-folders=()
-for library in $(libraries logic) reference bootstrap/proof reference/stage0/src $(libraries compiler/backend); do
+case ${3-} in
+  --antt-lib)
+    [ -f antt/lib/antt-project.json ] || { echo "no AnTT library at antt/lib" >&2; exit 2; }
+    libraries antt/lib > "$work/folders"
+    ;;
+  '')
+    [ -d rattle/logic ] && [ -d x86-model ] || { echo "run this at the root of the repository" >&2; exit 2; }
+    cd rattle
+    # The model's table of system calls, which the logic imports: the same files that Bazel makes.
+    eval "$(sed -n '/^model_header() {/,/^# Lists the libraries/p' bootstrap/steps.sh | sed '$d')"
+    rm -rf build/call-table
+    X86_MODEL=$PWD/../x86-model write_call_table build/call-table/src
+    (cd reference && bash ../bootstrap/mounts/generate.sh)
+    {
+      libraries logic
+      printf '%s\n' reference bootstrap/proof reference/stage0/src
+      libraries compiler/backend
+    } > "$work/folders"
+    ;;
+  *) echo "usage: $0 ANTT ANTT_CORE [--antt-lib]" >&2; exit 2 ;;
+esac
+mapfile -t folders < "$work/folders"
+checked=${#folders[@]}
+if [[ ${3-} == --antt-lib ]]; then
+  [ "$checked" -gt 0 ] || { echo "no AnTT libraries found" >&2; exit 1; }
+else
+  [ "$checked" -ge 90 ] || { echo "only $checked libraries were found" >&2; exit 1; }
+fi
+for library in "${folders[@]}"; do
   "$antt" check "$library" > "$work/check.log" 2>&1 || { tail -n 40 "$work/check.log"; echo "antt refused $library" >&2; exit 1; }
   # (antt passes such a run, and the proved kernel would not see what was not written)
   if grep -q 'could not write to the cache directory' "$work/check.log"; then
@@ -36,11 +56,8 @@ for library in $(libraries logic) reference bootstrap/proof reference/stage0/src
     echo "antt could not write what it checked of $library" >&2
     exit 1
   fi
-  folders+=("$library")
-  checked=$((checked + 1))
 done
 echo "antt checked $checked libraries"
-[ "$checked" -ge 90 ] || { echo "only $checked libraries were found" >&2; exit 1; }
 
 # The proved kernel checks what is in the cache, so every module of these libraries has to be there.
 python3 -I - "$ANTT_CACHE_DIR" "${folders[@]}" <<'EOF'
