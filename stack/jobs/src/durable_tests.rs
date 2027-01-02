@@ -630,6 +630,41 @@ fn a_done_job_no_longer_holds_its_payload() {
     assert_eq!(open(&path).unwrap().held_bytes(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_trailing_dot_still_requires_a_directory() {
+    let file = tempdir("dot").join("queue");
+    assert!(open(&file.join(".")).is_err());
+    assert!(!file.exists());
+    drop(open(&file).unwrap());
+    assert!(open(&file.join(".")).is_err());
+}
+
+#[test]
+fn compaction_keeps_the_queue_opened_before_a_change_of_folder() {
+    // Change the working folder only in a child, away from the other tests.
+    if std::env::var_os("JOBS_CHANGE_FOLDER").is_some() {
+        let mut q = open(std::path::Path::new("queue.log")).unwrap();
+        std::env::set_current_dir("import").unwrap();
+        q.compact().unwrap();
+        q.enqueue("report", b"", 1).unwrap();
+        return;
+    }
+    let dir = tempdir("folder");
+    std::fs::create_dir(dir.join("import")).unwrap();
+    for pending in 1..=2 {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "durable_tests::compaction_keeps_the_queue_opened_before_a_change_of_folder"])
+            .env("JOBS_CHANGE_FOLDER", "1")
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(open(&dir.join("queue.log")).unwrap().pending(), pending);
+        assert!(!dir.join("import/queue.log").exists());
+    }
+}
+
 #[test]
 fn a_queue_left_by_a_dead_process_can_be_opened() {
     // The child is this same test, run again with the path set: it opens the

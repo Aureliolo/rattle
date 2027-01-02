@@ -59,18 +59,31 @@ fn is_label(s: &str, min: usize, max: usize) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
-pub(crate) fn cron_fields(cron: &str) -> Vec<&str> {
-    cron.split([' ', '\t']).filter(|part| !part.is_empty()).collect()
-}
-
-fn is_cron(parts: &[&str]) -> bool {
-    parts.len() == 5
-        && parts.iter().all(|p| {
-            !p.is_empty()
-                && p.len() <= 32
-                && p.bytes()
-                    .all(|b| b.is_ascii_digit() || matches!(b, b'*' | b'/' | b',' | b'-'))
-        })
+/// Both services take numeric lists, ranges and steps. EventBridge also
+/// allows a range to run through midnight.
+pub(crate) fn cron_fields(cron: &str, aws: bool) -> Option<[&str; 5]> {
+    let parts = cron.split([' ', '\t']).filter(|s| !s.is_empty());
+    let fields: [&str; 5] = parts.take(6).collect::<Vec<_>>().try_into().ok()?;
+    let number = |s: &str| s.parse::<u32>().ok().filter(|_| s.bytes().all(|b| b.is_ascii_digit()));
+    for (field, (lo, hi)) in fields.into_iter().zip([(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]) {
+        if !aws && field.len() > 32 {
+            return None;
+        }
+        let value = |s| number(s).filter(|n| (lo..=hi).contains(n));
+        for item in field.split(',') {
+            let (range, step) = item.split_once('/').unwrap_or((item, "1"));
+            number(step).filter(|&n| n > 0 && (aws || n <= hi))?;
+            if let Some((a, b)) = range.split_once('-') {
+                let (from, to) = (value(a)?, value(b)?);
+                if !aws && from >= to {
+                    return None;
+                }
+            } else if range != "*" {
+                value(range)?;
+            }
+        }
+    }
+    Some(fields)
 }
 
 fn is_https_url(url: &str) -> bool {
@@ -97,10 +110,7 @@ impl Schedule {
         if !is_label(project, 6, 30) {
             return Err(ScheduleError::BadProject(project.to_string()));
         }
-        let parts = cron_fields(cron);
-        if !is_cron(&parts) {
-            return Err(ScheduleError::BadCron(cron.to_string()));
-        }
+        let parts = cron_fields(cron, false).ok_or_else(|| ScheduleError::BadCron(cron.to_string()))?;
         if !is_https_url(target_url) {
             return Err(ScheduleError::BadUrl(target_url.to_string()));
         }
