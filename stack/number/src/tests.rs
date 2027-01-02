@@ -213,3 +213,40 @@ fn text_with_too_many_digits_is_refused() {
     // A bad character is named as such, however long the text is.
     assert_eq!(BigInt::parse(&format!("{over}x")), Err(Error::InvalidNumber));
 }
+
+#[test]
+fn division_of_long_numbers_gives_back_the_dividend() {
+    // Fixed seed. Runs of nines and zeroes are where an estimate of a quotient digit falls short.
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move |below: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % below
+    };
+    let mut number = |longest: u64| {
+        let style = next(4);
+        let mut text = String::from(if next(2) == 0 { "-" } else { "" });
+        for _ in 0..1 + next(longest) {
+            let digit = match style {
+                0 => 9,
+                1 if next(8) != 0 => 0,
+                2 if next(8) != 0 => 9,
+                _ => next(10),
+            };
+            text.push(char::from(b'0' + digit as u8));
+        }
+        int(&text)
+    };
+    for _ in 0..4000 {
+        let a = number(60);
+        let b = number(30);
+        if b.is_zero() {
+            continue;
+        }
+        let (q, r) = a.div_rem(&b).unwrap();
+        assert_eq!(q.mul(&b).add(&r), a, "{a} / {b}");
+        assert!(r.abs() < b.abs(), "{a} / {b}");
+        assert!(r.is_zero() || r.is_negative() == a.is_negative(), "{a} / {b}");
+    }
+}

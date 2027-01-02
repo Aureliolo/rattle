@@ -168,23 +168,7 @@ impl BigInt {
         if divisor.is_zero() {
             return Err(Error::DivisionByZero);
         }
-        let mut quotient = Vec::new();
-        let mut remainder = Vec::new();
-        for &digit in self.digits.iter().rev() {
-            // Long division: bring down the next digit. Since the previous
-            // remainder was smaller than the divisor, at most nine
-            // subtractions find this digit of the quotient.
-            if !remainder.is_empty() || digit != 0 {
-                remainder.insert(0, digit);
-            }
-            let mut next = 0u8;
-            while cmp_magnitude(&remainder, &divisor.digits) != Ordering::Less {
-                remainder = sub_magnitude(&remainder, &divisor.digits);
-                next += 1;
-            }
-            quotient.push(next);
-        }
-        quotient.reverse();
+        let (quotient, remainder) = div_magnitude(&self.digits, &divisor.digits);
         Ok((
             Self::from_digits(self.negative != divisor.negative, quotient),
             Self::from_digits(self.negative, remainder),
@@ -213,6 +197,88 @@ impl fmt::Display for BigInt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.format())
     }
+}
+
+/// Division works on groups of four decimal digits, least significant first.
+const LIMB: u64 = 10_000;
+
+/// The groups of four of a digit vector. The top group of a canonical vector is not zero.
+fn limbs(digits: &[u8]) -> Vec<u64> {
+    let group = |chunk: &[u8]| chunk.iter().rev().fold(0, |n, &digit| n * 10 + u64::from(digit));
+    digits.chunks(4).map(group).collect()
+}
+
+/// The canonical digit vector of groups of four.
+fn digits_of(limbs: &[u64]) -> Vec<u8> {
+    let mut digits = Vec::with_capacity(limbs.len() * 4);
+    for &limb in limbs {
+        for place in [1, 10, 100, 1000] {
+            digits.push((limb / place % 10) as u8);
+        }
+    }
+    trim(&mut digits);
+    digits
+}
+
+/// Long division of magnitudes, a group of four digits at a time. The divisor is not zero.
+fn div_magnitude(dividend: &[u8], divisor: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut rest = limbs(dividend);
+    let by = limbs(divisor);
+    let length = by.len();
+    if length == 1 {
+        let mut remainder = 0;
+        let mut quotient = vec![0; rest.len()];
+        for at in (0..rest.len()).rev() {
+            let value = remainder * LIMB + rest[at];
+            quotient[at] = value / by[0];
+            remainder = value % by[0];
+        }
+        return (digits_of(&quotient), digits_of(&[remainder]));
+    }
+    if rest.len() < length {
+        return (Vec::new(), dividend.to_vec());
+    }
+    rest.push(0);
+    // The two top groups of the divisor, at least LIMB.
+    let lead = by[length - 1] * LIMB + by[length - 2];
+    let mut quotient = vec![0; rest.len() - length];
+    for at in (0..quotient.len()).rev() {
+        // What is left at this place, one group longer than the divisor and less than LIMB times it.
+        let window = &mut rest[at..=at + length];
+        let top = (window[length] * LIMB + window[length - 1]) * LIMB + window[length - 2];
+        // Dividing by one more than the leading part never gives too much, and is at most two short.
+        let mut digit = top / (lead + 1);
+        take_times(window, &by, digit);
+        while at_least(window, &by) {
+            take_times(window, &by, 1);
+            digit += 1;
+        }
+        quotient[at] = digit;
+    }
+    rest.truncate(length);
+    (digits_of(&quotient), digits_of(&rest))
+}
+
+/// Subtract `times` the divisor from the window, which is not less than that and one group longer.
+fn take_times(window: &mut [u64], by: &[u64], times: u64) {
+    let mut borrow = 0;
+    for (i, &limb) in by.iter().enumerate() {
+        let take = times * limb + borrow;
+        let low = take % LIMB;
+        borrow = take / LIMB;
+        if window[i] < low {
+            window[i] += LIMB - low;
+            borrow += 1;
+        } else {
+            window[i] -= low;
+        }
+    }
+    window[by.len()] -= borrow;
+}
+
+/// Whether the window, one group longer than the divisor, still holds the divisor.
+fn at_least(window: &[u64], by: &[u64]) -> bool {
+    window[by.len()] != 0 || window[..by.len()].iter().rev().ge(by.iter().rev())
 }
 
 /// Remove leading zeroes from a little-endian magnitude.

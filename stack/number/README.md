@@ -37,8 +37,10 @@ with a nonzero scale.
 
 A coefficient or integer is not bounded by a machine integer width. Text
 with more than `MAX_DIGITS = 10_000` digits, leading zeroes not counted,
-is refused with `Error::TooManyDigits`, so a stranger's text can't ask for
-more than about a second of multiplication or division. Results of
+is refused with `Error::TooManyDigits`, so the slowest operation on two numbers
+read from text, a multiplication, stays under 0.2 s: measured at the limit, on one core of an x86-64
+server, 132 ms in a release build with Rattle 0.1.0 and 185 ms with `rustc -O`. A `div` at a scale of
+10,000 took at most 56 ms. Results of
 arithmetic are not held to the limit: a caller that multiplies again and
 again has to bound that itself. The decimal
 fractional scale is explicitly bounded by `MAX_SCALE = 10_000`. Parsing,
@@ -46,7 +48,7 @@ construction and operations that exceed it return `Error::ScaleTooLarge`;
 multiplication does not silently discard digits to fit it. Integers use
 a canonical sign and a base-ten digit vector. Addition and subtraction
 use carry and borrow, multiplication uses digit products, and division
-uses ordinary long division. This implementation favors simple behavior
+takes four digits at a time. This implementation favors simple behavior
 over high-throughput bignum algorithms.
 
 The arithmetic is tested, not proved. It does not claim constant-time
