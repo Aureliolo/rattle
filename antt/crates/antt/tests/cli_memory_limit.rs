@@ -328,8 +328,8 @@ fn help_describes_the_flag() {
     let out = antt(&fresh("help"), &["help"]);
     let (help, _) = text(&out);
     assert_eq!(out.status.code(), Some(0));
-    // check, print, nf, type, report of a file and of a folder, and interface
-    assert_eq!(help.matches("[--memory-limit SIZE]").count(), 7, "{help}");
+    // check, print, nf, type, reads, report of a file and of a folder, and interface
+    assert_eq!(help.matches("[--memory-limit SIZE]").count(), 8, "{help}");
     assert!(Limits::DEFAULT_MAX_BYTES.is_multiple_of(1 << 30));
     assert!(
         help.contains("--step-limit N, --memory-limit SIZE: ")
