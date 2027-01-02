@@ -51,6 +51,31 @@ stack/test.sh http2
 
 They check RFC 7541 Appendix C.1 integer vectors, the C.3, C.4 and C.5 header blocks byte for byte, a 50-block round trip with the tables kept equal, and overflow handling, all 256 byte values through Huffman encode/decode, invalid Huffman padding and explicit EOS rejection, and static/dynamic table indexing and eviction rules. For frames: every type round-trips byte for byte, a cut frame waits, and each refusal named above returns its error code. For streams: requests walk the states, identifier, concurrency and closed-stream rules, both receive windows, released bytes, send capacity and a shrinking initial window. For a connection: a GET from preface to response, bad prefaces, CONTINUATION rules, PING/SETTINGS/RST/GOAWAY handling, a refused stream that keeps the tables in step, broken header blocks, request-body windows and padding, and responses cut to the client's frame size and windows.
 
+## Conformance (`h2spec`)
+
+Tested with [`h2spec` v2.6.0](https://github.com/summerwind/h2spec/releases/tag/v2.6.0) (`70ac2294010887f48b18e2d64f5cccd48421fad1`, MIT license) using [`stack/server/examples/h2spec_server.rs`](../server/examples/h2spec_server.rs) and [`stack/server/h2spec.py`](../server/h2spec.py). `h2spec.py` is not part of `stack/test.sh` and exits `77` when `h2spec` is not found:
+
+```sh
+python3 -B stack/server/h2spec.py
+python3 -B stack/server/h2spec.py --h2spec /path/to/h2spec --no-strict
+```
+
+Results on Windows (`h2spec_windows_amd64.zip` v2.6.0, `rustc --edition 2024 -D warnings`), with `GET /` returning `"hello"` (5 bytes) and `POST /` echoing the request body:
+
+| Mode | Flags | Result |
+|---|---|---|
+| Dedicated HTTP/2 (`Transport::speaks_http2() == true`) | default | `146` passed, `0` skipped, `0` failed |
+| Dedicated HTTP/2 (`Transport::speaks_http2() == true`) | `-S` (strict) | `147` passed, `0` skipped, `0` failed |
+| Shared cleartext port (`server::serve`) | default | `145` passed, `0` skipped, `1` failed (`3.5 #2`) |
+| Shared cleartext port (`server::serve`) | `-S` (strict) | `146` passed, `0` skipped, `1` failed (`3.5 #2`) |
+
+Notes:
+
+- **`http2/3.5 #2` (invalid connection preface) on `server::serve`:** `server::serve` sniffs the first 24 bytes so one cleartext port can serve both HTTP/2 prior knowledge and HTTP/1.1 ([server](../server/README.md#http2)). On `INVALID CONNECTION PREFACE\r\n\r\n`, it falls through to HTTP/1.1, which answers `HTTP/1.1 400 Bad Request` and closes. `h2spec` tries to read that reply as an HTTP/2 frame and reports `Error: unexpected EOF`. Dedicated HTTP/2 (`--h2-only`) sends `GOAWAY` `PROTOCOL_ERROR` and passes.
+- **`http2/6.9.2 #2` (negative initial window):** skipped if `GET /` returns 2 bytes (`"ok"`) because the whole body fits inside the 3-byte window `h2spec` opens. Returning `"hello"` (5 bytes) runs the case and passes.
+- **RFC 7540 vs RFC 9113 (priorities):** `h2spec` targets RFC 7540. Its priority tests (`3.3`, `5.3.1`, `6.3`) passed: `frame` validates priority framing (length 5, non-zero stream ID), and `conn` ignores priority scheduling, which RFC 9113 deprecated.
+- No `h2spec` case crashed, panicked, or hung the server.
+
 ## Fuzzing
 
 ```sh
