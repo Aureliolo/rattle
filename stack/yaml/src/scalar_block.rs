@@ -81,7 +81,7 @@ pub(crate) fn read(
         let blank = spaces == raw.text.len();
         if blank && indent.is_none_or(|indent| spaces <= indent) {
             widest_empty = widest_empty.max(spaces);
-            empty += usize::from(raw.ended);
+            empty += usize::from(raw.ended || !raw.text.is_empty());
             used += 1;
             continue;
         }
@@ -119,7 +119,7 @@ pub(crate) fn read(
             None => push_breaks(&mut out, empty),
         }
         out.push_str(text);
-        last = Some((raw.ended, indented));
+        last = Some((raw.ended || blank, indented));
         empty = 0;
         used += 1;
     }

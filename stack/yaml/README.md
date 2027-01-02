@@ -25,8 +25,6 @@ reader does not support quoted, plain or flow values over several lines, directi
 streams of multiple documents, or complex and non-string keys. It accepts at most 1 MiB of source and up to 64
 nested collections, including where indentation and flow syntax mix.
 
-Where a text ends without a line break and the last line of a block scalar holds only spaces, the value has one line break fewer than the official YAML test suite expects (its cases JEF9/02 and L24T/01).
-
 `emit` keeps map order, quotes strings, preserves integer versus float types,
 and writes `\n` at the end. NaNs are written as `.nan`; they are not equal to
 themselves. It refuses duplicate keys, excessive nesting and a document whose

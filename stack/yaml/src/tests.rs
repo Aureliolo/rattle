@@ -320,6 +320,9 @@ fn literal_block_scalars_keep_lines_and_chomp_the_end() {
     assert_eq!(one("a: |-2\n    one\n"), "  one");
     assert_eq!(one("a: |\n\n  one\n"), "\none\n");
     assert_eq!(one("a: |\n  one\n    \n  two\n"), "one\n  \ntwo\n");
+    // YAML test suite JEF9/02 and L24T/01: a final space-only line without a line break counts as one break.
+    assert_eq!(parse("- |+\n   ").unwrap(), Value::Sequence(vec![text("\n")]));
+    assert_eq!(one("foo: |\n  x\n   "), "x\n \n");
 }
 
 #[test]
