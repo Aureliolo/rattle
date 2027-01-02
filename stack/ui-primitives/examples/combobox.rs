@@ -58,8 +58,11 @@ impl App for Picker {
                 }
             }
             ("leave", _) => cities.leave(),
+            // A click on the button leaves the focus where it was, so the app gives it to the box.
             ("button", _) => {
-                cities.click_button();
+                if cities.click_button().focus.is_some() {
+                    let _ = ui_web::script::run("box", "document.getElementById('city').focus();");
+                }
             }
             _ => {
                 if let Some(Ok(option)) = name.strip_prefix("pick-").map(str::parse) {

@@ -43,6 +43,8 @@ class Quiet(SimpleHTTPRequestHandler):
 
 
 def combobox(chrome, click, wait):
+    click("[data-part=button]", "none open  city", "the button first: the box takes the focus")
+    click("#outside", "none closed  outside", "and a click elsewhere leaves it")
     click("#city", "none closed  city", "the box takes the focus")
     chrome.page("Input.insertText", {"text": "li"})
     wait("none open li city", "typing opens the list")
