@@ -711,7 +711,14 @@ class Whole(unittest.TestCase):
                 self.assertEqual(self.beside(), [], at)
 
     def test_a_folder_that_cannot_be_listed_is_an_error_and_not_left_out(self):
-        scandir, same = os.scandir, cargo_rattle._same_files
+        scandir, same, remove = os.scandir, cargo_rattle._same_files, shutil.rmtree
+
+        def clear(*args, **more):  # on Windows it lists folders with `os.scandir` too, and is not what fails here
+            with mock.patch.object(os, "scandir", scandir):
+                return remove(*args, **more)
+        clearing = mock.patch.object(shutil, "rmtree", clear)
+        clearing.start()
+        self.addCleanup(clearing.stop)
 
         def failing(end):
             def scan(path="."):
