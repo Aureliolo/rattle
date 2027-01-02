@@ -61,6 +61,7 @@ fn a_dropped_stream_resumes_after_the_last_event_and_gives_each_once() {
         let got: Vec<u32> = subscription.by_ref().map(Result::unwrap).collect();
         assert_eq!(got, vec![1, 2, 3, 4, 5]);
         assert_eq!(subscription.last_id(), Some("5"));
+        assert!(subscription.reader.is_none(), "the end event releases the connection");
         assert_eq!(subscription.next(), None, "a stream that ended stays ended");
         // Two calls: the first, and one that went on after event 2. The
         // `end` event means no third.
@@ -131,6 +132,8 @@ fn the_queue_is_read_in_order_and_stops_at_the_first_error() {
     assert_eq!(stream.next(), Some(Ok(2)));
     assert_eq!(stream.next(), Some(Err(Error::Malformed("an event that is not JSON"))));
     assert_eq!(stream.next(), None);
+    assert!(stream.reader.is_none(), "a terminal error releases the reader");
+    assert!(stream.queue.is_empty());
     assert_eq!(stream.calls, 0, "no reconnect while there are queued events");
 }
 

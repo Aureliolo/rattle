@@ -43,11 +43,11 @@ The body ends where RFC 9112 section 6.3 says: none for HEAD, 204 and 304; chunk
 
 `Options` (every field can be changed; it is `Clone` and no longer `Copy`, since `tls` holds the roots): `timeout` 30 s for the whole exchange, the TLS handshake included, so a server that sends a byte now and then cannot hold the caller; `max_head` 16 KiB (also the limit of a chunk size line and of the trailer section); `max_headers` 100 (also the most trailer fields); `max_body` 10 MiB; `tls` none (no `https://` and no `wss://`). One limit is not an option: size lines may add up to at most 16 KiB beyond 16 bytes a chunk and two for each byte of data, so a body of one byte chunks in long lines is refused as too large (`http::chunked::MAX_EXCESS`). A refused body may have cost up to one read buffer (8 KiB) more than `max_body` from the socket.
 
-Redirects are not followed: the 3xx answer is returned, because a client that follows blindly can be sent to a place (another host, an internal address) the caller never named. To follow one, join its `Location` to the URL of the request, and check where it leads:
+Redirects are not followed: the 3xx answer is returned, because a client that follows blindly can be sent to a place (another host, an internal address) the caller never named. After posting a note, this example follows a `303 See Other` with a GET to the same origin. A `201 Created` can also give the `Location` of the new note. A `307` or `308` would have to keep the POST.
 
 ```rust
 let answer = send(&request, &options)?;
-if let Some(location) = answer.header("Location") {
+if let (303, Some(location)) = (answer.status, answer.header("Location")) {
     let next = request.url().join(location)?;
     if (&next.host, next.port, next.secure) == (&request.url().host, request.url().port, request.url().secure) {
         let answer = send(&Request::new("GET", &next.to_string())?, &options)?;
@@ -68,7 +68,9 @@ A forward proxy (RFC 9110 section 7.6) is given by the caller: `Proxy::new("host
 
 An `https://` URL goes through a tunnel (RFC 9110 section 9.3.6): the client sends `CONNECT host:port` to the proxy, with its `Proxy-Authorization`, and after a 2xx answer runs TLS with the server inside that connection, so the certificate is checked against the name of the URL and the proxy sees neither the request nor the answer. Nothing of the proxy is written inside the tunnel. Another answer is `Error::Tunnel(status)`, and its body is not read. `Pool::send_via` keeps a connection for its target and its proxy, and for no other.
 
-Not here yet: the system's roots, the `TLS_AES_256_GCM_SHA384` suite for servers that take only that one, a request body that streams, a proxy that is itself reached over TLS, or a proxy for `wss://` and `ws://`. Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
+`roots::system()` checks standard Linux PEM bundles in `roots::SYSTEM_PATHS` and returns an error on missing, unreadable, empty, oversized, or invalid bundles — never trusting anything on failure (the live Linux bundle test `system_loads_linux_bundle` is `#[ignore]`d and has not yet been run in CI). Certificates that `x509` refuses with `RootsError::NotACertificate` are left out by `system()` (so a server chaining only to one of them is refused), while `TooMany`, malformed PEM, and a bundle with no usable certificate left remain errors. `roots::from_pem` and `roots::from_file` stay strict and read a PEM bundle explicitly (up to `roots::MAX_BUNDLE_BYTES`, 4 MiB). macOS and Windows system stores are not supported yet (`roots::system()` returns an error there). Note that `x509` currently reads only a root's name, key, and name constraints, so distrust dates are not applied.
+
+Not here yet: macOS and Windows system roots, the `TLS_AES_256_GCM_SHA384` suite for servers that take only that one, a request body that streams, a proxy that is itself reached over TLS, or a proxy for `wss://` and `ws://`. Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
 
 ```sh
 stack/test.sh client

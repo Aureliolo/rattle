@@ -43,8 +43,7 @@ fn days(field: &str) -> Option<String> {
 /// One field other than the days of the week. `first` is the lowest value of
 /// the field, from which `*/n` counts.
 fn field(text: &str, first: u32) -> Option<String> {
-    let fine = |b: u8| b.is_ascii_digit() || matches!(b, b'*' | b'/' | b',' | b'-');
-    if text.is_empty() || text.len() > 32 || !text.bytes().all(fine) {
+    if text.len() > 32 {
         return None;
     }
     Some(match text.strip_prefix("*/") {
@@ -57,11 +56,8 @@ fn field(text: &str, first: u32) -> Option<String> {
 /// day of the month and the day of the week runs on either in UNIX, which AWS
 /// cannot say: it is refused.
 pub fn aws_cron(cron: &str) -> Option<String> {
-    let parts = crate::schedule::cron_fields(cron);
-    let [minute, hour, day, month, weekday] = parts.as_slice() else {
-        return None;
-    };
-    let (day, weekday) = match (*day, *weekday) {
+    let [minute, hour, day, month, weekday] = crate::schedule::cron_fields(cron, true)?;
+    let (day, weekday) = match (day, weekday) {
         (day, "*") => (field(day, 1)?, "?".to_string()),
         ("*", weekday) => ("?".to_string(), days(weekday)?),
         _ => return None,

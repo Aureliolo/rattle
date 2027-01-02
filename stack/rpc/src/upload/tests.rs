@@ -3,7 +3,8 @@
 use super::{IDLE, PART};
 use crate::{mount, Error, HttpTransport, Reply, Transport};
 use http::router::Router;
-use std::io::Read;
+// The upload macro must work alongside the one-argument I/O Result.
+use std::io::{Read, Result};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -83,7 +84,7 @@ struct Made {
 }
 
 impl Read for Made {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         let n = buf.len().min(self.left);
         for b in &mut buf[..n] {
             self.seed ^= self.seed << 13;

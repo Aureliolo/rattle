@@ -154,6 +154,13 @@ impl Queue {
 
 impl Drop for Queue {
     fn drop(&mut self) {
+        // Another job may need this one to finish. A worker dropping
+        // the last owner cannot wait for itself or its peers.
+        let here = thread::current().id();
+        let workers = self.workers.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if workers.iter().any(|worker| worker.thread().id() == here) {
+            workers.clear();
+        }
         self.shutdown();
     }
 }

@@ -149,9 +149,11 @@ impl<T: Wire, E: Wire> Subscription<'_, T, E> {
         self.last_id.as_deref()
     }
 
-    fn end(&mut self, error: Error<E>) -> Option<Result<T, Error<E>>> {
+    fn end(&mut self, error: Option<Error<E>>) -> Option<Result<T, Error<E>>> {
         self.done = true;
-        Some(Err(error))
+        self.reader = None;
+        self.queue.clear();
+        error.map(Err)
     }
 
     /// Returns the next queued message or error. An end event sets `done`.
@@ -166,12 +168,11 @@ impl<T: Wire, E: Wire> Subscription<'_, T, E> {
                     let value = json::decode(&event.data).map_err(|_| Error::Malformed("an event that is not JSON"));
                     return match value.and_then(|v| T::from_value(&v).map_err(|m| Error::Malformed(m.why))) {
                         Ok(value) => Some(Ok(value)),
-                        Err(e) => self.end(e),
+                        Err(e) => self.end(Some(e)),
                     };
                 }
                 Some("end") => {
-                    self.done = true;
-                    return None;
+                    return self.end(None);
                 }
                 Some(_) => continue,
             }
@@ -253,7 +254,7 @@ impl<T: Wire, E: Wire> Iterator for Subscription<'_, T, E> {
             let Some((reader, parser)) = self.reader.as_mut() else {
                 match self.connect() {
                     Ok(()) | Err(None) => continue,
-                    Err(Some(e)) => return self.end(e),
+                    Err(Some(e)) => return self.end(Some(e)),
                 }
             };
             match reader.read(&mut buf) {
@@ -265,7 +266,7 @@ impl<T: Wire, E: Wire> Iterator for Subscription<'_, T, E> {
                     match events {
                         Ok(events) if events.is_empty() => continue,
                         Ok(events) => self.queue.extend(events),
-                        Err(_) => return self.end(Error::Malformed("a line or an event over its limit")),
+                        Err(_) => return self.end(Some(Error::Malformed("a line or an event over its limit"))),
                     }
                     if let Some(item) = self.next_queued() {
                         return Some(item);

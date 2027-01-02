@@ -65,7 +65,16 @@ pub struct Database {
 /// file is put beside that one and renamed over it: renamed over a link, it would take the link's place, and the file
 /// behind the link would be written no more.
 fn follow_links(path: &Path) -> std::io::Result<PathBuf> {
-    let mut path = path.to_path_buf();
+    // Keep the file named at open even if the program changes folders later.
+    // On Unix, absolute() drops a final "/.", which requires a directory.
+    #[cfg(unix)]
+    let mut path = if path.is_relative() && !path.as_os_str().is_empty() {
+        std::env::current_dir()?.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    #[cfg(not(unix))]
+    let mut path = std::path::absolute(path)?;
     for _ in 0..40 {
         // Through the system first: `read_link` alone would get around what it refuses to follow (Linux's
         // `protected_symlinks`: another user's link in a shared folder such as /tmp).

@@ -132,6 +132,46 @@ fn a_commit_whose_folder_cant_be_flushed_is_an_error() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_trailing_dot_still_requires_a_directory() {
+    let folder = Folder::new("dot");
+    let file = folder.file();
+    let result = Database::open(&file.join("."))
+        .and_then(|mut db| db.execute("CREATE TABLE a (x INTEGER)", &[]));
+    assert!(result.is_err());
+    assert!(!file.exists());
+    Database::open(&file).unwrap().execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    assert!(Database::open(&file.join(".")).is_err());
+}
+
+#[test]
+fn a_commit_keeps_the_database_opened_before_a_change_of_folder() {
+    // Change the working folder only in a child, away from the other tests.
+    if std::env::var_os("DB_CHANGE_FOLDER").is_some() {
+        let mut db = Database::open(Path::new("shop.db")).unwrap();
+        db.execute("CREATE TABLE item (id INTEGER)", &[]).unwrap();
+        drop(db);
+        let mut db = Database::open(Path::new("shop.db")).unwrap();
+        std::env::set_current_dir("import").unwrap();
+        db.execute("INSERT INTO item VALUES (7)", &[]).unwrap();
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("db-folder-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("import")).unwrap();
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "crash_tests::a_commit_keeps_the_database_opened_before_a_change_of_folder"])
+        .env("DB_CHANGE_FOLDER", "1")
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mut db = Database::open(&dir.join("shop.db")).unwrap();
+    assert_eq!(db.execute("SELECT id FROM item", &[]).unwrap().rows, vec![vec![Value::Int(7)]]);
+    assert!(!dir.join("import/shop.db").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A path with no folder part is in the folder that the process runs in.
 #[test]
 fn a_bare_path_is_in_the_folder_dot() {

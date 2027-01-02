@@ -221,6 +221,48 @@ fn a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully() {
 }
 
 #[test]
+fn a_job_can_drop_the_last_reference_to_its_queue() {
+    let queue = Arc::new(Queue::new(1));
+    let mut last = Some(Arc::clone(&queue));
+    let (release, released) = mpsc::channel();
+    let (finish, finished) = mpsc::channel();
+    queue.push(Job::new("last", move |_| {
+        released.recv().unwrap();
+        drop(last.take());
+        finish.send(()).unwrap();
+        Ok(())
+    })).map_err(|_| ()).unwrap();
+    drop(queue);
+    release.send(()).unwrap();
+    finished.recv_timeout(Duration::from_secs(10)).expect("job finished");
+}
+
+#[test]
+fn dropping_on_a_worker_does_not_wait_for_a_job_that_needs_it() {
+    let queue = Arc::new(Queue::new(2));
+    let mut last = Some(Arc::clone(&queue));
+    let (started, ready) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (finish, finished) = mpsc::channel();
+    queue.push(Job::new("reader", move |_| {
+        started.send(()).unwrap();
+        finish.send(released.recv_timeout(Duration::from_secs(5))).unwrap();
+        Ok(())
+    })).map_err(|_| ()).unwrap();
+    let (go, run) = mpsc::channel();
+    queue.push(Job::new("writer", move |_| {
+        run.recv().unwrap();
+        drop(last.take());
+        let _ = release.send(());
+        Ok(())
+    })).map_err(|_| ()).unwrap();
+    ready.recv_timeout(Duration::from_secs(10)).unwrap();
+    drop(queue);
+    go.send(()).unwrap();
+    assert_eq!(finished.recv_timeout(Duration::from_secs(10)).unwrap(), Ok(()));
+}
+
+#[test]
 fn shutdown_ends_the_wait_for_an_idle_queue() {
     /// Keeps the worker for a while after it has said that its job is done.
     struct Slow;
