@@ -15,6 +15,13 @@ pub(crate) fn fold(character: char) -> char {
     if character == 'ı' {
         return character;
     }
+    // Unicode's simple case folding joins these twins, though their uppercase takes several characters.
+    match character {
+        '\u{1fd3}' => return '\u{390}',
+        '\u{1fe3}' => return '\u{3b0}',
+        '\u{fb05}' => return '\u{fb06}',
+        _ => {}
+    }
     let upper = single(character.to_uppercase(), character);
     single(upper.to_lowercase(), upper)
 }

@@ -138,6 +138,10 @@ fn either_case_matches() {
         // The name says what is meant.
         ("(?i)\\p{Uppercase}", "a", None),
         ("(?i)\\w", "ſ", None),
+        // Twins that Unicode's simple case folding joins, though their uppercase takes several characters.
+        ("(?i)\u{390}", "\u{1fd3}", Some("\u{1fd3}")),
+        ("(?i)\u{1fe3}", "\u{3b0}", Some("\u{3b0}")),
+        ("(?i)[\u{fb00}-\u{fb05}]", "\u{fb06}", Some("\u{fb06}")),
     ]);
 }
 
