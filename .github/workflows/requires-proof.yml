@@ -1,0 +1,54 @@
+name: requires proof
+on:
+  push:
+    branches: [crates-requires-2-proof, crates-requires-2-base]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    name: rattle/tests/packages/check.sh
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bazel
+        with:
+          tools: .
+      - run: bash rattle/tests/packages/check.sh
+  publish-tests:
+    name: cargo rattle test_publish.py
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cd stack/cargo-rattle && python3 -m unittest discover -s tests -p test_publish.py
+  compiler:
+    name: the compiler built from this tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/compiler
+        with:
+          tools: .
+  build-chain:
+    name: build a program over a package that needs another
+    needs: compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bazel
+        with:
+          tools: .
+          compiler: artifact
+      - run: cd rattle/tests/packages && bazel build //chain:program
