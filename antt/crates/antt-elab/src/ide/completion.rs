@@ -17,6 +17,11 @@ impl Surface {
     ) -> Option<(Span, Vec<Completion>)> {
         let left = text.get(..at)?;
         let start = left.trim_end_matches(is_name_char).len();
+        // Inserting a name directly before `--` would turn the opener into
+        // part of the name, even with a zero-width edit. Leave it alone.
+        if text[start..].starts_with("--") && crate::token::dashes_begin_a_comment(text, start) {
+            return None;
+        }
         let end = text.len() - text[at..].trim_start_matches(is_name_char).len();
         let prefix = &text[start..at];
         let before = &text[..start];
@@ -48,7 +53,10 @@ impl Surface {
         }
         let range = Span::new(start, end);
         if let Some(module) = qualified {
-            if module.is_empty() || !seen.names_at(offset).iter().any(|(name, _)| name == module) {
+            // A qualified child need not have a row of its own. Keep the root
+            // in scope: contents can also look up modules not yet imported.
+            let root = module.split('.').next()?;
+            if root.is_empty() || !seen.names_at(offset).iter().any(|(name, _)| name == root) {
                 return None;
             }
             let members = self.contents((path, &probe), &seen, offset, module).ok()?;

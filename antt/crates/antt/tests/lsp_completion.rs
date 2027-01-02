@@ -14,6 +14,13 @@ fn completion_uses_the_scope_of_the_current_clause() {
         common::scratch_project(&dir);
         let file = dir.join("Lib.antt");
         std::fs::write(&file, "").unwrap();
+        std::fs::create_dir(dir.join("A")).unwrap();
+        std::fs::write(dir.join("A.antt"), "pub mod Kid\n").unwrap();
+        std::fs::write(
+            dir.join("A/Kid.antt"),
+            "pub data Nat : Type 0 where\n  z : Nat\n",
+        )
+        .unwrap();
         let uri = common::file_uri(&file);
         let surface = antt_elab::ide::Surface::on_stack(stack);
         let fronts: [&dyn antt_ide::FrontEnd; 1] = [&surface];
@@ -63,7 +70,20 @@ fn completion_uses_the_scope_of_the_current_clause() {
         assert_eq!(module[0]["textEdit"]["range"]["start"]["character"], 10);
         let all = complete("use Prim.Axiom\nf : Type 0\nf = Axiom.‸\n");
         assert!(all.as_array().unwrap().iter().any(|x| x["label"] == "lem"));
+        let nested = complete("mod A\nuse scratch.A as Q\nf : Type 0\nf = Q.Kid.‸\n");
+        assert!(
+            nested
+                .as_array()
+                .is_some_and(|items| items.iter().any(|x| x["label"] == "Nat")),
+            "{nested}"
+        );
+        let dashes = complete(&ask("ke‸--"));
+        assert_eq!(dashes[0]["label"], "keep", "{dashes}");
+        assert_eq!(dashes[0]["textEdit"]["range"]["end"]["character"], 14);
         for source in [
+            ask("‸-- zero"),
+            ask("-‸- zero"),
+            ask("--‸ zero"),
             ask("zero -- ke‸"),
             ask("Unknown.‸"),
             ask("ke‸").replace("keep", "gone"),
