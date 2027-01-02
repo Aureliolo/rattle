@@ -13,6 +13,7 @@ pub use decimal::{Decimal, Rounding, MAX_SCALE};
 
 /// Errors in number parsing or arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     InvalidNumber,
     DivisionByZero,

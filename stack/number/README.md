@@ -58,3 +58,5 @@ Run `stack/test.sh number` for direct known-answer and edge-case tests,
 including machine-integer comparison and both signs of rounded results.
 Run `python3 -B stack/controls.py number` for its negative controls
 (with the same compiler package as the stack tests).
+
+`Error` and `Rounding` are `#[non_exhaustive]`: a later 0.1 version may add a case.

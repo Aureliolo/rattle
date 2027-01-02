@@ -11,6 +11,7 @@ pub const MAX_SCALE: usize = 10_000;
 
 /// The rule used when digits must be discarded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Rounding {
     /// Discard the fractional part of the scaled quotient.
     ToZero,
