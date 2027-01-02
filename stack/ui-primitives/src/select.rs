@@ -8,6 +8,9 @@
 //! match, Enter or Space choose and close, Tab chooses and lets focus go
 //! on, and Escape closes without changing the choice. Focus stays on the
 //! box; the active option is announced through `aria-activedescendant`.
+//! The list is marked `data-ui-keep-focus`, so that in `ui-web` a click on an
+//! option leaves the focus on the box: an app that closes the list when the
+//! box loses it (send `Escape`) would else close it before the click.
 
 use crate::part::{self, bool_text, open_text, Part};
 use crate::roving::{first, step, typeahead, Orientation};
@@ -142,6 +145,7 @@ impl Select {
             .child(
                 Part::new("ul", "list")
                     .attr("role", "listbox")
+                    .attr("data-ui-keep-focus", "")
                     .attr("id", &list_id)
                     .attr("aria-labelledby", &label_id)
                     .attr_if(!self.open, "hidden", "")
