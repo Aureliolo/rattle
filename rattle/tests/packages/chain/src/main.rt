@@ -1,0 +1,8 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+use largest::largest;
+
+fn main() {
+    largest(1, larger::max(2, 3), 4);
+}

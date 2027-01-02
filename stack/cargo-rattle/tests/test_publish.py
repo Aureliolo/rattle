@@ -164,11 +164,9 @@ class Case(unittest.TestCase):
         manifest = json.loads((Path(source) / "Rattle.json").read_text(encoding="utf-8"))
         return manifest["name"], manifest["version"]
 
-    def other_packages_allowed(self):
-        """For the rules about `requires` that apply once crates.bzl takes it."""
-        old = cargo_rattle.CRATES_BZL_TAKES_OTHER_PACKAGES
-        cargo_rattle.CRATES_BZL_TAKES_OTHER_PACKAGES = True
-        self.addCleanup(setattr, cargo_rattle, "CRATES_BZL_TAKES_OTHER_PACKAGES", old)
+    @staticmethod
+    def needs(name, version):
+        return {name: {"version": version, "from": "github.com/someone/" + name}}
 
     def refused(self, result, code, *words):
         status, out, err = result
@@ -276,23 +274,29 @@ class PublishGood(Case):
         self.assertIn('"url":"%s"' % url, out)
         self.assertIn("the url serves this archive (it was downloaded from there)", out)
 
-    def test_requires_that_exist_and_are_not_yanked_pass_once_crates_bzl_takes_them(self):
-        self.other_packages_allowed()
+    def add_from_to_ascii(self, vers):
+        ascii_file = self.index / "packages" / "as" / "ascii.json"
+        old = ('"vers":"%s",' % vers).encode()
+        self.assertIn(old, ascii_file.read_bytes())
+        ascii_file.write_bytes(ascii_file.read_bytes().replace(
+            old, old + b'"from":"github.com/someone/ascii",'))
+
+    def test_requires_that_exist_and_are_not_yanked_pass(self):
+        self.add_from_to_ascii("0.2.0")
         folder = self.package(manifest={"name": "parser", "version": "0.1.0",
-                                        "crates": {"parser": {"path": "."}},
-                                        "requires": {"ascii": "0.2.0"}})
+                                        "crates": {"parser": {"path": ".", "deps": ["std", "ascii"]}},
+                                        "requires": self.needs("ascii", "0.2.0")})
         status, out, err = self.publish(folder)
         self.assertEqual(status, 0, out + err)
-        self.assertIn('"requires":{"ascii":"0.2.0"}', out)
+        self.assertIn('"requires":{"ascii":{"version":"0.2.0","from":"github.com/someone/ascii"}}', out)
         self.assertIn("every `requires` exists in the index and is not yanked", out)
-        self.assertNotIn("does not take yet", out)
 
-    def test_requires_is_refused_while_crates_bzl_refuses_it(self):
+    def test_requires_with_a_version_alone_is_refused_as_crates_bzl_refuses_it(self):
         folder = self.package(manifest={"name": "parser", "version": "0.1.0",
                                         "crates": {"parser": {"path": "."}},
                                         "requires": {"ascii": "0.2.0"}})
         before = self.snapshot(self.index)
-        self.refused(self.publish(folder), "requires-unsupported", "step 3", "Take `requires` out")
+        self.refused(self.publish(folder), "requires-no-from", '"ascii"', '"from"')
         self.assertEqual(self.snapshot(self.index), before)
 
     def test_a_dep_on_an_optional_library_crate_passes_while_it_is_not_reserved(self):
@@ -328,12 +332,27 @@ class PublishGood(Case):
                 status, out, err = self.publish(folder)
                 self.assertEqual(status, 0, out + err)
 
-    def test_a_dep_on_a_crate_of_another_package_is_refused_while_crates_bzl_refuses_it(self):
+    def test_a_dep_on_a_crate_of_a_package_that_is_not_required_is_refused(self):
         for key in ("deps", "test_deps"):
             with self.subTest(key):
                 folder = self.package(manifest={"name": "parser", "version": "0.1.0", "crates": {
                     "parser": {"path": ".", key: ["std", "http"]}}})
-                self.refused(self.publish(folder), "deps-other-package", key, '"http"', "step 3")
+                self.refused(self.publish(folder), "deps-other-package", key, '"http"', "`requires`")
+
+    def test_a_dep_that_a_required_package_does_not_have_is_refused(self):
+        folder = self.package(manifest={"name": "parser", "version": "0.1.0",
+                                        "crates": {"parser": {"path": ".", "deps": ["std", "asciii"]}},
+                                        "requires": self.needs("ascii", "0.2.0")})
+        self.add_from_to_ascii("0.2.0")
+        self.refused(self.publish(folder), "deps-other-package", '"asciii"')
+
+    def test_a_dep_that_a_required_and_the_own_package_both_have_is_refused(self):
+        folder = self.package(manifest={"name": "parser", "version": "0.1.0",
+                                        "crates": {"parser": {"path": ".", "deps": ["std", "ascii"]},
+                                                   "ascii": {"path": "more"}},
+                                        "requires": self.needs("ascii", "0.2.0")})
+        self.add_from_to_ascii("0.2.0")
+        self.refused(self.publish(folder), "deps-ambiguous", '"ascii"')
 
     def test_deps_on_the_library_and_on_the_packages_own_crates_pass(self):
         folder = self.package(manifest={"name": "parser", "version": "0.1.0", "crates": {
@@ -491,17 +510,16 @@ class PublishRefuses(Case):
                 self.refused(self.publish(folder), "crates-form")
 
     def test_a_requirement_the_index_does_not_have(self):
-        self.other_packages_allowed()
-        for requires, what in (({"nothere": "0.1.0"}, "nothere"), ({"ascii": "9.9.9"}, "9.9.9")):
+        for requires, what in ((self.needs("nothere", "0.1.0"), "nothere"),
+                               (self.needs("ascii", "9.9.9"), "9.9.9")):
             with self.subTest(requires):
                 folder = self.package(manifest={"name": "parser", "version": "0.1.0",
                                                 "crates": {"parser": {}}, "requires": requires})
                 self.refused(self.publish(folder), "requires-unknown", what)
 
     def test_a_requirement_on_a_yanked_version(self):
-        self.other_packages_allowed()
         folder = self.package(manifest={"name": "parser", "version": "0.1.0",
-                                        "crates": {"parser": {}}, "requires": {"http": "0.1.0"}})
+                                        "crates": {"parser": {}}, "requires": self.needs("http", "0.1.0")})
         self.refused(self.publish(folder), "requires-yanked", "0.1.0")
 
     def test_requires_in_a_wrong_form(self):

@@ -148,7 +148,6 @@ refuses 'unknown key `proved`' 'crate proved false'
 refuses 'unknown key `cc_deps`' 'crate cc_deps "[]"'
 refuses 'unknown key `rust_deps`' 'crate rust_deps "[]"'
 refuses 'unknown key `packages`' 'package packages "{}"'
-refuses 'has `requires`, which cargo rattle does not support yet' 'package requires "{}"'
 refuses 'unknown key `url`' 'package url '\''"https://example.com/larger.zip"'\'
 refuses 'unknown key `sha256`' 'package sha256 '\''"'"$zeros"'"'\'
 refuses 'needs `path`' 'crate path'
@@ -295,6 +294,81 @@ refuses 'the module `other` uses cargo rattle' 'mkdir other
   sed "s/^\"\"\".*/module(name = \"other\")/; /^use_repo/d" MODULE.bazel > other/MODULE.bazel
   cp BUILD.bazel Rattle.json other
   printf "bazel_dep(name = \"other\")\nlocal_path_override(module_name = \"other\", path = \"other\")\n" >> MODULE.bazel'
+
+# A package that requires another (`requires`): largest needs larger, and chain/ is a program that uses both.
+from=github.com/someone/larger
+# needs MESSAGE EDIT: as refuses, for largest.
+needs() { refuses "$1" "name=largest; $2"; }
+requirement() { set_key largest/Rattle.json "requires" larger "$@"; }
+asks() { requirement "{\"version\": \"$1\", \"from\": \"$from\"}"; }
+# has VERSION: the program and larger itself say this version of larger.
+has() { program version "\"$1\""; package version "\"$1\""; }
+largest_crate() { set_key largest/Rattle.json "crates largest" "$@"; }
+analyzes() { bazel build --nobuild "$1" 2> "$work/errors" || { echo "should analyze $1: $2"; tail -20 "$work/errors"; failed=1; }; }
+# zip_largest: the program takes largest as a zip too.
+zip_largest() {
+  mv largest largest-0.1.0; python3 -m zipfile -c "$work/largest.zip" largest-0.1.0; rm -r largest-0.1.0
+  set_key Rattle.json "packages largest" path; set_key Rattle.json "packages largest" url "\"file://$work/largest.zip\""
+  set_key Rattle.json "packages largest" sha256 "\"$(sha256sum "$work/largest.zip" | cut -d' ' -f1)\""
+}
+
+again
+takes '  deps = ["@rattle//library/core:core", "@rattle//library/std:std", "@larger//larger:larger"],' \
+  bazel query --output=build @largest//largest
+analyzes //chain:program 'from folders'
+again
+by_url
+zip_largest
+analyzes //chain:program 'from zips'
+again
+has 0.1.5
+analyzes @largest//largest 'a newer version with the same first two numbers'
+again
+asks 1.2.0; has 1.3.0
+analyzes @largest//largest 'a newer version with the same first number'
+again
+requirement
+largest_crate deps '["std"]'
+analyzes @largest//largest 'no requires'
+# The name of a package may be that of a module that rattle depends on, and still means the package.
+again
+rename platforms
+package name '"platforms"'
+requirement
+set_key largest/Rattle.json "requires" platforms "{\"version\": \"0.1.0\", \"from\": \"$from\"}"
+analyzes @largest//largest 'a required package named platforms'
+
+# unlisted: the program lists and imports only largest.
+unlisted='sed -i "s/\"larger\", //" MODULE.bazel; set_key Rattle.json "packages" larger'
+needs 'needs it in `packages`' "$unlisted"
+needs "\"larger\": {\"version\": \"0.1.0\", \"from\": \"$from\"" "$unlisted"
+needs 'asks for 0.1.0 or later, below 0.2.0' 'has 0.0.9'
+needs 'asks for 0.1.0 or later, below 0.2.0' 'has 0.2.0'
+needs 'asks for 0.1.1 or later, below 0.2.0' 'asks 0.1.1'
+needs 'asks for 1.2.0 or later, below 2.0.0' 'asks 1.2.0; has 1.1.9'
+needs 'asks for 1.2.0 or later, below 2.0.0' 'asks 1.2.0; has 2.0.0'
+needs "Add \"from\": \"$from\" to its entry" 'program from'
+needs 'from github.com/other/larger, which is another project' 'program from '\''"github.com/other/larger"'\'''
+needs 'has to be {"version"' 'requirement '\''"0.1.0"'\'''
+needs '`requires` of' 'set_key largest/Rattle.json "" requires '\''["larger"]'\'''
+needs 'needs `from`' 'requirement '\''{"version": "0.1.0"}'\'''
+needs 'needs `version`' 'requirement "{\"from\": \"$from\"}"'
+needs 'unknown key `path`' 'requirement "{\"version\": \"0.1.0\", \"from\": \"$from\", \"path\": \"x\"}"'
+needs 'a version of three numbers' 'asks 0.1'
+needs 'cannot include a protocol' 'from=https://github.com/someone/larger; asks 0.1.0'
+from=github.com/someone/larger
+needs 'names the package itself' 'set_key largest/Rattle.json "requires" largest "{\"version\": \"0.1.0\", \"from\": \"$from\"}"'
+needs 'neither a crate of its package nor of Rattle' 'requirement'
+needs 'neither a crate of its package nor of Rattle' 'largest_crate deps '\''["std", "larger_more"]'\'''
+needs 'its own package and of the required package `larger`' 'set_key largest/Rattle.json "crates" larger '\''{"path": "."}'\'''
+needs 'library and of the required package `larger`' 'package crates '\''{"larger": {"path": "."}, "arena": {"path": "again"}}'\''; largest_crate deps '\''["std", "larger", "arena"]'\'''
+needs 'the required package `larger` and of the required package `third`' 'cp -r larger third; set_key third/Rattle.json "" name '\''"third"'\''
+  set_key Rattle.json "packages" third "{\"version\": \"0.1.0\", \"from\": \"$from\", \"path\": \"third\"}"
+  set_key largest/Rattle.json "requires" third "{\"version\": \"0.1.0\", \"from\": \"$from\"}"'
+needs 'has no Rattle.json' 'rm larger/Rattle.json'
+needs 'needs `crates`, an object' 'package crates'
+needs 'could not be downloaded' 'by_url; program sha256 "\"$zeros\""'
+refuses 'unknown key `requires`' 'set_key Rattle.json "" requires '\''{"larger": "0.1.0"}'\'''
 
 # Project addresses (`from`, rfcs/0000-packages.md). The shared list of valid and invalid string
 # addresses is addresses.json beside this script, which .github/scripts/test_crate_index.py and

@@ -316,7 +316,6 @@ $ cargo rattle uninstall NAME
 |---|---|
 | `doc` | Not a command. The [`docs` command](../docs/README.md) writes API pages |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
-| A package that needs another package | `cargo rattle build` takes it if `packages` of your `Rattle.json` lists both. `publish` and `crates.bzl` refuse a manifest with `requires`, or a `deps` entry that names a crate of another package, so it can't be published or built with Bazel |
 | An index of our own | This project runs no index. `add NAME`, `search` and `update` read an index that you choose (`--index maraca`, run by others); `publish` and `yank` write for `rattle-foundation/crates-index`, which does not exist yet, and say so. |
 | `review` | Planned in the RFC for packages, not a command |
 | Lock file in the build | `cargo rattle build` compares with `Rattle.lock.json` only with `--locked`. A build with Bazel never reads it |

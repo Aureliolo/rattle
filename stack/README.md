@@ -126,7 +126,7 @@ Three limits of the first packages, each with its cause:
 
 | Crate | Why it is not a package yet |
 |---|---|
-| any crate that uses another (`jobs`, `ws`, `log`, ...) | Its `Rattle.json` names the other crate under `packages`, which `cargo rattle` reads. `crates.bzl` refuses that key in the manifest of a package, and `requires` too, so `cargo-rattle publish` refuses the crate. `ws` also has a name of two letters, and the index wants three to 64 |
+| any crate that uses another (`jobs`, `ws`, `log`, ...) | Its `Rattle.json` names the other crate under `packages`, which `cargo rattle` reads. `crates.bzl` refuses that key in the manifest of a package, so `cargo-rattle publish` refuses the crate. `ws` also has a name of two letters, and the index wants three to 64 |
 | `http` | `src/tests.rs` has `include_str!("heads.txt")`, and a package makes only `.rs`, `.rt` and `.antt` files visible to the build, so its tests could not build |
 | a crate with `tests/` or a `main.rs` | A package takes `src/`, `specs/`, `lemmas/` and `proofs/` and ignores the rest; one library crate per package |
 

@@ -135,10 +135,11 @@ An archive is never changed, so what it says about its dependencies names the pr
 "requires": {"hex": {"version": "0.1.0", "from": "github.com/rattlery/seeds/hex"}}
 ```
 
-The left side is the name in the code, today the package's name. `from` is the project's address. `crates.bzl` goes on refusing `requires` until what a name in it means is settled.
+The left side is the name in the code, today the package's name. `from` is the project's address. `crates.bzl` refuses the old form, a version alone.
 
 - **An address** is a host name, then a path, in lowercase, with no `https://`, port or version. On a code host the path is the owner, the repository and, if the package is not at its top, the folders to it. Any host will do. An address has one spelling, since the build and the index compare it: the path has only lowercase letters, digits, `-._~` and `/`, so no `%`, with no empty, `.` or `..` part, no part that ends in `.git` and no `/` at the end. An address is at most 200 characters. So a folder whose name has a space, a `+` or a non-ASCII letter has no address on a code host, and it has to be renamed before a new version can be listed from there.
 - **Who vouches.** The repository does, unless the address is under an index's own domain, such as `example.org/sse_events` for an author with no account elsewhere. Then that index does, and it shows which of the two it is.
+- **In a crate.** `deps` and `test_deps` may name a crate of a package in `requires`, and of no other package. A name there means one crate, so one that two required packages have, or that a required package shares with the package itself or with the library, is refused.
 - **The check.** The `packages` entry of a required package has a `from` too, and it has to be the same, or the build stops. A build only compares the two: that the archive really comes from there is [the index's check](0000-package-index.md#package-file).
 - **One name, two projects.** If two `requires` use one name with different `from`, the build stops, since a program has one entry per name. The message names both packages and both addresses, because the user can't fix either of them.
 
@@ -185,7 +186,7 @@ Each is one PR, or a few:
 
 1. `bazel/crates.bzl` with `path` alone: the allow-list, the written build file, and the rule on names. Tests for each refusal, and a program that uses a package, next to `tests/outside`. `bazel build --nobuild` is enough for most of them.
 2. `url` and `sha256`.
-3. The check of `requires`, with its `from`, once what a name in it means is settled.
+3. The check of `requires`, with its `from`.
 4. `review`. A build already writes each crate's contracts to a file for the crates above it, but for the compiler to read. This needs a form for people.
 5. The index, and the command `cargo rattle`: `cargo rattle add http` fills in `packages`, `cargo rattle update` takes newer versions, and `cargo rattle review` is step 4 under a shorter name.
 
@@ -253,3 +254,4 @@ Can wait:
 - 2026-12-28: naming crates after the package is a recommendation and no longer a rule, and only the names of the seven crates of `std` are reserved (#706). `crates.bzl` (#976), `cargo rattle publish` and the index's validator (#980) all no longer require the prefix. The seven names are reserved in the code since #893, and the warning and the printed names of `add` are in `main` since #888.
 - 2026-12-28: `http___codec` is the recommended form for a package's other crates, and the name of a new package follows `[owner__]package`, with no other two underscores in a row and none at its end (#706). `crates.bzl` (#976), `cargo rattle publish` and the index's validator (#980) enforce that any `___` crate name (other than the package's own normalized name) starts with `<package>___` followed by a non-empty suffix; no tool checks the `__` / trailing-underscore rule on package names yet.
 - 2026-12-30: the `add` warning about two crates of one name is said to be best effort, with the case it misses (#965). Text only.
+- 2027-01-02: `crates.bzl` reads and checks `requires` (step 3), and `cargo rattle publish` takes a manifest that has it.

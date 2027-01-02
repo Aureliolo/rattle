@@ -1,0 +1,10 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A package that needs another: its crate uses a crate of `larger`.
+
+use larger::max;
+
+pub fn largest(x: u8, y: u8, z: u8) -> u8 {
+    max(max(x, y), z)
+}

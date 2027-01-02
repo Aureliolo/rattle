@@ -4781,12 +4781,6 @@ def _must_own(package, name, who, notes, checked):
     checked.append("you (%s) are an owner of %s" % (who[1], name))
 
 
-# Whether crates.bzl takes `requires` and a `deps` entry for a crate of another
-# package. It takes neither today (`_LATER`, and `_dep`, which knows only a crate of
-# the package itself and of Rattle's library), so a package that uses another cannot
-# be built, and the index must not hold one. Step 3 of the RFC for packages makes this
-# True; then the rest of the rules for `requires` (it exists, it is not yanked) apply.
-CRATES_BZL_TAKES_OTHER_PACKAGES = False
 # The crates in `rattle/library/` (the seven core `std` crates plus the four optional
 # library crates `arena`, `bump`, `gpu`, `half`). Separate from `reserved.txt`: after
 # #706/#893 `reserved.txt` reserves only `antt`, `cargo`, `rattle`, and the seven core
@@ -4796,23 +4790,33 @@ _LIBRARY_CRATES = frozenset(["access", "alloc", "arena", "bump", "core", "global
                              "half", "heap", "os", "std"])
 
 
-def refuse_other_packages(manifest):
-    """Refuse a manifest that crates.bzl refuses for naming another package."""
-    if manifest.get("requires"):
-        raise Refusal("requires-unsupported", "the manifest has `requires`, which crates.bzl "
-                      "refuses until step 3 of the RFC for packages lands, so nobody could "
-                      "build this package. Take `requires` out of the manifest")
+def refuse_other_packages(manifest, required):
+    """Refuse a manifest that crates.bzl refuses for how it names another package.
+    `required` maps each package of `requires` to its crates, as the index lists them."""
+    for name, want in (manifest.get("requires") or {}).items():
+        if type(want) is str:
+            raise Refusal("requires-no-from", "`requires` asks for %s with a version alone, which "
+                          "crates.bzl refuses. Write {\"version\": %s, \"from\": \"HOST/PATH\"}, "
+                          "with the address of its project" % (q(name), q(want)))
     own = set(manifest["crates"])
+    theirs = {}
+    for name, crates in required.items():
+        for crate in crates:
+            theirs.setdefault(crate, []).append(name)
     for crate, settings in manifest["crates"].items():
         if type(settings) is not dict:
             continue
         for key in ("deps", "test_deps"):
             for dep in settings.get(key, []) if type(settings.get(key, [])) is list else []:
-                if dep not in own and dep not in _LIBRARY_CRATES:
+                here = dep in own or dep in _LIBRARY_CRATES
+                if dep in theirs and here + len(theirs[dep]) > 1:
+                    raise Refusal("deps-ambiguous", "`%s` of the crate %s names %s, which more "
+                                  "than one place has; crates.bzl refuses that, since a name has "
+                                  "to mean one crate" % (key, q(crate), q(dep)))
+                if dep not in theirs and not here:
                     raise Refusal("deps-other-package", "`%s` of the crate %s names %s, which "
-                                  "is neither a crate of this package nor of Rattle's library; "
-                                  "crates.bzl refuses a crate of another package until step 3 "
-                                  "of the RFC for packages lands" % (key, q(crate), q(dep)))
+                                  "is neither a crate of this package nor of Rattle's library or "
+                                  "of a package in `requires`" % (key, q(crate), q(dep)))
 
 
 def plan_publish(index, archive, manifest, *, url, license, description, repository, who,
@@ -4828,8 +4832,6 @@ def plan_publish(index, archive, manifest, *, url, license, description, reposit
                "manifest in the archive",
                "the names in the archive follow V5 (one top folder, nothing that Windows "
                "or Bazel reads otherwise)"]
-    if not CRATES_BZL_TAKES_OTHER_PACKAGES:
-        refuse_other_packages(manifest)
     hosts = read_hosts(index)
     host = url.split("/")[2]
     if host not in hosts:
@@ -4881,6 +4883,7 @@ def plan_publish(index, archive, manifest, *, url, license, description, reposit
                              "will hold the pull request for a maintainer to review the change"
                              % (repository_id, package.repository_id))
         checked.append("%s %s is not in the index yet" % (name, vers))
+    required = {}
     for dep, want in record["requires"].items():
         req_vers, req_from = _require_parts(want)
         other = read_package(index, dep)
@@ -4897,6 +4900,8 @@ def plan_publish(index, archive, manifest, *, url, license, description, reposit
                               "index lists %s under %s"
                               % (q(dep), q(req_from), q(dep),
                                  q(dep_from) if dep_from is not None else "no `from` address"))
+        required[dep] = other.versions[req_vers]["crates"]
+    refuse_other_packages(manifest, required)
     if record["requires"]:
         checked.append("every `requires` exists in the index and is not yanked")
     records.append(record)
@@ -7733,7 +7738,7 @@ def _record_requires(record, name):
 def _record_entry(record, name):
     """The `packages` entry that an index record gives, checked for form, since it goes
     into a file that the build reads. `from` is validated on the record here; it is not
-    yet copied into `Rattle.json` until `crates.bzl` accepts that key."""
+    yet copied into `Rattle.json`."""
     url, digest = record.get("url"), record.get("sha256")
     if type(url) is not str or url_problem(url) or type(digest) is not str \
             or not _SHA256.fullmatch(digest):
