@@ -3112,7 +3112,6 @@ CONTROLS += [
      "test_advice_after_call.Advice", "test_an_argument_after_a_type_in_brackets_is_found"),
 ]
 
-# Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
 # The checks that ran only by hand before (extra_proofs.py, stack_rattle.py, antt-mathlib): rows in a block of their own.
 CONTROLS += [
     # The proofs of the stack workspaces are no longer selected on a pull request.
@@ -3157,6 +3156,7 @@ CONTROLS += [
     (".github/workflows/ci.yml", 'run.sh library - "$RUNNER_TEMP/mathlib"', 'run.sh library - "$RUNNER_TEMP/mathlib" || true', "test_plan", "test_a_change_to_mathlib_or_to_what_it_reads_requires_its_proofs_to_be_checked"),
 ]
 
+# Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
 FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release",
            "tools/ci", "stack/cargo-rattle/tests")
 
