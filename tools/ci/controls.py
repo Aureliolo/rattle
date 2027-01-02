@@ -2516,6 +2516,72 @@ CONTROLS = [
     # the summary of a night names the seeds of a difference
     ("tools/ci/free_night.py", "seeds {r['first_seed']} to {int(r['first_seed']) + r['seeds'] - 1}\" for r in rows", "seeds\" for r in rows",
      "test_free_night", "test_a_difference_is_red_names_its_seeds_and_keeps_no_program"),
+    # --- the night that fuzzes stack/: stack_fuzz_night.py and nightly-stack-fuzz.yml
+    # a fuzz folder that cannot run is left out of the night in silence
+    (CI + "stack_fuzz_night.py", 'if not names or not (folder / "run.sh").is_file():',
+     "if not names:", "test_stack_fuzz_night",
+     "test_a_folder_that_cannot_run_is_an_error_and_not_left_out"),
+    # only the first level of stack/ is searched
+    (CI + "stack_fuzz_night.py", 'stack.rglob("fuzz")',
+     'stack.glob("*/fuzz")', "test_stack_fuzz_night",
+     ("test_a_new_target_needs_no_list", "test_each_target_runs_for_its_share_and_keeps_its_corpus")),
+    # a crash with an exit status of 0 is green
+    (CI + "stack_fuzz_night.py", "    if kinds:\n",
+     "    if kinds and code != 0:\n", "test_stack_fuzz_night",
+     "test_a_find_is_red_even_if_the_run_says_that_all_is_well"),
+    # a target that fails in another way is green
+    (CI + "stack_fuzz_night.py", "    elif code != 0:\n",
+     "    elif False:\n", "test_stack_fuzz_night",
+     "test_a_status_without_an_input_is_red_and_shows_nothing"),
+    # a target that ran nothing is green
+    (CI + "stack_fuzz_night.py", "    elif not inputs:\n",
+     "    elif False:\n", "test_stack_fuzz_night",
+     ("test_a_run_without_an_input_is_not_green",
+      "test_no_runs_at_all_are_not_green")),
+    # the log of a target that had an input is shown
+    (CI + "stack_fuzz_night.py", '        wrong = f"failed with status {code}"\n',
+     '        wrong, shown = f"failed with status {code}", said[-4000:].decode("utf-8", "replace")\n', "test_stack_fuzz_night",
+     "test_a_status_without_an_input_is_red_and_shows_nothing"),
+    # a panic writes its input to the public log
+    (CI + "stack_fuzz_night.py", "stderr=subprocess.STDOUT",
+     "stderr=None", "test_stack_fuzz_night",
+     "test_each_kind_of_find_is_named_and_its_input_is_not_shown"),
+    # what the corpus gained beside a find goes into the public cache
+    (CI + "stack_fuzz_night.py", "file.name not in before or ",
+     "", "test_stack_fuzz_night",
+     "test_each_kind_of_find_is_named_and_its_input_is_not_shown"),
+    # an input of an earlier night that fails now stays in the public cache
+    (CI + "stack_fuzz_night.py", " or file.read_bytes() in failed:\n",
+     ":\n", "test_stack_fuzz_night",
+     "test_an_input_of_an_earlier_night_that_fails_now_is_not_kept"),
+    # what a target started outlives it
+    (CI + "stack_fuzz_night.py", "os.killpg(child.pid, signal.SIGKILL)",
+     "child.kill()", "test_stack_fuzz_night",
+     "test_a_target_that_never_ends_is_stopped_with_what_it_started"),
+    # a red target leaves the night green
+    (CI + "stack_fuzz_night.py", "return 1 if any(result[2]",
+     "return 0 if any(result[2]", "test_stack_fuzz_night",
+     ("test_a_find_is_red_even_if_the_run_says_that_all_is_well",
+      "test_a_run_without_an_input_is_not_green",
+      "test_a_status_without_an_input_is_red_and_shows_nothing",
+      "test_a_target_that_does_not_build_shows_why",
+      "test_an_input_of_an_earlier_night_that_fails_now_is_not_kept",
+      "test_each_kind_of_find_is_named_and_its_input_is_not_shown",
+      "test_no_runs_at_all_are_not_green",
+      "test_one_failure_does_not_stop_the_others_and_makes_the_night_red",
+      "test_two_finds_of_one_target_are_both_named")),
+    # the cache takes the whole folder, with the inputs that failed
+    (".github/workflows/nightly-stack-fuzz.yml", "          path: ${{ runner.temp }}/fuzz/*/*/corpus\n          key: stack-fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}\n          restore-keys",
+     "          path: ${{ runner.temp }}/fuzz\n          key: stack-fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}\n          restore-keys", "test_stack_fuzz_night",
+     "test_it_holds_no_secret_and_no_cache"),
+    # a red night keeps no corpus
+    (".github/workflows/nightly-stack-fuzz.yml", "        if: ${{ !cancelled() }}\n",
+     "", "test_stack_fuzz_night",
+     "test_the_corpus_goes_from_one_night_to_the_next_also_after_a_red_one"),
+    # tee hides what the night answers
+    (".github/workflows/nightly-stack-fuzz.yml", "        shell: bash    # with pipefail: what the script answers is not hidden by tee\n        run: |\n          rustc",
+     "        run: |\n          rustc", "test_stack_fuzz_night",
+     "test_what_the_script_answers_is_not_hidden_by_tee"),
     # the program of a difference stays on the runner
     (".github/workflows/nightly-fuzz.yml", "        if-no-files-found: ignore\n\n  # The summary of the night",
      "        if-no-files-found: ignore\n      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: fuzz-found-${{ matrix.index }}\n          path: ${{ runner.temp }}/out/found\n\n  # The summary of the night",
