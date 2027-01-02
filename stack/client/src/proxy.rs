@@ -148,7 +148,8 @@ fn variable(url: &Url) -> &'static str {
 /// An empty `http_proxy` means no proxy, and a `no_proxy` that names the host
 /// bypasses the proxy. Any other address that does not parse is an error. A
 /// `user:password@` before the host (percent-encoded, as in a URL) becomes a
-/// `Basic` `Proxy-Authorization`. A secure (`https://`) URL reads
+/// `Basic` `Proxy-Authorization`. A path after the port (as in
+/// `http://proxy.corp:3128/x`) is ignored. A secure (`https://`) URL reads
 /// `https_proxy` instead of `http_proxy`. The address is `host:port` with an
 /// optional `http://` prefix, the form `http_proxy` commonly holds.
 /// `try_from_env` is this over the system environment.
@@ -164,17 +165,21 @@ pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Result<Option<P
         }
     }
     // The form of `http_proxy` for a proxy that asks who is calling: `http://user:password@host:port`.
-    let (credentials, address) = split_credentials(address);
+    let given = address;
+    let (credentials, address) = split_credentials(given);
     let authorization = match credentials {
         Some(credentials) => {
             Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)
         }
+        // (a `/` in a password, not written `%2F`, ends the address early: `user:12` would be taken for the proxy)
+        None if given.contains('@') => return Err(Error::BadUrl("an `@` after the first `/` of the proxy address")),
         None => None,
     };
     Proxy::with_authorization(&address, authorization.as_deref()).map(Some)
 }
 
-/// `address` without the `user:password@` before its host, and that part (still percent-encoded).
+/// `address` without the `user:password@` before its host or any path after its port, and that credential part (still
+/// percent-encoded).
 fn split_credentials(address: &str) -> (Option<&str>, String) {
     let at = match address.get(..7) {
         Some(prefix) if prefix.eq_ignore_ascii_case("http://") => 7,
@@ -183,8 +188,8 @@ fn split_credentials(address: &str) -> (Option<&str>, String) {
     let (scheme, rest) = address.split_at(at);
     let end = rest.find('/').unwrap_or(rest.len());
     match rest[..end].rfind('@') {
-        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..])),
-        None => (None, address.to_string()),
+        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..end])),
+        None => (None, address[..at + end].to_string()),
     }
 }
 
