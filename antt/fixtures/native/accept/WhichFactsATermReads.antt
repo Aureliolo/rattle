@@ -1,0 +1,46 @@
+-- expect: accept
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- The shapes that `antt reads` must tell apart, in one file, so that a change to the walk shows up
+-- as a changed answer and not as a fixture that stops being checked. What each one reads of its
+-- `Known` argument is pinned in `crates/antt/tests/cli_reads.rs`; this file pins that they are all
+-- admitted, which is what makes those answers answers about checked terms.
+--
+-- `plain` reads one field. `handed` gives the whole record away, and `answers_by_helper` binds no
+-- argument at all, so neither can be said to leave any field unread: both are the empty path, which
+-- means everything beneath may be read. `aliased` is the same case wearing a `let`.
+--
+-- `discarded` is the one that decides which term a report may walk. Its body names `slack`, in a
+-- position a reduction throws away, so its normal form is `known.inside` alone. A walk over the
+-- normal form would call `slack` unread and invite an author to delete a fact their proof mentions;
+-- a walk over the body the kernel holds reports both. That is why `antt reads` reads the held body,
+-- and this fixture is where the difference is written down (rattle-foundation/rattle#1593).
+
+record Known (P Q R : Type 0) : Type 0 where
+  inside : P
+  slack : Q
+  trivial : R
+
+plain : (P Q R : Type 0) → Known P Q R → P
+plain P Q R known = known.inside
+
+answers_by_helper : (P Q R : Type 0) → Known P Q R → P
+answers_by_helper = plain
+
+handed : (P Q R : Type 0) → Known P Q R → P
+handed P Q R known = plain P Q R known
+
+aliased : (P Q R : Type 0) → Known P Q R → P
+aliased P Q R known = let k : Known P Q R = known in k.inside
+
+discarded : (P Q R : Type 0) → Known P Q R → P
+discarded P Q R known = let f : Q → P = λ ignored. known.inside in f known.slack
+
+-- A statement may name a field to say WHAT is to be proved. That is not a proof using it, so it is
+-- reported under `type` and never folded in with the body's reads.
+record Two : Type 1 where
+  one : Type 0
+  two : Type 0
+
+names_a_field_in_its_type : (t : Two) → t.one → t.one
+names_a_field_in_its_type t x = x
