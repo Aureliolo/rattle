@@ -8,7 +8,7 @@
 2. Each loop starts with `t.tick();`, and so does each function that can come back to itself through calls.
 
 It reads lines and not Rattle, so it refuses what it can't read: a block comment, code behind a clause on its line,
-and a loop that doesn't begin its line. A function that names another counts as calling it.
+a loop that doesn't begin its line, and a function that is indented or `pub(crate)`. A function that names another counts as calling it.
 
     python3 stack/http/cost.py    # exit 1 if either is false
 """
@@ -89,6 +89,8 @@ def problems(original, twin):
     if len(wanted) != len(unmarked(lines)):
         yield "the two don't have the same number of lines of code"
     for line in lines:
+        if re.search(r"\bfn\b", line) and not FUNCTION.match(line):
+            yield f"a function that isn't `fn` or `pub fn` at the start of its line: {line.strip()}"
         if "/*" in line or "*/" in line:
             yield f"a block comment: {line.strip()}"
     bodies = functions(lines)

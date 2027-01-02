@@ -6,11 +6,11 @@
 
 | Function of [`src/head.rt`](../src/head.rt) | Turns and calls to itself, at most |
 |---|---|
-| `read(text, limit)` | `6 × length + 44 × limit + 5` |
+| `read(text, limit)` | `5 × length + 44 × limit` |
 | `cut(text, limit)` | `length` |
 | `blank_line_from(text, from)` | `length - from` |
 
-With `MAX_HEAD` (16,384 bytes) and `MAX_HEADERS` (100), that is at most 102,709 for `read`. So no head makes it scan its input again for each byte or for each field.
+With `MAX_HEAD` (16,384 bytes) and `MAX_HEADERS` (100), that is at most 86,320 for `read`. So no head makes it scan its input again for each byte or for each field.
 
 ## How it is done
 
@@ -35,7 +35,7 @@ cd stack/http && bazel build //cost
 - **Nothing in the logic ties a tick to a turn.** A tick that is missing behind an upper bound is not refused by the proof. That is why `cost.py` looks for it, and it has to be trusted. A counter in the logic would end that, and needs an RFC.
 - **A call of the library counts as nothing,** such as `Vec::push`, which may copy all fields when it grows, `first_chunk` or a slice.
 - **The server around the reader isn't covered.** `parse_more` in [`server`](../../server/src/lib.rs) searches only the new bytes and the three before them, but that is plain Rust. So are `parse`'s other steps.
-- **The bound isn't tight.** With a real counter, the most that eight heads of up to 16 KB needed was 2 turns a byte: 32,629 for one field with a value of 16,300 blanks, where the bound is 102,391.
+- **The bound isn't tight.** With a real counter, the most that eight heads of up to 16 KB needed was 2 turns a byte: 32,629 for one field with a value of 16,300 blanks, where the bound is 86,055.
 - **A ghost argument can't depend on what a `&mut` parameter holds,** so `tick` takes the count out and calls `next`, which has it by value.
 
 The other readers of this folder, `chunked` and `framing`, have no such bound yet.

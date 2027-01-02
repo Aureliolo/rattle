@@ -684,7 +684,7 @@ pub fn blank_line_from(text: &[u8], from: usize, t: &mut Turns) -> bool
 /// target that starts with `/`, at most `limit` field lines), with one reading of where the body ends or none.
 #[total]
 pub fn read(text: &[u8], limit: usize, t: &mut Turns) -> Option<Read>
-    ensures cost { t.new ≤ t.old + 6 * length text.now + 44 * limit + 5 }
+    ensures cost { t.new ≤ t.old + 5 * length text.now + 44 * limit }
 {
     let method_end = tchar_end(text, 0, t);
     if method_end == 0 || !byte_at(text, method_end, SPACE) {

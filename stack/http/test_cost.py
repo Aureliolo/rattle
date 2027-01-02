@@ -64,5 +64,10 @@ class Cost(unittest.TestCase):
             self.refused(changed(HEAD, old, new), twin, why)
 
 
+    def test_a_function_in_another_shape(self):
+        for new in ["pub(crate) fn no_host(", "  fn no_host("]:
+            self.refused(changed(HEAD, "\nfn no_host(", "\n" + new), changed(TWIN, "\nfn no_host(", "\n" + new), "a function that")
+
+
 if __name__ == "__main__":
     unittest.main()

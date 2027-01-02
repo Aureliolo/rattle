@@ -77,7 +77,7 @@ What this does not cover:
 - `parse` also asks `Request::framing`, the older rule that a server calls later, for the same answer as `read`, and refuses the head if the two differ. The boundary proof does not cover copying fields into the request or comparing the two results. The test `the_proved_reader_and_the_one_by_lines_agree_on_every_head_and_its_neighbours` runs both on 200,000 generated heads, many of them with the framing shapes above. A `Content-Length` list that the RFC allows (`5, 5`) is refused, not read. `Framing.antt` is a statement of RFC 9112 written by us and read against it by people, not by a machine.
 - The theorems are about the source text; that rustc builds `head.rs` to match is not proved.
 
-How much work a head can make is proved too: `read` turns its loops and calls itself at most `6 × length + 44 × limit + 5` times. That is shown of a twin of `head.rt` that counts, in [`cost/`](cost/README.md): `cd stack/http && bazel build //cost`.
+How much work a head can make is proved too: `read` turns its loops and calls itself at most `5 × length + 44 × limit` times. That is shown of a twin of `head.rt` that counts, in [`cost/`](cost/README.md): `cd stack/http && bazel build //cost`.
 
 Every function of `head.rt` is `#[total]`: Bazel proves that `read`, `cut` and `blank_line_from`, and each function that they call, end and never panic or overflow, whatever bytes they are given. It does not prove that the stack holds: `field_lines`, `no_host`, `host_rule`, `content_length` and `coding_state` call themselves once for each field, at most `limit` times, and `ci_eq` calls itself once for each byte of a fixed name.
 
