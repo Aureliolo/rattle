@@ -717,3 +717,26 @@ fn keys_from_the_file_are_kept_in_no_map_with_a_fixed_hash() {
         }
     }
 }
+
+#[test]
+fn an_error_goes_through_question_mark() {
+    fn through<E: std::error::Error + 'static>(error: E) -> Result<(), Box<dyn std::error::Error>> {
+        Err::<(), E>(error)?;
+        Ok(())
+    }
+    fn text<E: std::error::Error + 'static>(error: E) -> String {
+        through(error).unwrap_err().to_string()
+    }
+    assert_eq!(text(crate::Refused { line: 1, column: 2, why: "a value is missing" }), "line 1, column 2: a value is missing");
+}
+
+#[test]
+fn a_list_of_strings_is_read_and_anything_else_there_is_an_error_that_names_the_key() {
+    let doc = ok("a = [\"x\", \"y\"]\nempty = []\nmixed = [\"x\", 2]\nplain = \"x\"\n[t]\nb = [\"z\"]\n");
+    assert_eq!(doc.get_strings("a"), Ok(Some(vec!["x", "y"])));
+    assert_eq!(doc.get_strings("t.b"), Ok(Some(vec!["z"])));
+    assert_eq!(doc.get_strings("empty"), Ok(Some(Vec::new())));
+    assert_eq!(doc.get_strings("no"), Ok(None));
+    assert_eq!(doc.get_strings("mixed").unwrap_err().to_string(), "`mixed`: item 2 is not a string");
+    assert_eq!(doc.get_strings("plain").unwrap_err().to_string(), "`plain` is not a list of strings");
+}
