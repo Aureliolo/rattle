@@ -31,13 +31,17 @@ fn emoji_of_narrow_characters_are_one_cluster_too() {
     let finger = "\u{261d}\u{1f3fd}";
     // An eye and a speech bubble, each narrow alone.
     let witness = "\u{1f441}\u{fe0f}\u{200d}\u{1f5e8}\u{fe0f}";
-    let text = format!("{heart}{doctor}{finger}{witness}x");
-    assert_eq!(clusters(&text).map(|cluster| (cluster, cluster_width(cluster))).collect::<Vec<_>>(), [(heart, 2), (doctor, 2), (finger, 2), (witness, 2), ("x", 1)]);
+    // The tone may also stand after the selector that asks for an emoji.
+    let selected = "\u{261d}\u{fe0f}\u{1f3fc}";
+    let text = format!("{heart}{doctor}{finger}{witness}{selected}x");
+    assert_eq!(clusters(&text).map(|cluster| (cluster, cluster_width(cluster))).collect::<Vec<_>>(), [(heart, 2), (doctor, 2), (finger, 2), (witness, 2), (selected, 2), ("x", 1)]);
     // A joiner or a skin tone after a letter hides nothing wide behind it.
     let letters = "e\u{200d}\u{4e16}e\u{1f3fd}\u{4e16}\u{200d}\u{4e17}";
     assert_eq!(clusters(letters).map(cluster_width).collect::<Vec<_>>(), [1, 2, 1, 2, 2, 2]);
     // After an emoji that has no skin it is a square of its own.
     assert_eq!(clusters("\u{a9}\u{1f3fd}").map(cluster_width).collect::<Vec<_>>(), [1, 2]);
+    // A second tone is too, also behind the selector.
+    assert_eq!(clusters("\u{261d}\u{1f3fc}\u{fe0f}\u{1f3fc}").count(), 2);
     // Nor is a symbol an emoji because it stands among them.
     let symbols = "\u{2200}\u{200d}\u{2203}x";
     assert_eq!(clusters(symbols).collect::<Vec<_>>(), ["\u{2200}\u{200d}", "\u{2203}", "x"]);

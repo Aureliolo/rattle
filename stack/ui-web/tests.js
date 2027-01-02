@@ -149,13 +149,19 @@ function patch_kinds_preserve_nodes(host) {
     // Exercise the insertBefore fallback even on browsers with moveBefore.
     const shadow = host.appendChild(document.createElement("div")).attachShadow({mode: "open"});
     shadow.appendChild(list);
-    list.moveBefore = undefined;
-    field.focus();
-    field.setSelectionRange(1, 4, "backward");
-    apply(shadow, ["move", [], 1, 0]);
-    check(shadow.activeElement === field && list.firstChild === field && field.value === "edited" &&
-          field.selectionStart === 1 && field.selectionEnd === 4 && field.selectionDirection === "backward",
-          "fallback preserves focus and selection in a shadow root");
+    // `ui.js` asks the prototype for it, so it goes from there.
+    const moveBefore = Object.getOwnPropertyDescriptor(Element.prototype, "moveBefore");
+    delete Element.prototype.moveBefore;
+    try {
+        field.focus();
+        field.setSelectionRange(1, 4, "backward");
+        apply(shadow, ["move", [], 1, 0]);
+        check(shadow.activeElement === field && list.firstChild === field && field.value === "edited" &&
+              field.selectionStart === 1 && field.selectionEnd === 4 && field.selectionDirection === "backward",
+              "fallback preserves focus and selection in a shadow root");
+    } finally {
+        if (moveBefore) Object.defineProperty(Element.prototype, "moveBefore", moveBefore);
+    }
     host.replaceChildren();
 
     // A changed value can clear a draft after submit. A matching echo

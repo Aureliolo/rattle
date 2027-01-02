@@ -5,9 +5,25 @@ use super::{attr, role_attr, with_role};
 use crate::select::Select;
 use crate::{Key, Reply, Target};
 use ui::a11y::Role;
+use ui::element::Element;
 
 fn select() -> Select {
     Select::new("size", &[("Small", false), ("Medium", true), ("Large", false), ("Huge", false)])
+}
+
+#[test]
+fn the_list_does_not_take_the_focus_from_the_box() {
+    fn keeping(element: &Element, parts: &mut Vec<String>) {
+        let Element::Node(node) = element else { return };
+        let value = |name| node.attrs().iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+        if value("data-ui-keep-focus").is_some() {
+            parts.extend(value("data-part"));
+        }
+        node.children().iter().for_each(|child| keeping(child, parts));
+    }
+    let mut parts = Vec::new();
+    keeping(&select().view("Size", "Any size").unwrap(), &mut parts);
+    assert_eq!(parts, ["list"]);
 }
 
 #[test]

@@ -16,6 +16,21 @@ fn view(cities: &Combobox) -> Element {
 }
 
 #[test]
+fn the_list_and_the_button_do_not_take_the_focus_from_the_box() {
+    fn keeping(element: &Element, parts: &mut Vec<String>) {
+        let Element::Node(node) = element else { return };
+        let value = |name| node.attrs().iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+        if value("data-ui-keep-focus").is_some() {
+            parts.extend(value("data-part"));
+        }
+        node.children().iter().for_each(|child| keeping(child, parts));
+    }
+    let mut parts = Vec::new();
+    keeping(&view(&cities()), &mut parts);
+    assert_eq!(parts, ["button", "list"]);
+}
+
+#[test]
 fn typing_filters_by_any_part_and_enter_chooses_the_active_match() {
     let mut cities = cities();
     cities.type_text(" BER");

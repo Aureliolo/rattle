@@ -4,8 +4,8 @@
 //! Accessible output: the accessibility tree a screen reader sees, the
 //! keyboard focus order, and a development check for unnamed controls.
 //!
-//! Owns: `Role`, `States`, `A11yNode`, `tree`, `focus_order`, `next_focus`
-//! and `check`, all computed from the element tree alone, so every
+//! Owns: `Role`, `States`, `A11yNode`, `tree`, `checked_state`, `focus_order`,
+//! `next_focus` and `check`, all computed from the element tree alone, so every
 //! renderer reports the same roles, names and states: the web renderer's
 //! DOM already carries them, and a native renderer hands this tree to its
 //! platform's accessibility API. Never absorbs: moving focus, which is
@@ -170,7 +170,8 @@ pub struct States {
     pub disabled: bool,
     pub required: bool,
     pub invalid: bool,
-    pub checked: Option<Checked>,
+    /// A mixed checkbox is not checked here; [`checked_state`] tells it apart.
+    pub checked: Option<bool>,
     pub expanded: Option<bool>,
     pub selected: Option<bool>,
 }
@@ -392,8 +393,14 @@ fn name(node: &Node, role: &Role, index: &Index<'_>, label: Option<&str>) -> Str
     host
 }
 
-fn states(node: &Node, role: &Role) -> States {
-    let checked = match role {
+/// The state of a checkbox, radio button or switch, with "mixed" apart from unchecked: what a screen reader says. `None`
+/// for an element that has no such state.
+pub fn checked_state(node: &Node) -> Option<Checked> {
+    checked_of(node, &role(node)?)
+}
+
+fn checked_of(node: &Node, role: &Role) -> Option<Checked> {
+    match role {
         Role::CheckBox | Role::Radio | Role::Switch => Some(match attr(node, "aria-checked") {
             // Only a checkbox has a third state: on a radio button and a switch, ARIA reads "mixed" as false.
             Some("mixed") if *role == Role::CheckBox => Checked::Mixed,
@@ -402,7 +409,11 @@ fn states(node: &Node, role: &Role) -> States {
             _ => Checked::False,
         }),
         _ => None,
-    };
+    }
+}
+
+fn states(node: &Node, role: &Role) -> States {
+    let checked = checked_of(node, role).map(|state| state == Checked::True);
     let selected = match role {
         Role::Option | Role::Tab => Some(aria_bool(node, "aria-selected").unwrap_or_else(|| flag(node, "selected"))),
         _ => None,

@@ -141,6 +141,13 @@ loopback pages.
 `python3 -B stack/ui-web/test_media.py` drives it in headless Chrome with its
 test devices.
 
+## Keep the focus on a click
+
+An element marked `data-ui-keep-focus` does not take the focus when the mouse
+goes down on it or on anything inside it; the click still arrives. The
+[combobox](../ui-primitives/README.md) marks its list and button so, or a box
+that closes on leaving would close before the click on an option.
+
 ## Where the work happens
 
 - The app exports `ui_start` and calls `ui_web::start::<MyApp>(initial_state)`.
