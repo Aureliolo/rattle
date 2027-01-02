@@ -186,6 +186,83 @@ class NoRun(Case):
         self.assertNotIn("built 3", out)
 
 
+class BesideAPackage(Case):
+    """A Rattle.json with `crates` in the module's own folder, as stack/http has it."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "Rattle.json").write_text('{"name": "demo", "version": "0.1.0", "crates": '
+                                               '{"demo": {"path": ".", "deps": ["std"]}}}')
+        (self.root / "BUILD.bazel").write_text('# no rattle_test here\n'
+                                               'rattle_library(name = "demo", srcs = ["src/lib.rt"])\n')
+        self.ran = []
+        self.addCleanup(setattr, cargo_rattle, "run_package_tests", cargo_rattle.run_package_tests)
+        cargo_rattle.run_package_tests = lambda args: self.ran.append(args)
+
+    def took_the_package(self, folder, *argv):
+        fake = self.fake(logs={} if self.ran else {t: log_text(1, 0) for t in TARGETS})
+        before = len(self.ran)
+        code, out, err = self.run_in(folder, *argv)
+        self.assertEqual(code, 0, out + err)
+        package = len(self.ran) > before
+        self.assertEqual(bool(fake.calls), not package, fake.calls)
+        return package
+
+    def test_without_a_rattle_test_the_package_runs_its_own_tests(self):
+        self.assertTrue(self.took_the_package(self.root))
+
+    def test_so_from_a_folder_of_the_package(self):
+        self.assertTrue(self.took_the_package(self.root / "lib" / "json"))
+
+    def test_with_a_rattle_test_bazel_runs_them(self):
+        (self.root / "lib" / "BUILD").write_text('rattle_test(name = "t", crate = ":c")\n')
+        self.assertFalse(self.took_the_package(self.root))
+
+    def test_a_rattle_test_behind_a_macro_of_the_module_counts(self):
+        (self.root / "lib" / "defs.bzl").write_text('def tests(): rattle_test(name = "t", crate = ":c")\n')
+        self.assertFalse(self.took_the_package(self.root))
+
+    def test_a_rattle_test_that_bazel_leaves_out_does_not_count(self):
+        for name in ("other", "ignored", "target"):
+            (self.root / name).mkdir()
+            (self.root / name / "BUILD").write_text('rattle_test(name = "t", crate = ":c")\n')
+        (self.root / "other" / "MODULE.bazel").write_text('module(name = "other")\n')
+        (self.root / ".bazelignore").write_text("ignored\n")
+        self.assertTrue(self.took_the_package(self.root))
+
+    @unittest.skipIf(sys.platform == "win32", "making a link needs a right that Windows seldom gives")
+    def test_a_linked_folder_is_not_followed_and_a_linked_build_file_may_name_one(self):
+        outside = Path(self._dir.name).resolve() / "outside"
+        outside.mkdir()
+        (outside / "BUILD").write_text('rattle_test(name = "t", crate = ":c")\n')
+        (self.root / "link").symlink_to(outside, target_is_directory=True)
+        self.assertTrue(self.took_the_package(self.root))
+        (self.root / "lib" / "BUILD").symlink_to(outside / "BUILD")
+        self.assertFalse(self.took_the_package(self.root))
+
+    def test_a_target_or_arguments_for_bazel_still_mean_bazel(self):
+        self.assertFalse(self.took_the_package(self.root, "--target", "//tools:tools_test"))
+
+    def test_arguments_after_two_dashes_still_mean_bazel(self):
+        self.assertFalse(self.took_the_package(self.root, "--", "--test_output=all"))
+
+    def test_a_package_below_the_module_is_bazels(self):
+        below = self.root / "lib" / "json"
+        (self.root / "Rattle.json").rename(below / "Rattle.json")
+        (below / "BUILD").write_text("")
+        fake = self.fake(listed=["//lib/json:json_test"], logs={"//lib/json:json_test": log_text(1, 0)})
+        code, out, err = self.run_in(below, "--no-doc")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual((self.ran, fake.verbs()), ([], ["query", "test", "info"]))
+
+    def test_offline_and_without_bazel_it_still_runs_them(self):
+        old = os.environ.get("BAZEL")
+        os.environ["BAZEL"] = "/nonexistent/bazel-for-test"
+        self.addCleanup(lambda: os.environ.pop("BAZEL") if old is None else os.environ.update(BAZEL=old))
+        code, out, err = self.run_in(self.root, "--offline")
+        self.assertEqual((code, len(self.ran)), (0, 1), out + err)
+
+
 class Logs(unittest.TestCase):
     def test_log_path(self):
         self.assertEqual(cargo_rattle.test_log_path("/t", "//a/b:c"), Path("/t/a/b/c/test.log"))

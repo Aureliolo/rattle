@@ -921,6 +921,7 @@ class AfterTheTargets(unittest.TestCase):
         self.addCleanup(self._dir.cleanup)
         self.root = Path(self._dir.name).resolve() / "tiny"
         write(self.root, {"MODULE.bazel": 'module(name = "tiny")\n', "Rattle.json": MANIFEST,
+                          "BUILD.bazel": 'rattle_test(name = "t", crate = ":tiny")\n',
                           "src/lib.rt": "/// ```\n/// 1\n/// ```\nfn f() {}\n"})
         self._run_bazel = cargo_rattle.run_bazel
         self.addCleanup(setattr, cargo_rattle, "run_bazel", self._run_bazel)
