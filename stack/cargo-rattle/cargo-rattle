@@ -882,7 +882,7 @@ def pack_folder(folder, strict=False):
         # The archive being written, and an earlier one of this package beside it,
         # are no part of the package: packing "." in the package folder would
         # otherwise put the archive inside itself.
-        if path.resolve() == out.resolve() or (
+        if path.resolve() == out.resolve() or path.name.lower() == out.name.lower() and is_same(path, out) or (
                 path.parent == folder and path.suffix == ".zip"
                 and path.name.startswith(name + "-")):
             continue
@@ -1125,7 +1125,7 @@ def add_folder(given, index=None):
     here = program_folder()
     folder = Path(given).resolve()
     file = folder / MANIFEST
-    if folder == here:
+    if folder == here or is_same(folder, here):
         die("%s is the folder of the program itself" % folder)
     if not file.is_file():
         die("%s has no %s, which a build reads from a package's folder" % (folder, MANIFEST))
@@ -9749,6 +9749,16 @@ def is_link(path):
         except OSError:
             return False
     return False
+
+
+def is_same(path, other):
+    """Whether PATH and OTHER are there and are one file or folder, whatever their names: a Mac finds `vendor` by `Vendor` too.
+    Not so on a disk that has no numbers for its files, and answers 0 for each."""
+    try:
+        one, two = os.stat(path), os.stat(other)
+    except OSError:
+        return False
+    return one.st_ino != 0 and os.path.samestat(one, two)
 
 
 def _leads_elsewhere(info):
@@ -22527,7 +22537,7 @@ def _fmt_walk(folder, boundary, found, skipped, seen):
             skipped.append((path, "it is a link that leads out of %s" % _fmt_shown(boundary)))
             continue
         if path.is_dir():
-            if name not in _FMT_SKIP:
+            if not (name in _FMT_SKIP or name.lower() in _FMT_SKIP and _numbers(path) & _numbers(Path(folder) / name.lower())):
                 _fmt_walk(path, boundary, found, skipped, seen)
         elif path.suffix in _FMT_SUFFIXES and target.is_file():
             found.append((path, target))
@@ -27055,6 +27065,10 @@ def cmd_toolchain_uninstall(args):
         die("not installed: %s; nothing was removed" % ", ".join(missing))
     for name in names:
         folder = toolchain_folder(name)
+        if not os.path.lexists(folder):
+            continue  # it went by another spelling of its name, which a Mac finds it by too
+        default = read_default_toolchain()
+        had = default is not None and os.path.lexists(toolchain_folder(default))
         if folder.is_symlink():
             folder.unlink()  # the link; the folder that you built stays
         else:
@@ -27062,7 +27076,9 @@ def cmd_toolchain_uninstall(args):
             with tempfile.TemporaryDirectory(dir=str(folder.parent), prefix=".remove-") as work:
                 os.rename(folder, Path(work) / "old")
         print("cargo rattle: removed the toolchain %s" % name)
-        if read_default_toolchain() == name:
+        now = read_default_toolchain()  # another command can have chosen one in the meantime
+        # It was this one, also by another spelling. A default that was away before stays.
+        if (now == name or had and now == default) and not os.path.lexists(toolchain_folder(now)):
             write_default_toolchain(None)
             print("cargo rattle: there is no default toolchain now", file=sys.stderr)
     _tidy_toolchains_home()
