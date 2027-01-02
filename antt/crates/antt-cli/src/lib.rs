@@ -6673,6 +6673,12 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         ("nf" | "type" | "reads" | "print", [f, n]) => (f.clone(), Some(n.clone())),
         (_, given) => return miscalled(&cmd, given),
     };
+    if cmd == "reads" && !antt_elab::ide::is_surface(&file) {
+        say(format_args!(
+            "antt reads expects a surface (.antt) file: {file}"
+        ));
+        return ExitCode::from(2);
+    }
     // the pool starts a thread only when the checking phase has more ready items than threads
     // to take them and has done the checking to pay for it, up to this many; so far it is only
     // a size (pool.rs)
@@ -6779,6 +6785,7 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
             }
             use antt_elab::session::{Checked, Left, Wanted};
             let alone = match &*cmd {
+                "reads" => None,
                 "type" => Some(Wanted::Type),
                 "print" => (!standalone).then_some(Wanted::Terms),
                 _ => (!shared).then_some(Wanted::Value),

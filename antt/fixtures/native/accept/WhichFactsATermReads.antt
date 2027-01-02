@@ -65,3 +65,10 @@ record ArithmeticFacts (a b : ℕ) : Type 0 where
 
 by_omega : (a b : ℕ) → ArithmeticFacts a b → a + 1 ≤ b
 by_omega a b known = omega
+
+keep : (P : Type 0) → P → P
+keep P x = x
+
+reads_with_unfolding : (t : Two) → t.one → t.one
+unfolding keep
+reads_with_unfolding t x = keep t.one x

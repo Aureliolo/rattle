@@ -25,6 +25,7 @@
 use antt_elab::session::Checked;
 use antt_terms::globals::{DefBody, ItemRef};
 use antt_terms::syntax::{Ix, Terms, Tm, TmId};
+use antt_text::hashed::Set;
 use std::collections::BTreeMap;
 
 /// Where a path was read. A path read only in the type is one the STATEMENT names, not one the
@@ -82,7 +83,12 @@ fn spine(ts: &Terms, t: TmId, under: u32) -> Option<Vec<String>> {
 /// answer is coarse there and never wrong in the direction that matters.
 fn collect(ts: &Terms, root: TmId, in_body: bool, into: &mut Paths) {
     let mut work = vec![(root, 0u32)];
+    let mut visited = Set::new();
     while let Some((t, under)) = work.pop() {
+        // A shared term can refer to different binders at different depths.
+        if !visited.insert((t, under)) {
+            continue;
+        }
         match ts.get(t) {
             Tm::Var(Ix(i)) if i == under => mark(into, Vec::new(), in_body),
             Tm::Proj(..) => match spine(ts, t, under) {
@@ -147,9 +153,14 @@ pub(crate) fn reads_json(checked: &Checked, name: &str, argument: usize) -> Resu
     let def = (checked.globals.def(d)).ok_or_else(|| format!("`{name}` has no entry"))?;
     let ts = checked.globals.terms();
 
+    let mut ty = def.ty;
     let mut paths = Paths::new();
     let complete = match def.body {
-        DefBody::Checked(body) => {
+        DefBody::Checked(mut body) => {
+            // An explicit unfolding adds a proof binder before the source arguments.
+            if let (Tm::LamP(_, under), Tm::Pi(.., rest)) = (ts.get(body), ts.get(ty)) {
+                (body, ty) = (under, rest);
+            }
             match under_argument(ts, body, argument, true) {
                 Some(under) => collect(ts, under, true, &mut paths),
                 // it binds no such argument, so whatever it is leans on the whole of it
@@ -162,7 +173,7 @@ pub(crate) fn reads_json(checked: &Checked, name: &str, argument: usize) -> Resu
     // The type is unfolded no further than the argument: go under its Π binders and read what
     // stands there. A statement names a field to SAY what the goal is, which is not a proof using
     // it, so these are reported apart.
-    if let Some(rest) = under_argument(ts, def.ty, argument, false) {
+    if let Some(rest) = under_argument(ts, ty, argument, false) {
         collect(ts, rest, false, &mut paths);
     }
 

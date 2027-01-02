@@ -188,3 +188,25 @@ fn which_argument_must_be_a_number() {
         common::said(&out.stderr)
     );
 }
+
+#[test]
+fn an_unfolding_binder_does_not_count_as_an_argument() {
+    assert_eq!(
+        paths("reads_with_unfolding", "0"),
+        vec![(
+            vec!["one".to_string()],
+            vec!["body".to_string(), "type".to_string()]
+        )]
+    );
+    assert_eq!(paths("reads_with_unfolding", "1"), vec![body(&[])]);
+}
+
+#[test]
+fn a_core_file_is_a_usage_error() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/accept/core/ADefinitionNamedUnderscore.core.antt");
+    let out = antt(&["reads", &file.to_string_lossy(), "a-use"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(common::said(&out.stderr).contains("expects a surface"));
+    assert!(out.stdout.is_empty());
+}
