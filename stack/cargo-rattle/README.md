@@ -530,8 +530,11 @@ lines is printed with `--message-format json`. A program that starts another pro
 refused by `prove`, and below the compiler's own lines `prove` adds that `run` and `build` work for it.
 
 A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
-`lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that
-is too weak and a hole (`?goal`) are each refused, with the compiler's own message, and the exit status is 101:
+`lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. In another folder, such as `spec/`, an `.antt`
+file is not read. Before the first step, `warning: unchecked .antt files at` names the folder or a loose file beside
+`Rattle.json`. A folder can also hold another crate whose proofs are checked. The verdict can still be yes.
+
+A wrong body, a loop invariant that is too weak and a hole (`?goal`) are each refused, with the compiler's own message, and the exit status is 101:
 
 ```console
 $ cargo rattle prove

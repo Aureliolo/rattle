@@ -16,7 +16,7 @@ know, and refuses a `version` that it does not know.
 | `goal` | a goal that is not proved | each open goal that the compiler printed |
 | `unfold-suggestion` | a verified `unfolding` + `grind` suggestion | after the `goal` lines, for each open goal closed by unfolding one of the top 3 crate specs (`--no-unfold` omits it; `--unfold-seconds` sets the total time budget) |
 | `error` | any other error or warning of a step | each one that is not about goals |
-| `left-out` | the files that no step read | at most one, before the first goal, and only when a file of `specs/`, `lemmas/` or `proofs/` is no `.antt` file |
+| `left-out` | the files that no step read | at most one, before the first goal, and only when a file of `specs/`, `lemmas/` or `proofs/` is no `.antt` file, or a crate has `.antt` files elsewhere |
 | `prove-finished` | the end | always the last line, whatever way `prove` ended |
 
 ## A `left-out` line
@@ -28,6 +28,12 @@ module first, each with `file` (relative to the folder of `Rattle.json`), `kind`
 person may think it is read, as `"not read: a module's name ends in exactly .antt"` and `"a folder, not a module"`). Names are the file's
 own, with control characters shown as U+FFFD. `.DS_Store`, `Thumbs.db` and `desktop.ini` are not counted. The last line has `left_out` (the count)
 when there was one.
+
+An `.antt` file that is in none of these folders, as in a misspelled `spec/`, is not read either. For each crate of your own package, or of one
+that `-p` names, the line has the folder at the top of the crate that holds such files (`kind` is `"folder"`), or the file itself if it is in no folder,
+with a `hint` that starts with `"not read: not in specs/, lemmas/ or proofs/"`. Files in `src/` are not among them: a crate can include their text.
+The warning for a person starts with `warning: unchecked .antt files at` and shows the last 80 characters of each long path.
+The JSON line keeps the whole path. A folder can also contain a crate whose proofs are checked. The warning leaves the verdict unchanged.
 
 ## A `goal` line
 
