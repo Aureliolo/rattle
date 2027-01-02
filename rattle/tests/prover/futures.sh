@@ -206,6 +206,69 @@ pub fn separate<'a, 'b: 'a>(x: core::slice::Iter<'a, u8>, y: core::slice::Iter<'
     -> impl Future<Output = Option<(&'a u8, &'b u16)>> + 'a { pull(x.zip(y)) }
 pub fn reversed<'a, 'b: 'a>(x: core::slice::Iter<'a, u8>, y: core::slice::Iter<'b, u16>)
     -> impl Future<Output = Option<(&'b u16, &'a u8)>> + 'a { pull(y.zip(x)) }
+
+// A bound's trait may have a generic associated type, also the hidden one of a method (#1379).
+pub trait Lend { type First; type Of<'a>: Drop where Self: 'a; type Last: Drop; }
+impl Lend for u8 { type First = u16; type Of<'a> = &'a u8; type Last = u32; }
+impl<'x, T: Lend> Lend for &'x T { type First = T; type Of<'a> = (&'a u8, &'x T) where Self: 'a; type Last = T::Last; }
+pub trait Work { async fn wait(&self); fn make(&self) -> impl Drop; }
+async fn borrow<T: Lend + Drop>(t: T) { let _ = t; }
+async fn employ<T: Work + Drop>(t: T) { let _ = t; }
+pub fn borrowed<T: Lend + Drop>(t: T) -> impl Future<Output = ()> { borrow(t) }
+pub fn known(t: u8) -> impl Future<Output = ()> { borrow(t) }
+pub fn lent<'x, T: Lend>(t: &'x T) -> impl Future<Output = ()> + 'x where T: 'x { borrow(t) }
+pub fn employed<T: Work + Drop>(t: T) -> impl Future<Output = ()> { employ(t) }
+
+// Such a type's own bound may leave another type open, and so may a bound for all lifetimes.
+pub trait Rows { type Of<'a>: Iterator where Self: 'a; }
+pub trait Takes<A> { type Out; }
+async fn count<R: Rows + Drop>(r: R) { let _ = r; }
+async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
+pub fn rows<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { count(r) }
+pub fn inside<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { async move { count(r).await } }
+pub fn accepted<S: for<'x> Takes<&'x u8> + Drop>(s: S) -> impl Future<Output = ()> { accept(s) }
+
+// The impl that meets one of these has the lifetime that the bound or the type takes.
+pub trait TakesAll: for<'x> Takes<&'x u8> {}
+impl<'x> Takes<&'x u8> for u8 { type Out = &'x u8; }
+impl TakesAll for u8 {}
+impl Rows for u8 { type Of<'a> = core::slice::Iter<'a, u8>; }
+#[derive(Drop)] pub struct Wrap<T>(T);
+impl<T: Rows> Rows for Wrap<T> { type Of<'a> = T::Of<'a> where Self: 'a; }
+async fn accept_all<S: TakesAll + Drop>(s: S) { let _ = s; }
+pub fn taken(s: u8) -> impl Future<Output = ()> { accept(s) }
+pub fn above(s: u8) -> impl Future<Output = ()> { accept_all(s) }
+pub fn sliced(r: u8) -> impl Future<Output = ()> { count(r) }
+pub fn wrapped<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { count(Wrap(r)) }
+
+// The second bound names a type that the first one leaves open.
+async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
+pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> { relay(s, u) }
+
+// A bound that leaves a type open may have a lifetime of the `async fn`, which that type lives for (#1379).
+async fn visit<'a, C>(c: &'a C) where &'a C: IntoIterator { let _ = c; }
+async fn add<'a, T: core::ops::Add<&'a T> + Drop>(t: T, u: &'a T) { let _ = t; let _ = u; }
+async fn pick<'a, 'b, S: Takes<&'b u8> + Drop>(s: S, a: &'a u8, b: &'b u8) { let _ = s; let _ = a; let _ = b; }
+pub fn visited<'a, C>(c: &'a C) -> impl Future<Output = ()> + 'a where &'a C: IntoIterator { visit(c) }
+pub fn added<'a, T: core::ops::Add<&'a T> + Drop>(t: T, u: &'a T) -> impl Future<Output = ()> + 'a { add(t, u) }
+pub fn array<'a>(c: &'a [u8; 3]) -> impl Future<Output = ()> + 'a { visit(c) }
+pub fn picked<'a, 'b: 'a>(s: u8, a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a { pick(s, a, b) }
+
+// The lifetime has another place in the caller's list than in that of the `async fn`.
+async fn choose<'b, S: Takes<&'b u8> + Drop>(s: S, b: &'b u8) { let _ = s; let _ = b; }
+pub fn chosen<'a, 'b: 'a>(a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a { let _ = a; choose(1u8, b) }
+// The bound has it as the trait's own, and not in a type.
+pub trait Reads<'r> { type Out; }
+async fn look<'b, S: Reads<'b> + Drop>(s: S, b: &'b u8) { let _ = s; let _ = b; }
+pub fn looked<'a, S: Reads<'a> + Drop + 'a>(s: S, b: &'a u8) -> impl Future<Output = ()> + 'a { look(s, b) }
+
+// An argument whose type has a generic associated type in it lives for that one's lifetimes, and its trait's (#1379).
+pub trait Source { type Of<'a>: Iterator + Drop where Self: 'a; fn read(&mut self) -> Self::Of<'_>; }
+pub fn opened<'a, R: Source>(r: R::Of<'a>) -> impl Future<Output = ()> + 'a where R: 'a { list(r) }
+pub fn read<'a, R: Source>(r: &'a mut R) -> impl Future<Output = ()> + 'a { list(r.read().enumerate()) }
+pub fn crossed<'a, 'b, R: Source, S: Source>(r: (S::Of<'a>, &'b u8, R::Of<'b>)) -> impl Future<Output = ()>
+where R: 'b, S: 'a { keep(r) }
+pub fn listener<'a, R: Source>(f: &'a dyn Fn(R::Of<'_>)) -> impl Future<Output = ()> + 'a where R: 'a { keep(f) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
@@ -220,10 +283,29 @@ async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
 async fn last<I: DoubleEndedIterator + Drop>(i: I) -> Option<I::Item> where I::Item: Drop { let _ = i; None }
 async fn wait<F: Future + Drop>(f: F) where F::Output: Drop { let _ = f; }
 async fn store<T: Drop>(t: T) { let _ = t; }
+pub trait Lend { type First; type Of<'a>: Drop where Self: 'a; type Last: Drop; }
+impl<'x, T: Lend> Lend for &'x T { type First = T; type Of<'a> = (&'a u8, &'x T) where Self: 'a; type Last = T::Last; }
+pub trait Takes<A> { type Out; }
+impl<'x> Takes<&'x u8> for u8 { type Out = &'x u8; }
+async fn borrow<T: Lend + Drop>(t: T) { let _ = t; }
+async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
+async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
+async fn visit<'a, C>(c: &'a C) where &'a C: IntoIterator { let _ = c; }
+async fn pick<'a, 'b, S: Takes<&'b u8> + Drop>(s: S, a: &'a u8, b: &'b u8) { let _ = s; let _ = a; let _ = b; }
+async fn list<I: Iterator + Drop>(i: I) { let _ = i; }
+pub trait Source { type Of<'a>: Iterator + Drop where Self: 'a; fn read(&mut self) -> Self::Of<'_>; }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
 pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a ensures { ⊥ } { wait(last(i)) }
+pub fn lent<'x, T: Lend>(t: &'x T) -> impl Future<Output = ()> + 'x where T: 'x ensures { ⊥ } { borrow(t) }
+pub fn taken(s: u8) -> impl Future<Output = ()> ensures { ⊥ } { accept(s) }
+pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> ensures { ⊥ } { relay(s, u) }
+pub fn visited<'a, C>(c: &'a C) -> impl Future<Output = ()> + 'a where &'a C: IntoIterator ensures { ⊥ } { visit(c) }
+pub fn picked<'a, 'b: 'a>(s: u8, a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { pick(s, a, b) }
+pub fn crossed<'a, 'b, R: Source, S: Source>(r: (S::Of<'a>, &'b u8, R::Of<'b>)) -> impl Future<Output = ()>
+where R: 'b, S: 'a ensures { ⊥ } { keep(r) }
+pub fn read<'a, R: Source>(r: &'a mut R) -> impl Future<Output = ()> + 'a ensures { ⊥ } { list(r.read().enumerate()) }
 
 // `stored` keeps its promise. With a false one, `stored_again` could be proved from it.
 pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
@@ -231,11 +313,11 @@ pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a ensures 
 END
 proving_step contracts app "${source[@]}"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
-if [ "$(grep -c 'error: ' "$work/errors")" != 5 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 5 ]; then
+if [ "$(grep -c 'error: ' "$work/errors")" != 12 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 12 ]; then
   cat "$work/errors"
   exit 1
 fi
-for name in both parted joined waited stored_again; do
+for name in both parted joined waited lent taken relayed visited picked crossed read stored_again; do
   grep -qF "error: \`$name\` has goals" "$work/errors" || { cat "$work/errors"; exit 1; }
 done
 
