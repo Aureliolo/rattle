@@ -724,8 +724,9 @@ again in smaller portions.
 
 When trying concrete inputs and outcomes, `strength` tries small integers and numbers from the function's
 own clauses. For instance, `requires { status ≡ Some 73 }` suggests trying `Some(73)` even if another
-function lists a dozen other numbers first. The search is bounded; finding no such input isn't a proof
-that the preconditions are impossible.
+function lists a dozen other numbers first. For a tuple, `requires { p.0 ≡ 73 }` and `requires { p.1 ≡ 91 }`
+put `(73, 91)` in the search before it limits the combinations of fields. The search is bounded; finding
+no such input isn't a proof that the preconditions are impossible.
 
 **Examples.** For an integer result, `--examples` looks for up to three allowed answers and one that the
 contract rules out, all on the same input. For example, `x ≤ result` and `result ≤ 7` allow 5, 6 and 7 at

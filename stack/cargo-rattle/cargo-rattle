@@ -19694,9 +19694,15 @@ class _StTypes:
                 left, op, right = sides
                 guards.setdefault(left, []).append((op, right))
                 guards.setdefault(right, []).append((op, left))
-        domains = []
-        for (name, _, how), kind in zip(f.params, kinds):
-            param = name + {"own": "", "ref": ".now", "mut": ".old"}[how]
+
+        def choices(param, kind, depth=0):
+            # A tuple has its own bounded product before the product of the
+            # arguments. Use the same projections here as facts() will prove.
+            if kind.startswith("(") and kind != "()" and any(path.startswith(param + ".") for path in guards):
+                if depth > 3:
+                    raise _StNoValues(kind)
+                return self.product([choices(f"{param}.{i}", field, depth + 1)
+                                     for i, field in enumerate(_st_type_args(kind[1:-1]))])
             required, excluded = [], []
             for op, text in guards.get(param, ()):
                 literal = _st_input_literal(kind, text)
@@ -19705,12 +19711,12 @@ class _StTypes:
             # An exact requirement may lie outside the sample, but not outside
             # the type. Intersect, rather than overwriting an earlier guard.
             if required:
-                choices = [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
+                return [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
                     v == required[0] for v in required) else []
-            else:
-                choices = self.values(kind, excluded=excluded, for_twins=for_twins)
-            domains.append(choices)
-        return domains
+            return self.values(kind, depth, excluded, for_twins=for_twins)
+
+        return [choices(name + {"own": "", "ref": ".now", "mut": ".old"}[how], kind)
+                for (name, _, how), kind in zip(f.params, kinds)]
 
     def turns(self, f, kinds):
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
