@@ -122,7 +122,8 @@ pub fn try_from_env(url: &Url) -> Result<Option<Proxy>, Error> {
 /// An empty `http_proxy` means no proxy, and a `no_proxy` that names the host
 /// bypasses the proxy. Any other address that does not parse is an error. A
 /// `user:password@` before the host (percent-encoded, as in a URL) becomes a
-/// `Basic` `Proxy-Authorization`. A secure (`https://`) URL reads
+/// `Basic` `Proxy-Authorization`. A path after the port (as in
+/// `http://proxy.corp:3128/x`) is ignored. A secure (`https://`) URL reads
 /// `https_proxy` instead of `http_proxy`. The address is `host:port` with an
 /// optional `http://` prefix, the form `http_proxy` commonly holds.
 /// `try_from_env` is this over the system environment.
@@ -145,7 +146,20 @@ pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Result<Option<P
         }
         None => None,
     };
+    let address = strip_path(&address);
     Proxy::with_authorization(&address, authorization.as_deref()).map(Some)
+}
+
+/// `address` without a path after its host and port (`http://proxy:3128/x` becomes `http://proxy:3128`).
+fn strip_path(address: &str) -> &str {
+    let at = match address.get(..7) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("http://") => 7,
+        _ => 0,
+    };
+    match address[at..].find('/') {
+        Some(end) => &address[..at + end],
+        None => address,
+    }
 }
 
 /// `address` without the `user:password@` before its host, and that part (still percent-encoded).

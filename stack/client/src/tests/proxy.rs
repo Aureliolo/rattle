@@ -229,6 +229,22 @@ fn http_proxy_and_no_proxy_choose_the_proxy() {
     // applies like the bare form.
     let scheme_proxy = from_vars(&url, &env(&[("http_proxy", "http://proxy.corp:3128")])).unwrap();
     assert_eq!((scheme_proxy.host(), scheme_proxy.port()), ("proxy.corp", 3128));
+
+    // A path after the port is ignored in environment variables (curl accepts it too),
+    // for both `http_proxy` and `https_proxy`, without changing `Proxy::new`.
+    for (name, target) in [("http_proxy", "http://example.com/"), ("https_proxy", "https://example.com/")] {
+        let target = Url::parse(target).unwrap();
+        for value in ["http://proxy.corp:3128/x", "http://proxy.corp:3128/a/b?c=1", "proxy.corp:3128/path"] {
+            let p = from_vars(&target, &env(&[(name, value)])).unwrap();
+            assert_eq!((p.host(), p.port()), ("proxy.corp", 3128), "{name}={value}");
+        }
+        let v6 = from_vars(&target, &env(&[(name, "http://[::1]:3128/path")])).unwrap();
+        assert_eq!((v6.host(), v6.port()), ("::1", 3128), "{name} IPv6");
+        let auth = from_vars(&target, &env(&[(name, "http://user:p%40ss@proxy.corp:3128/a@b")])).unwrap();
+        assert_eq!((auth.host(), auth.port(), auth.authorization()), ("proxy.corp", 3128, Some("Basic dXNlcjpwQHNz")), "{name} auth");
+        // Missing port is still refused even with a path.
+        assert!(matches!(proxy::from_vars(&target, &env(&[(name, "http://proxy.corp/path")])), Err(Error::BadUrl(_))), "{name} no port");
+    }
 }
 
 #[test]
