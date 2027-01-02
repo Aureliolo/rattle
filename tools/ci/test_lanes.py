@@ -149,6 +149,91 @@ class Report(unittest.TestCase):
         self.assertIn(L.LABEL, f.calls[0])
 
 
+class Private(unittest.TestCase):
+    """report-private: a red night of random input is told without what it found."""
+    URL = "https://github.com/o/r/actions/runs/7"
+
+    def tell(self, fake):
+        return L.report_private("o/r", "CI lane red: nightly-fuzz", self.URL, SHA, "7", fake)
+
+    def body(self, fake):
+        call = next(c for c in fake.calls if c[:2] in (["issue", "create"], ["issue", "comment"]))
+        return call[call.index("--body") + 1]
+
+    def test_red_with_no_issue_opens_one_that_names_the_run_and_the_shard(self):
+        fake = Fake(green="fuzz, Linux, shard 3\nthe night in numbers")
+        self.assertIn("opened", self.tell(fake))
+        body = self.body(fake)
+        self.assertIn(self.URL, body)
+        self.assertIn("Failed: fuzz, Linux, shard 3; the night in numbers", body)
+        self.assertIn("in private (SECURITY.md)", body)
+        self.assertEqual(fake.verbs().count("issue create"), 1)
+
+    def test_only_the_jobs_that_did_not_pass_are_asked_for_and_only_their_names(self):
+        fake = Fake()
+        self.tell(fake)
+        ask = next(c for c in fake.calls if c[0] == "api")
+        self.assertIn("repos/o/r/actions/runs/7/jobs?per_page=100", ask)
+        self.assertEqual(ask[ask.index("--jq") + 1],
+                         '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .name')
+
+    def test_an_open_issue_gets_a_comment_and_no_second_issue(self):
+        fake = Fake(green="fuzz, Linux, shard 3", issues=[{"number": 4, "title": "CI lane red: nightly-fuzz"}])
+        self.assertEqual(self.tell(fake), "commented on issue 4")
+        self.assertEqual(self.body(fake), f"Red on {SHA[:12]}: {self.URL}\n\nFailed: fuzz, Linux, shard 3")
+        self.assertNotIn("issue create", fake.verbs())
+        self.assertNotIn("issue close", fake.verbs())
+
+    def test_the_night_is_told_even_if_github_does_not_name_the_jobs(self):
+        fake = Fake(fail=("api",))
+        self.assertIn("opened", self.tell(fake))
+        self.assertIn("The run says which job.", self.body(fake))
+
+    def test_a_failed_creation_of_the_private_issue_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            self.tell(Fake(fail=("issue create",)))
+
+
+class Nights(unittest.TestCase):
+    """The nights with random input tell people when they are red, and nothing else from the run reaches the issue."""
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def jobs(self):
+        for name in ("nightly-fuzz", "nightly-stack-fuzz", "nightly-packages"):
+            path = self.ROOT / ".github/workflows" / (name + ".yml")
+            if not path.is_file():
+                self.skipTest("this tree has no " + name)
+            text = path.read_text(encoding="utf-8")
+            yield name, text, text[text.index("\n  alert:\n"):]
+
+    def test_every_job_of_a_night_is_one_that_the_alert_waits_for(self):
+        for name, text, job in self.jobs():
+            jobs = set(re.findall(r"^  ([a-z-]+):\n", text[text.index("\njobs:\n"):], re.M)) - {"selftest", "alert"}
+            needs = re.search(r"    needs: \[(.*)\]\n", job)[1].split(", ")
+            self.assertEqual(set(needs), jobs, name)
+
+    def test_the_alert_runs_for_main_only_and_never_closes_or_passes_a_finding(self):
+        for name, _, job in self.jobs():
+            self.assertIn("if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}", job, name)
+            self.assertIn(f'lanes.py report-private --repo "$REPO" --title "CI lane red: {name}" --url "$URL" --sha "$SHA" --run-id "$RUN_ID"\n', job, name)
+            self.assertNotIn("download-artifact", job, name)
+            self.assertNotIn("needs.gate.outputs", job, name)
+
+    def test_the_alert_speaks_for_a_failed_night_and_not_for_one_that_gave_way(self):
+        if os.name == "nt" or not shutil.which("bash"):
+            self.skipTest("bash is not installed")
+        for name, _, job in self.jobs():
+            script = textwrap.dedent(job[job.index("        run: |\n") + len("        run: |\n"):])
+            script = script.replace("python3 -B tools/ci/lanes.py", "echo TOLD")
+            for results, event, told in (("success failure", "schedule", True), ("failure skipped", "workflow_dispatch", True),
+                                         ("success cancelled", "schedule", True), ("success cancelled", "workflow_dispatch", False),
+                                         ("success skipped skipped success", "schedule", False), ("success success", "schedule", False)):
+                with self.subTest(night=name, results=results, event=event):
+                    done = subprocess.run(["bash", "-e", "-c", script], env={**os.environ, "RESULTS": results, "EVENT": event},
+                                          capture_output=True, text=True, check=True)
+                    self.assertEqual("TOLD" in done.stdout, told, done.stdout)
+
+
 class Busy(unittest.TestCase):
     """A night by hand does not take the slots of a pull request that touches the compiler."""
 

@@ -289,6 +289,86 @@ class Actions(unittest.TestCase):
             self.assertEqual(W.action_problems(f.parent.name, f.read_text(encoding="utf-8")), [], f.name)
 
 
+class Artifacts(unittest.TestCase):
+    def test_no_artifact_is_gone_after_one_day(self):
+        # "Re-run failed jobs" takes the compiler and the shard lists of the run it repeats, also the next day.
+        for f in sorted((ROOT / ".github").glob("*/**/*.yml")):
+            for days in re.findall(r"^\s+retention-days: (\d+)$", f.read_text(encoding="utf-8"), re.M):
+                self.assertNotEqual(days, "1", f.name)
+
+
+class Runners(unittest.TestCase):
+    """Rule 5: only GitHub's free standard runners."""
+
+    def refused(self, runs_on, strategy=""):
+        text = GOOD.replace("    runs-on: ubuntu-latest\n", f"{strategy}    runs-on:{runs_on}\n")
+        return [p for p in problems(text) if "RUNNERS" in p or "matrix.os" in p]
+
+    def test_every_runner_of_the_list_passes(self):
+        for label in W.RUNNERS:
+            self.assertEqual(self.refused(f" {label}  # why"), [], label)
+
+    def test_a_billed_a_private_or_a_made_up_runner_is_refused(self):
+        for value in (" ubuntu-latest-16-cores", " macos-15-xlarge", " self-hosted", " [self-hosted, linux]", " ubuntu-lastest",
+                      " ${{ vars.RUNNER }}", "\n      group: big"):
+            self.assertTrue(self.refused(value), value)
+
+    def test_every_os_of_a_matrix_is_looked_at(self):
+        matrix = "    strategy:\n      matrix:\n        include:\n          - {{ name: a, os: ubuntu-latest }}\n          - {{ name: b, os: {0} }}\n"
+        self.assertEqual(self.refused(" ${{ matrix.os }}", matrix.format("windows-latest")), [])
+        self.assertTrue(self.refused(" ${{ matrix.os }}", matrix.format("windows-latest-8-cores")))
+        self.assertTrue(self.refused(" ${{ matrix.os }}", matrix.format("${{ inputs.os }}")))
+        self.assertTrue(self.refused(" ${{ matrix.os }}", "    strategy:\n      matrix:\n        os: [ubuntu-latest, huge]\n"))
+
+    def test_a_matrix_that_writes_out_no_os_is_refused(self):
+        self.assertTrue(self.refused(" ${{ matrix.os }}", "    strategy:\n      matrix: ${{ fromJSON(needs.a.outputs.m) }}\n"))
+
+
+class ProblemMatcher(unittest.TestCase):
+    """The setup action registers a matcher that reads rustc's messages."""
+    SAID = ("error[E0308]: mismatched types\n  --> crates/antt/src/main.rs:12:9\n   |\n"
+            "warning: unused variable: `x`\n --> src/lib.rs:3:5\nerror: aborting due to 1 previous error\n")
+
+    def test_it_reads_the_file_the_line_and_the_message(self):
+        import json
+        folder = ROOT / ".github/actions/setup"
+        head, place = (json.loads((folder / "rustc-matcher.json").read_text(encoding="utf-8"))["problemMatcher"][0]["pattern"])
+        found, message = [], None
+        # GitHub's runner tries the first pattern on a line and the second on the line after a match.
+        for line in self.SAID.splitlines():
+            where = message and re.search(place["regexp"], line)
+            if where:
+                found.append((message[head["severity"]], message[head["code"]], message[head["message"]],
+                              where[place["file"]], where[place["line"]], where[place["column"]]))
+            message = re.search(head["regexp"], line)
+        self.assertEqual(found, [("error", "E0308", "mismatched types", "crates/antt/src/main.rs", "12", "9"),
+                                 ("warning", None, "unused variable: `x`", "src/lib.rs", "3", "5")])
+
+    def test_the_action_registers_it_when_it_sets_up_rust(self):
+        text = (ROOT / ".github/actions/setup/action.yml").read_text(encoding="utf-8")
+        self.assertIn("""    - if: ${{ inputs.rust-key != '' }}\n      shell: bash\n      run: echo "::add-matcher::$GITHUB_ACTION_PATH/rustc-matcher.json"\n""", text)
+
+
+class ClosedPullRequests(unittest.TestCase):
+    """cancel-closed.yml joins ci.yml's concurrency group of a closed pull request, which cancels the run in it."""
+
+    def read(self, name):
+        return (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+
+    def test_it_joins_the_group_that_ci_gives_a_pull_request(self):
+        pr = "ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || "
+        self.assertIn(f"\nconcurrency:\n  group: {pr}", self.read("ci.yml"))
+        self.assertIn("\n    concurrency:\n      group: ci-pr-${{ github.event.pull_request.number }}\n      cancel-in-progress: true\n",
+                      self.read("cancel-closed.yml"))
+
+    def test_it_is_one_job_for_a_closed_pull_request_with_no_token(self):
+        text = self.read("cancel-closed.yml")
+        self.assertIn("\non:\n  pull_request:\n    types: [closed]\n\npermissions: {}\n", text)
+        self.assertEqual(list(W.jobs(text)), ["ci"])    # each job takes a runner
+        for word in ("write", "matrix", "uses:"):
+            self.assertNotIn(word, text)
+
+
 class BaseChange(unittest.TestCase):
     """`ci-ok` must not stay valid when the base branch of a pull request changes: the plan is made from the base."""
 

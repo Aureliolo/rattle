@@ -3146,6 +3146,59 @@ def apply(base, rel, old, new):
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+# A red night with random input opens an issue, and the issue holds no finding.
+CONTROLS += [
+    (CI + "lanes.py", "    if number is not None:\n        must(\"could not comment on the issue\", gh(\"issue\", \"comment\", str(number), \"--repo\", repo, \"--body\", text,",
+     "    if False:\n        must(\"could not comment on the issue\", gh(\"issue\", \"comment\", str(number), \"--repo\", repo, \"--body\", text,",
+     "test_lanes", "test_an_open_issue_gets_a_comment_and_no_second_issue"),
+    (".github/workflows/nightly-fuzz.yml", "needs: [gate, fuzz-linux, fuzz-windows, fuzz-main, summary, summary-main]\n    if: ${{ always() && github.ref",
+     "needs: [gate, summary]\n    if: ${{ always() && github.ref", "test_lanes", "test_every_job_of_a_night_is_one_that_the_alert_waits_for"),
+    (".github/workflows/nightly-stack-fuzz.yml", '*" failure "*) ;;', '*" never "*) ;;',
+     "test_lanes", "test_the_alert_speaks_for_a_failed_night_and_not_for_one_that_gave_way"),
+    (".github/workflows/nightly-packages.yml", "always() && github.ref == 'refs/heads/main' && github.event_name", "always() && github.event_name",
+     "test_lanes", "test_the_alert_runs_for_main_only_and_never_closes_or_passes_a_finding"),
+]
+
+# An artifact that is gone after a day makes "re-run failed jobs" start over.
+CONTROLS += [
+    (".github/actions/compiler/action.yml", "retention-days: 3", "retention-days: 1",
+     "test_workflow_rules", "test_no_artifact_is_gone_after_one_day"),
+]
+
+# Only the free standard runners.
+CONTROLS += [
+    (CI + "workflow_rules.py", "for label in labels if label not in RUNNERS]", "for label in labels if not label]",
+     "test_workflow_rules", ("test_a_billed_a_private_or_a_made_up_runner_is_refused", "test_every_os_of_a_matrix_is_looked_at")),
+    (CI + "workflow_rules.py", "            if not labels:\n", "            if False:\n",
+     "test_workflow_rules", "test_a_matrix_that_writes_out_no_os_is_refused"),
+]
+
+# rustc's errors become annotations.
+CONTROLS += [
+    (".github/actions/setup/rustc-matcher.json", '"file": 1, "line": 2', '"file": 2, "line": 1',
+     "test_workflow_rules", "test_it_reads_the_file_the_line_and_the_message"),
+    (".github/actions/setup/action.yml", '"::add-matcher::', '"add-matcher ',
+     "test_workflow_rules", "test_the_action_registers_it_when_it_sets_up_rust"),
+]
+
+# Only listed tests get a second try, and it is said.
+CONTROLS += [
+    (CI + "flaky.py", 'out = ["--flaky_test_attempts=1"]', 'out = ["--flaky_test_attempts=2"]',
+     "test_flaky", ("test_with_an_empty_list_every_test_has_one_try", "test_only_the_listed_tests_have_two_and_their_flag_comes_last")),
+    (CI + "flaky.py", 're.escape(l) + "$" for l', 're.escape(l) for l',
+     "test_flaky", "test_only_the_listed_tests_have_two_and_their_flag_comes_last"),
+    (CI + "bazel_select.py", "    if again:\n        print(flaky.note(again))", "    if False:\n        print(flaky.note(again))",
+     "test_flaky", "test_a_green_shard_says_so_in_the_summary"),
+]
+
+# The run of ci.yml of a closed pull request is cancelled.
+CONTROLS += [
+    (".github/workflows/cancel-closed.yml", "      cancel-in-progress: true\n", "      cancel-in-progress: false\n",
+     "test_workflow_rules", "test_it_joins_the_group_that_ci_gives_a_pull_request"),
+    (".github/workflows/cancel-closed.yml", "    types: [closed]\n", "    types: [closed, opened]\n",
+     "test_workflow_rules", "test_it_is_one_job_for_a_closed_pull_request_with_no_token"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [

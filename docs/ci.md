@@ -64,7 +64,7 @@ Nobody merges `main` into a branch to keep it current, and a merge does not star
 ## Rules every workflow keeps (`tools/ci/workflow_rules.py`)
 
 Every action is pinned to a full commit; `permissions: {}` at the top; no write permission except where named; no
-`pull_request_target` or `workflow_run`; no secret and no self-hosted runner in a workflow a pull request starts (one exception, below: the key of BuildBuddy);
+`pull_request_target` or `workflow_run`; no secret in a workflow a pull request starts (one exception, below: the key of BuildBuddy); only GitHub's free standard runners, each named in `RUNNERS` (no self-hosted or larger one, no label made at run time);
 a time limit on every job; a concurrency group on every workflow; `persist-credentials: false` on every checkout;
 no text a pull request author chose inside a script. The plan and the gate are taken from the base of the change, so
 a change cannot loosen the rule that judges it.
@@ -456,7 +456,7 @@ maintainers. Signing the zip, and a release page that takes its Windows file fro
 package at a time (below). `platforms.yml`
 (AnTT on Linux arm64, macOS and Windows, and the tests of `stack/` and of `cargo-rattle` on macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
 a pull request only if it changes their own files. A red lane that counts opens or updates one issue, titled `CI lane red: NAME`,
-with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The builds of AnTT on Windows are
+with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The nights with random input (`nightly-fuzz`, `nightly-stack-fuzz`, `nightly-packages`) open or update such an issue too, but it names only the run and the failed jobs, never a program, seed or finding, and a maintainer closes it: a later green run tries other input. The builds of AnTT on Windows are
 experimental and open no issue; the tests of `stack/` and `cargo-rattle` there do. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
 
 The job `variants` runs the groups of the library's variants that `rattle/tests/programs/variants.sh` does not run by
@@ -517,6 +517,10 @@ is what it is for. This shows a broken kit or an answer that turned, and not tha
 The steps that every job repeated are composite actions in `.github/actions/`: `setup` (Python, the pinned Rust toolchain,
 the cache that only `main` writes), `bazel` (pinned Bazel, a compiler), `compiler` (builds it) and `lean` (the pinned Lean
 release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, no input inside a script, a `shell:` on every step.
+
+Bazel tries a test a second time only if `tools/ci/flaky_tests.txt` lists it, with why (at most 10; `tools/ci/flaky.py`). A listed test that needed the second try is named in the step summary, also when the run is green. The list is read from the base of the change.
+
+When a pull request is closed or merged, `cancel-closed.yml` cancels its unfinished run of `ci.yml`, with no token. It is one job for that one workflow: every further group would take one more runner for each closed pull request.
 
 ## What a job checks out
 
