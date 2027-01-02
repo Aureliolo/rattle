@@ -83,6 +83,21 @@ class Verdict(unittest.TestCase):
     def test_a_doc_test_that_only_moved_is_the_same_one(self):
         self.assertEqual(check(fails("src/lib.rs - (line 12)"), fails("src/lib.rs - (line 8)"))[0], 0)
 
+    def test_a_second_doc_test_that_fails_on_the_same_item_is_red(self):
+        before = fails("src/lib.rs - item (line 12)")
+        self.assertEqual(check(fails("src/lib.rs - item (line 12)", "src/lib.rs - item (line 28)"), before)[0], 1)
+
+    def test_cargo_rattle_test_runs_every_test_program_in_head_and_base(self):
+        commands = []
+
+        def fake(command, **options):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, b"")
+
+        for tree in ("head", "base"):
+            S.cargo_rattle(Path(tree), "one-a", Path("pkg"), fake)
+        self.assertEqual([c[3:5] for c in commands], [["test", "--no-fail-fast"]] * 2)
+
     def test_rattle_sh_alone_makes_it_red(self):
         self.assertEqual(check(OK, script=1)[0], 1)
 

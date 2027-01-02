@@ -3139,8 +3139,14 @@ CONTROLS += [
     (CI + "stack_rattle.py", '        return None if base is None else "`cargo', '        return None if True else "`cargo',
      "test_stack_rattle", ("test_a_crate_that_built_in_the_base_and_does_not_now_is_red", "test_a_new_crate_has_to_pass")),
     # What failed in the base is not looked at, so every failure there hides every failure here.
-    (CI + "stack_rattle.py", 'new = head - allowed - (base or set())', 'new = head - allowed - (base or head)',
+    (CI + "stack_rattle.py", 'n > (base or {}).get(t, 0)', 'n > (base or head).get(t, 0)',
      "test_stack_rattle", ("test_a_test_that_fails_now_is_red_and_one_that_failed_before_is_not", "test_a_new_crate_has_to_pass")),
+    # Failures are compared by name alone, so a second example of one item that fails now goes unseen.
+    (CI + "stack_rattle.py", 'n > (base or {}).get(t, 0)', 't not in (base or {})', "test_stack_rattle",
+     "test_a_second_doc_test_that_fails_on_the_same_item_is_red"),
+    # The first test program that fails hides what the later ones would say.
+    (CI + "stack_rattle.py", '"test", "--no-fail-fast",', '"test",', "test_stack_rattle",
+     "test_cargo_rattle_test_runs_every_test_program_in_head_and_base"),
     # rattle.sh's answer is dropped.
     (CI + "stack_rattle.py", 'return 1 if problems or script else 0', 'return 1 if problems else 0',
      "test_stack_rattle", "test_rattle_sh_alone_makes_it_red"),

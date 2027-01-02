@@ -22,13 +22,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 # The seconds that one crate's `cargo rattle test` may take, its build included.
 LIMIT = 600
 FAILED = re.compile(r"^test (.+?) \.\.\. FAILED", re.M)
 RESULT = re.compile(r"^test result: ", re.M)
-# A doc test is named by its line, which any edit above it moves.
+# A doc test is named by its line, which any edit above it moves. Without it, two examples of one item have one name,
+# so failures are counted, not only named.
 LINE = re.compile(r"\(line \d+\)")
 
 
@@ -45,11 +47,11 @@ def known(root):
 
 
 def outcome(status, said, name):
-    """The failed tests of one run, or None when the run did not get as far as its tests' results (it did not build, it
-    refused the package, it ran out of time)."""
+    """How often each test name failed in one run, or None when the run did not get as far as its
+    tests' results (it did not build, it refused the package, it ran out of time)."""
     if status == 0:
-        return set()
-    failed = {f"{name}::{LINE.sub('(line)', t)}" for t in FAILED.findall(said)}
+        return Counter()
+    failed = Counter(f"{name}::{LINE.sub('(line)', t)}" for t in FAILED.findall(said))
     return failed if failed and RESULT.search(said) else None
 
 
@@ -57,7 +59,7 @@ def broken(head, base, allowed):
     """What the change broke, as text, or None. `base` is False for a crate that the base doesn't have."""
     if head is None:
         return None if base is None else "`cargo rattle test` did not get to the results of its tests"
-    new = head - allowed - (base or set())
+    new = [t for t, n in head.items() if t not in allowed and n > (base or {}).get(t, 0)]
     # A crate that did not build in the base says nothing about its tests there.
     if base is None or not new:
         return None
@@ -65,7 +67,8 @@ def broken(head, base, allowed):
 
 
 def cargo_rattle(root, folder, package, run=subprocess.run):
-    command = [sys.executable, "-B", str(root / "stack/cargo-rattle/cargo-rattle"), "test",
+    # Without --no-fail-fast a failure that the base has already would keep the later test programs from running.
+    command = [sys.executable, "-B", str(root / "stack/cargo-rattle/cargo-rattle"), "test", "--no-fail-fast",
                "--manifest-path", str(root / "stack" / folder / "Rattle.json")]
     env = {**os.environ, "RATTLE_COMPILER": str(package)}
     try:
@@ -126,11 +129,11 @@ def main(argv, root=Path("."), run=subprocess.run):
         name = names[folder]
         status, said = cargo_rattle(root, folder, package, run)
         head = outcome(status, said, name)
-        if head is not None and head <= allowed:
+        if head is not None and set(head) <= allowed:
             print(f"ok    {folder}", flush=True)
             continue
         if not (base / "stack" / folder / "Rattle.json").is_file():
-            before = set()  # a new crate has to pass
+            before = Counter()  # a new crate has to pass
         else:
             before = outcome(*cargo_rattle(base, folder, package, run), name)
         why = broken(head, before, allowed)
