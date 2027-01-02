@@ -79,6 +79,8 @@ def check_text():
         check(not missing, f"{path}: lines {missing[:10]} are not in GUIDE.md")
     tests = (HERE / "src/tests.rs").read_text().count("#[test]")
     check(f"the {tests} tests" in text and f"running {tests} tests" in text, f"GUIDE.md does not say there are {tests} tests")
+    # part 1 leaves the reader in the new app
+    check("## 6. Test it\n\n```sh\ncd \"$REPO\"\n" in text, "GUIDE.md runs the tests of stack/ from another folder")
     # every link to a file of the stack points at a file
     for target in re.findall(r"\]\(([^)#]+)\)", text):
         if "://" not in target:

@@ -629,6 +629,18 @@ impl<A: App> Session<A> {
     fn stops(&self) -> Vec<Path> {
         let root = self.runtime.shown();
         let mut order = focus_order(root);
+        // A closed `details` is drawn in full here, so Tab reaches what is in it.
+        for (at, details) in find(root, &|_, node| node.tag() == "details" && attr(node, "open").is_none()) {
+            for (position, child) in details.children().iter().enumerate() {
+                order.extend(focus_order(child).iter().map(|stop| [&at[..], &[position], &stop[..]].concat()));
+            }
+        }
+        // Again a positive `tabindex` first, then the order of the page.
+        order.sort_by_cached_key(|path| {
+            let index = self.node(path).and_then(|node| attr(node, "tabindex")?.trim().parse::<i32>().ok());
+            (index.filter(|index| *index > 0).unwrap_or(i32::MAX), path.clone())
+        });
+        order.dedup();
         order.retain(|path| !disabled(root, path));
         order
     }

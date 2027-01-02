@@ -187,10 +187,24 @@ impl<A: App> Screen<A> {
 
     fn enabled(&self, query: &Query<'_>) -> Result<Path, Error> {
         let path = self.find(query)?;
-        if let Some(Element::Node(node)) = at(&self.shown, &path) {
-            if disabled(node) {
+        // A text query can land on a span inside a disabled button.
+        let mut at = &self.shown;
+        let mut in_group = false;
+        for depth in 0..=path.len() {
+            let Element::Node(node) = at else { break };
+            if node.tag() == "fieldset" {
+                if depth == path.len() && (disabled(node) || in_group) {
+                    return Err(Error::Disabled(format!("{query:?}")));
+                }
+                if disabled(node) {
+                    let legend = node.children().iter().position(|el| matches!(el, Element::Node(n) if n.tag() == "legend"));
+                    in_group |= legend != path.get(depth).copied();
+                }
+            } else if disabled(node) || (in_group && matches!(node.tag(), "input" | "textarea" | "select" | "button")) {
                 return Err(Error::Disabled(format!("{query:?}")));
             }
+            let Some(next) = path.get(depth).and_then(|&i| node.children().get(i)) else { break };
+            at = next;
         }
         Ok(path)
     }

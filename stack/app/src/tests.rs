@@ -377,6 +377,9 @@ fn comments_declarations_and_script_text_are_left_alone() {
     let style = "<style>p::before { content: '</styleguide><a href=\"assets/gone.css\">'; }</style>";
     assert_eq!(page::rewrite(style, hashes, None).unwrap(), style);
 
+    let title = "<title></titles><img src=assets/gone.png></title>";
+    assert_eq!(page::rewrite(title, hashes, None).unwrap(), title);
+
     for end in ["</script>", "</script >", "</script/>", "</ScRiPt>"] {
         let html = format!("<script>1</scripture><img src=\"assets/gone.png\">;2{end}<img src=\"assets/app.js\">");
         let expected = format!("<script>1</scripture><img src=\"assets/gone.png\">;2{end}<img src=\"assets/app.111.js\">");
@@ -385,14 +388,52 @@ fn comments_declarations_and_script_text_are_left_alone() {
 }
 
 #[test]
-fn a_script_in_a_textarea_is_text() {
-    let sample = r#"<textarea><script src="assets/app.js"></script></textarea>"#;
-    let html = format!(r#"{sample}<script type=module src="assets/app.js"></script>"#);
+fn a_script_in_text_does_not_take_the_import_map() {
     let map = r#"{"imports":{}}"#;
-    assert_eq!(
-        page::rewrite(&html, hashes, Some(map)).unwrap(),
-        format!("{sample}<script type=\"importmap\">{map}</script>\n<script type=module src=\"assets/app.111.js\"></script>")
-    );
+    for tag in ["textarea", "title", "iframe", "xmp", "noembed", "noframes", "noscript"] {
+        let sample = format!(r#"<{tag}><script src="assets/app.js"></script></{tag}>"#);
+        let html = format!(r#"{sample}<script type=module src="assets/app.js"></script>"#);
+        assert_eq!(
+            page::rewrite(&html, hashes, Some(map)).unwrap(),
+            format!("{sample}<script type=\"importmap\">{map}</script>\n<script type=module src=\"assets/app.111.js\"></script>")
+        );
+    }
+    let rest = "<plaintext></plaintext><script src=assets/app.js></script>";
+    assert_eq!(page::rewrite(rest, hashes, Some(map)).unwrap(), rest);
+}
+
+#[test]
+fn what_an_svg_holds_does_not_hide_the_next_script() {
+    for icon in [
+        "<svg><title /></svg><title_1>é</title_1>",
+        "<svg><iframe /></svg>",
+        "<svg><script /></svg>",
+        "<svg><style /></svg>",
+        "<math><noscript /></math>",
+        "<svg><plaintext /></svg>",
+    ] {
+        let html = format!("{icon}<script src=assets/app.js></script>");
+        let page = page::rewrite(&html, hashes, None).unwrap();
+        assert_eq!(page, format!("{icon}<script src=assets/app.111.js></script>"));
+    }
+    let title = "<svg><title><img src=assets/app.js></title></svg>";
+    assert_eq!(page::rewrite(title, hashes, None).unwrap(), title.replace("app.js", "app.111.js"));
+}
+
+#[test]
+fn what_a_noscript_leaves_open_ends_with_it() {
+    for open in ["<iframe src=f.html>", "<title>", "<style>", "<textarea>"] {
+        let html = format!("<noscript>{open}</noscript><script src=assets/app.js></script>");
+        assert_eq!(page::rewrite(&html, hashes, None).unwrap(), html.replace("app.js", "app.111.js"));
+    }
+}
+
+#[test]
+fn a_noscript_fallback_still_needs_its_image() {
+    let sample = "<noscript><script title='</script>'><img src=assets/gone></script></noscript>";
+    assert_eq!(page::rewrite(sample, hashes, None).unwrap(), sample);
+    let html = "<noscript><img src=assets/img/logo.png></noscript>";
+    assert_eq!(page::rewrite(html, hashes, None).unwrap(), "<noscript><img src=assets/img/logo.333.png></noscript>");
 }
 
 #[test]
