@@ -1173,8 +1173,8 @@ files:
   - {"path": "rattle/library/core/src/lang/rust/slices.rt", "change": "edited", "why": "`strip_circumfix` (#881); Contracts for the Rust dialect's methods of slices: what `strip_prefix` leaves, the bounds of `binary_search`, and that sorting and selecting keep the elements (#235); `strip_circumfix` says what it returns (#17)"}
   - {"path": "rattle/library/core/src/num.rt", "change": "edited", "why": "`bool`'s `ok_or` and `ok_or_else` (#881); state which eager arguments it drops (#17)"}
   - {"path": "rattle/library/core/src/num/limits.rt", "change": "edited", "why": "State each integer's least and greatest values, at the target width for words (#17)"}
-  - {"path": "rattle/library/core/src/num/wrappers.rt", "change": "edited", "why": "Forward bit operation contracts to the wrapped type (#17)"}
-  - {"path": "rattle/library/core/tests/operators/wrappers/src/lib.rt", "change": "edited", "why": "Check masks and a generic complement on wrapped values (#17)"}
+  - {"path": "rattle/library/core/src/num/wrappers.rt", "change": "edited", "why": "Forward bit operations and the contracts of &=, |= and += on wrapped values (#17)"}
+  - {"path": "rattle/library/core/tests/operators/wrappers/src/lib.rt", "change": "edited", "why": "Check masks, a generic complement and assignment through both kinds of wrapped value (#17)"}
   - {"path": "rattle/library/core/tests/numbers/mixed_signs/src/lib.rt", "change": "edited", "why": "Prove that callers can bias a sample, clip a byte and subtract from the last index (#17)"}
   - {"path": "rattle/library/core/src/num/nonzero/unsigned.rt", "change": "edited", "why": "the lowest and highest one, and `bit_width` (#881)"}
   - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the unsigned one-isolation proofs for every width and the return proofs for RefCell::replace_with and array::repeat (#17)"}

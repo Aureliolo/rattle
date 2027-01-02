@@ -29,6 +29,52 @@ pub fn inverted<T: core::ops::Not<Output = T>>(value: T) -> T
     (!Wrapping(value)).0
 }
 
+pub fn masked<T: Copy + core::ops::BitAnd<Output = T>>(
+    a: &mut Wrapping<T>, b: &mut Saturating<T>, mask: T,
+)
+    ensures { T-BitAnd.gives a.old.field-0 mask a.new.field-0 }
+    ensures { T-BitAnd.gives b.old.field-0 mask b.new.field-0 }
+{
+    *a &= Wrapping(mask);
+    *b &= mask;
+}
+
+pub fn marked<T: Copy + core::ops::BitOr<Output = T>>(
+    a: &mut Wrapping<T>, b: &mut Saturating<T>, bits: T,
+)
+    ensures { T-BitOr.gives a.old.field-0 bits a.new.field-0 }
+    ensures { T-BitOr.gives b.old.field-0 bits b.new.field-0 }
+{
+    *a |= bits;
+    *b |= Saturating(bits);
+}
+
+pub fn assigned_masks(x: u8, y: u8) -> (u8, u8, u8, u8)
+    ensures { result.0 ≡ bit_and x y × result.1 ≡ bit_and x y }
+    ensures { result.2 ≡ bit_or x y × result.3 ≡ bit_or x y }
+{
+    let (mut a, mut b) = (Wrapping(x), Saturating(x));
+    let (mut c, mut d) = (a, b);
+    a &= y;
+    b &= Saturating(y);
+    c |= Wrapping(y);
+    d |= y;
+    (a.0, b.0, c.0, d.0)
+}
+
+pub fn assigned_sums() -> (u8, u8, i8, i8)
+    ensures { result.0 ≡ 0 × result.1 ≡ 255 }
+    ensures { result.2 ≡ pos 0 -ℤ pos 128 × result.3 ≡ pos 127 }
+{
+    let (mut a, mut b) = (Wrapping(255u8), Saturating(255u8));
+    let (mut c, mut d) = (Wrapping(127i8), Saturating(127i8));
+    a += Wrapping(1);
+    b += 1u8;
+    c += 1i8;
+    d += Saturating(1);
+    (a.0, b.0, c.0, d.0)
+}
+
 pub fn comes_around() -> u8
     ensures { result ≡ 0 }
 {
