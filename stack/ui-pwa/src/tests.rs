@@ -177,6 +177,7 @@ const ask = async (url, mode = "navigate") => {
 
 /// Runs the worker in Node.
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn a_page_asked_for_by_its_folder_or_with_a_query_is_the_kept_one() {
     let files = ["index.html", "docs/index.html", "about.html", "app.js", "moved.html"].map(String::from);
     let program = format!(

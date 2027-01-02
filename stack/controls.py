@@ -5683,12 +5683,12 @@ CONTROLS = [
     ("rpc", "rpc/src/form.rs",
      "skip[usize::from(byte)] = last - i;", "skip[usize::from(byte)] = last - i + 1;",
      ("a_boundary_is_found_wherever_it_starts", "forms_read_as_browsers_write_them",
-      "a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script",
+      "a_form_reaches_the_function_without_a_script", "a_file_from_form_js_reaches_the_function",
       "a_form_full_of_boundaries_is_written_in_one_pass")),
     ("rpc", "rpc/src/form.rs",
      "return Some(from + at);", "return Some(at);",
      ("a_boundary_is_found_wherever_it_starts", "forms_read_as_browsers_write_them",
-      "a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script",
+      "a_form_reaches_the_function_without_a_script", "a_file_from_form_js_reaches_the_function",
       "a_form_full_of_boundaries_is_written_in_one_pass")),
     ("rpc", "rpc/src/sse.rs",
      "let event = self.event.take().filter(|kind| !kind.is_empty());", "let event = self.event.take();",
@@ -5740,7 +5740,7 @@ CONTROLS = [
      'a_plain_post_goes_back_and_a_form_from_elsewhere_never_runs'),
     ("rpc", "rpc/src/form.rs",
      '!host.is_some_and(|host| is_this_site(o, host, over_tls))', 'host.is_some_and(|host| is_this_site(o, host, over_tls))',
-     ("a_plain_post_goes_back_and_a_form_from_elsewhere_never_runs", "a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script", "over_tls_a_form_takes_no_plain_http_origin")),
+     ("a_plain_post_goes_back_and_a_form_from_elsewhere_never_runs", "a_form_reaches_the_function_without_a_script", "over_tls_a_form_takes_no_plain_http_origin")),
     ("rpc", "rpc/src/socket.rs",
      "return Err(SocketError::Binary);", 'return Err(SocketError::Malformed("binary".into()));',
      "a_message_of_another_type_or_binary_ends_the_socket_and_is_never_a_message"),
@@ -10831,7 +10831,8 @@ def run(control, work, clean):
         with open(source, "w") as f:
             f.write(text)
     log = result.stdout + result.stderr
-    failed = re.findall(r"^(\w+::)?(?:\w+_)?tests::(\w+(?:::\w+)*) --- FAILED$", log, re.M)
+    # libtest's quiet form, or the long form that test.sh uses without Node.
+    failed = re.findall(r"^(?:test )?(\w+::)?(?:\w+_)?tests::(\w+(?:::\w+)*) (?:---|\.\.\.) FAILED$", log, re.M)
     if not failed:
         built = "test result:" in log
         return "undetected: every test passed" if built else "errored: did not build\n" + log[-2000:]

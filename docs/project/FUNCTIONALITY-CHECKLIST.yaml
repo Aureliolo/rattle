@@ -1134,7 +1134,7 @@ rows:
     origin: fork
     evidence: [stack/rpc/src/form.rs, stack/rpc/form.js, stack/rpc/src/lib.rs, stack/rpc/src/transport.rs]
     test_file: stack/rpc/src/form/tests.rs
-    test_name: a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script
+    test_name: a_file_from_form_js_reaches_the_function
     issue: 338
     reason: "form_fn! takes URL-encoded and multipart forms with files; a plain post gets a 303 back to the page, form.js posts with fetch and gets the answer; forms from other sites are refused."
     achieved_at: 2026-12-20

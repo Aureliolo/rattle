@@ -50,6 +50,7 @@ fn a_folder_that_is_there_is_not_taken_for_the_program() {
 // Rattle's std can't start a program: see html.rs.
 #[test]
 #[cfg(panic = "unwind")]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn the_extension_formats_and_translates_with_the_real_program() {
     use std::process::Command;
     if let Err(e) = Command::new("node").arg("--version").output() {

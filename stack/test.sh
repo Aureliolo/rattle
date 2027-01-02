@@ -258,10 +258,21 @@ do_step() {
   case $kind in
     lib) nice rustc "${flags[@]}" --crate-type rlib --crate-name "$name" "$folder/src/lib.rs" -o "$out/lib$name.rlib" ;;
     # (NAME-tests.d is the list of the files that rustc read, for check_tests)
-    test) nice rustc "${flags[@]}" --test --emit "link,dep-info=$out/$name-tests.d" --crate-name "$name" "$folder/src/lib.rs" -o "$out/$name-tests" ;;
+    test)
+      # docs also accepts an explicit executable in NODE.
+      if [ -n "$no_node" ] && { [ "$folder" != docs ] || [ -z "${NODE:-}" ]; }; then
+        flags+=(--cfg stack_no_node)
+      fi
+      nice rustc "${flags[@]}" --test --emit "link,dep-info=$out/$name-tests.d" --crate-name "$name" "$folder/src/lib.rs" -o "$out/$name-tests"
+      ;;
     run)
       echo "== $folder"
-      "$out/$name-tests" -q
+      local test_args=(-q)
+      if [ -n "$no_node" ]; then
+        # Only the long form names the ignored tests and gives each one's reason.
+        test_args=(--format pretty)
+      fi
+      "$out/$name-tests" "${test_args[@]}"
       ;;
     heads) python3 -B http/heads.py ;;
     bin)
@@ -303,6 +314,12 @@ check_tests() {
     fi
   done < <(find "$2" -name '*.rs' -exec grep -l '#\[test\]' {} +)
 }
+
+# Mark the individual JavaScript tests ignored, never filter a test out of the count.
+no_node=
+if ! command -v node >/dev/null; then
+  no_node=1
+fi
 
 # ---- the steps side by side. One that has ended writes "INDEX STATUS" to a pipe that this loop reads, and what the steps
 # said is shown in their order, up to the first that failed. (No `wait -n` and no associative array: macOS has bash 3.2.)
@@ -424,9 +441,16 @@ while :; do
     pending=${pending/ $name / }
   fi
   while [ "$shown" -lt ${#steps[@]} ] && [ "$shown" -le "$last" ] && [ -n "${state[shown]:-}" ] && [ "${state[shown]}" != started ]; do
-    cat "$logs/$shown.out"
-    cat "$logs/$shown.err" >&2
     IFS=: read -r kind folder name deps <<< "${steps[shown]}"
+    if [ -n "$no_node" ] && [ "$kind" = run ]; then
+      awk -v crate="$folder" -v skips="$logs/no-node" '
+        /^test .* \.\.\. ignored, needs Node\.js$/ { print crate ": " $2 >> skips; next }
+        !/^test .* \.\.\. ok$/ { print }
+      ' "$logs/$shown.out"
+    else
+      cat "$logs/$shown.out"
+    fi
+    cat "$logs/$shown.err" >&2
     if [ "$kind" = run ] && [ "${state[shown]}" = 0 ]; then
       check_tests "$logs/$shown.out" "$folder" "$name"
       tested+="$folder "
@@ -434,6 +458,14 @@ while :; do
     shown=$((shown + 1))
   done
 done
+if [ -s "$logs/no-node" ]; then
+  echo "test.sh: Node.js was not found on PATH; skipped these tests:" >&2
+  cat "$logs/no-node" >&2
+  if [ -n "${CI:-}" ]; then
+    echo "test.sh: CI must run the Node.js tests" >&2
+    exit 1
+  fi
+fi
 if [ "$last" -lt ${#steps[@]} ]; then
   exit "${state[last]}"
 fi

@@ -557,6 +557,7 @@ fn a_state_that_panics_while_it_is_dropped_ends_no_other_connection() {
 // Rattle's std can't start a program.
 #[cfg(panic = "unwind")]
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn the_script_of_the_page_passes_its_own_tests() {
     // This file is ui-live/src/tests.rs.
     let script = std::path::Path::new(file!()).ancestors().nth(2).unwrap().join("test_live.mjs");
