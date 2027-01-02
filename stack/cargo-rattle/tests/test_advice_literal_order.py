@@ -74,6 +74,10 @@ class Advice(ProveBase):
                 self.assertEqual(cargo_rattle.literal_order_help(self.folder_with(number, source), SAYS), [])
         self.assertNotIn(HELP, self.prove(OWN + MAIN))
 
+    def test_a_call_in_a_nested_block_comment_gets_no_line(self):
+        source = SHAPE % ("\u2264 6", "/* a /* b */ 6.min(a) */ a") + MAIN
+        self.assertEqual(cargo_rattle.literal_order_help(self.folder_with(0, source), SAYS), [])
+
     def test_another_open_goal_gets_no_line(self):
         err = self.prove(SHAPE % ("\u2264 6", "6.min(a)") + MAIN, SAYS.replace("\u228e", "\u00d7"))
         self.assertNotIn(HELP, err)

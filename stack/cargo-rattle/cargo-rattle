@@ -14509,7 +14509,6 @@ _NUMBER = r"(?:0[xob][0-9a-fA-F_]+|[0-9][0-9_]*)"
 _ON_A_LITERAL = re.compile(r"(?<![\w.])(?:%s|\(\s*-\s*%s\s*\))\.(?P<method>min|max|clamp)\(" % (_NUMBER, _NUMBER))
 _OF_A_LITERAL = re.compile(r"(?<![\w.])(?<!fn )(?:(?:core|std)::cmp::)?(?P<function>min|max)\("
                            r"(?:\s*-?%s\s*,[^()\n]*|[^(),\n]*,\s*-?%s\s*)\)" % (_NUMBER, _NUMBER))
-_NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
 
 
 def literal_order_help(folder, said):
@@ -14519,7 +14518,7 @@ def literal_order_help(folder, said):
         return []
     lines = []
     for path, text in _package_sources(folder):
-        code = _NOT_CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+        code = _blank(text, antt=True)
         for pattern in (_ON_A_LITERAL, _OF_A_LITERAL):
             for found in pattern.finditer(code):
                 name = found.group(found.lastgroup)
@@ -14532,28 +14531,49 @@ def literal_order_help(folder, said):
     return lines[:3]
 
 
+def _mut_arguments(code, name):
+    """The `&mut` parameters of each `fn NAME` in CODE, which has no comments and strings: a set of tuples."""
+    found = set()
+    for start in re.finditer(r"\bfn\s+%s\s*(?:<[^()]*>)?\(" % name, code):
+        depth, own = 1, []  # only the text of the list itself: a type in brackets may hold more of them
+        for c in code[start.end():]:
+            depth += {"(": 1, ")": -1}.get(c, 0)
+            if not depth:
+                break
+            if depth == 1:
+                own.append(c)
+        own = "".join(own)
+        arguments = re.findall(r"(\w+)\s*:\s*&\s*(?:'\w+\s+)?mut\b", own)
+        if re.search(r"&\s*(?:'\w+\s+)?mut\s+self\b", own):
+            arguments.insert(0, "self")
+        if arguments:
+            found.add(tuple(arguments))
+    return found
+
+
 def left_by_call_help(folder, said):
     """A `help:` where a goal speaks of what a call left in a `&mut` argument: after the call, only its type
     and the `ensures` of the callee say what that is. `folder` holds the .rt files that may define it."""
     names = dict.fromkeys(_LEFT_BY_CALL.findall(said))
     if not names:
         return []
-    sources = [text for _, text in _package_sources(folder)]
+    sources = [_blank(text, antt=True) for _, text in _package_sources(folder)]
     lines = []
     for name in names:
-        signature = re.compile(r"\bfn\s+%s\s*(?:<[^()]*>)?\(([^()]*)\)" % name)
-        found = next(filter(None, map(signature.search, sources)), None)
-        arguments = found and re.findall(r"(\w+)\s*:\s*&\s*(?:'\w+\s+)?mut\b", found.group(1))
-        if found and re.search(r"&\s*(?:'\w+\s+)?mut\s+self\b", found.group(1)):
-            arguments.insert(0, "self")
-        if not arguments:
+        found = set().union(*(_mut_arguments(code, name) for code in sources))
+        if not found:
             continue
+        if len(found) == 1:
+            arguments = next(iter(found))
+            clause = " or ".join("`ensures { %s.new \u2261 \u2026 }`" % a for a in arguments)
+            kept = "`%s.old`" % arguments[0]
+        else:  # which of them is called can't be read from the goal
+            clause = "`ensures { ARG.new \u2261 \u2026 }`, with the name of its `&mut` parameter for `ARG`"
+            kept = "`ARG.old`"
         lines.append("help: `borrow-%s.new` in a goal is what a call of `%s` left in a `&mut` argument. After the "
                      "call, only its type and the `ensures` of `%s` say what that is: where the goal needs more, "
-                     "write it there, as in %s, with what `%s` leaves there in place of `\u2026` (`%s.old` if it "
-                     "leaves it as it was)"
-                     % (name, name, name, " or ".join("`ensures { %s.new \u2261 \u2026 }`" % a for a in arguments),
-                        name, arguments[0]))
+                     "write it there, as in %s, with what `%s` leaves there in place of `\u2026` (%s if it "
+                     "leaves it as it was)" % (name, name, name, clause, name, kept))
     return lines
 
 
