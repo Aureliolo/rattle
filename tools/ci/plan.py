@@ -77,7 +77,7 @@ ANTT_SPEC_CHECKS = re.compile(r"^rattle/benchmarks/everyday/spec-checks/(?!.*\.m
 # Paths that reach proofs (tools/proofs/reach.py: antt builds the checker that every proof runs, the models are read by a
 # repository rule, and every file of a stack workspace belongs to one of its Bazel packages, whose proofs are then reached)
 # and for which no Bazel job is selected: said in `not_run`. test_plan.py compares this with reach.py on the files of the tree.
-LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto)/)")
+LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto|x509)/)")
 RATTLE_DOCS = re.compile(r"^rattle/(docs/|[^/]*\.md$|LICENSE|NOTICE)")
 # What the compiler's executable is made of is decided by compiler.is_input (the same rule stamps main's compiler): a change
 # to it needs a compiler built from the change (job `rattle-compiler`, 35 to 48 minutes on a runner, beside the shards),
@@ -418,7 +418,7 @@ def not_run(plan, event):
         out.append("Rattle's own tests and proofs: no compiler is pinned yet (tools/ci/compiler.json), so no job can run them")
     if b.get("left_out"):
         out.append(f"Rattle's proofs that {b['left_out'][0]}" + (f" and {len(b['left_out']) - 1} more path(s)" if len(b["left_out"]) > 1 else "")
-                   + " reach (antt/ and x86-model/ reach all of them, a file of stack/http or stack/crypto the proofs of its workspace) are left to the nightly run")
+                   + " reach (antt/ and x86-model/ reach all of them, a file in a stack workspace reaches its own proofs) are left to the nightly run")
     if (b["run"] or plan["lean"]) and event == "merge_group":
         out.append("Rattle's tests and proofs and the Lean models are not run in the merge queue; the pull request and the nightly run do")
     return out

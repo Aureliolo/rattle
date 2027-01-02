@@ -231,8 +231,9 @@ for spec in "${CRATES[@]}"; do
 done
 
 # Rattle's `include_str!` reads nothing outside the folder of the crate's root, and the tests of these crates read
-# files beside src/ (tls: the proved texts of crypto/tls). Their tests are built from a copy, whose root is lib.rs
-# with a `#[path]` for each module, one folder above the crate: from there, what they read is inside.
+# files beside src/ (tls: the proved texts of crypto/tls, x509: der/ and crypto's check of a proved text). Their tests
+# are built from a copy, whose root is lib.rs with a `#[path]` for each module, one folder above the crate: from there,
+# what they read is inside.
 copied_test_root() {
   local folder=$1 root=$out/roots/$1/test_root.rs
   mkdir -p "$out/roots/$folder/$folder"
@@ -240,12 +241,18 @@ copied_test_root() {
   if [ "$folder" = tls ]; then
     mkdir -p "$out/roots/tls/crypto"
     cp -R "$here/crypto/tls" "$out/roots/tls/crypto/"
+  elif [ "$folder" = x509 ]; then
+    mkdir -p "$out/roots/x509/crypto/src"
+    cp "$here/crypto/src/proved.rs" "$out/roots/x509/crypto/src/"
+    # A file named by a `#[path]` has its modules beside it, so tests.rs moves into their folder.
+    mv "$out/roots/x509/x509/src/tests.rs" "$out/roots/x509/x509/src/tests/mod.rs"
   elif [ "$folder" = ui-web ]; then
     # lib.rs reads ui.js beside itself. Its tests read hydrate.js one folder above src/.
     cp "$here/ui-web/src/ui.js" "$out/roots/ui-web/"
   fi
   awk -v dir="$folder/src" '/^(pub(\(crate\))? )?mod [a-z0-9_]+;/ { name = $NF; sub(";", "", name)
     printf "#[path = \"%s/%s.rs\"]\n", dir, name } { print }' "$here/$folder/src/lib.rs" > "$root"
+  [ "$folder" != x509 ] || sed -i 's|src/tests\.rs|src/tests/mod.rs|' "$root"
   echo "$root"
 }
 
@@ -254,7 +261,7 @@ run_crate() {
   local folder=$1 name=$2 deps=$3 id test expected text status reason passed=0 failed=0
   local log=$out/log/$name root=$here/$folder/src/lib.rs
   [ "$folder" != http ] || root=$here/http/test_root.rs
-  case $folder in crypto|tls|deploy|ui-web) root=$(copied_test_root "$folder") ;; esac
+  case $folder in crypto|tls|x509|deploy|ui-web) root=$(copied_test_root "$folder") ;; esac
   [ "$(cat "$out/log/$name.lib")" = ok ] || { echo "no library" > "$log.tests"; return; }
   if ! build_crate "$name" "$root" "$out/tests" --tests > "$log.tests.log" 2>&1; then
     echo "failed to build" > "$log.tests"; first_error "$log.tests.log" >> "$log.tests"; return
