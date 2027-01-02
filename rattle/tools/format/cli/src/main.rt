@@ -38,21 +38,11 @@ fn format_all(paths: &[String]) -> ExitCode {
 
 #[unconfined]
 fn format_file(path: &str) -> Result<(), String> {
-    let mut text = fs::read_to_string(path).map_err(|error| format!("{error}"))?;
-    // Like the module loader, count columns after a single leading U+FEFF.
-    let marked = text.starts_with('\u{feff}');
-    if marked {
-        text.remove(0);
-    }
+    let text = fs::read_to_string(path).map_err(|error| format!("{error}"))?;
     let source = SourceFile::new(text).map_err(|_| String::from("it is too large"))?;
 
     match format::format(&source) {
         Ok(output) if output.as_str() == source.as_str() => Ok(()),
-        Ok(output) if marked => {
-            let mut restored = String::from("\u{feff}");
-            restored.push_str(output.as_str());
-            fs::write(path, restored.as_bytes()).map_err(|error| format!("{error}"))
-        }
         Ok(output) => fs::write(path, output.as_str().as_bytes()).map_err(
             |error| format!("{error}"),
         ),
