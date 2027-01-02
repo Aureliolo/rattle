@@ -4774,7 +4774,7 @@ CONTROLS = [
      ("a_line_comment_ends_at_any_line_end", "strings_are_joined_over_a_line_end_only_without_a_block_comment")),
     ("migrate", "migrate/src/split.rs",
      "current.push(end.unwrap_or(' '));", "current.push(end.map_or(' ', |_| ' '));",
-     ("a_line_comment_ends_at_any_line_end", "strings_are_joined_over_a_line_end_only_without_a_block_comment")),
+     ('a_line_comment_ends_at_any_line_end', 'strings_are_joined_over_a_line_end_only_without_a_block_comment', 'a_column_called_end_or_case_ends_no_body_and_starts_none')),
     # migrate: which strings PostgreSQL joins
     ("migrate", "migrate/src/split.rs",
      "block_comment = true;", "block_comment = false;",
@@ -10769,8 +10769,8 @@ CONTROLS = [
     ('lsp', 'lsp/src/source.rs', 'self.is_partial.set(self.is_partial.get() || left < n);', '', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
     ('lsp', 'lsp/src/source.rs', 'self.is_partial.set(self.is_partial.get() || at < end);', '', 'a_rename_in_a_file_that_is_not_read_whole_is_refused'),
     ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if blocks == 0 => {", 'a_semicolon_inside_a_statement_does_not_end_it'),
-    ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if parens == 0 => {", 'a_semicolon_inside_a_statement_does_not_end_it'),
-    ('migrate', 'migrate/src/split.rs', '} else if is("case") {', '} else if false {', 'a_semicolon_inside_a_statement_does_not_end_it'),
+    ('migrate', 'migrate/src/split.rs', "';' if parens == 0 && blocks == 0 => {", "';' if parens == 0 => {", ('a_semicolon_inside_a_statement_does_not_end_it', 'a_column_called_end_or_case_ends_no_body_and_starts_none')),
+    ('migrate', 'migrate/src/split.rs', '} else if is("case") {', '} else if false {', ('a_semicolon_inside_a_statement_does_not_end_it', 'a_column_called_end_or_case_ends_no_body_and_starts_none')),
     ('migrate', 'migrate/src/split.rs', 'before.split(|c| !is_word(c)).filter(|word| !word.is_empty())', 'before.split_ascii_whitespace()', 'a_semicolon_inside_a_statement_does_not_end_it'),
     ('rpc', 'rpc/src/cbor.rs', 'if matches!(major, 4 | 5) && depth == MAX_DEPTH {', 'if matches!(major, 4 | 5) && depth == MAX_DEPTH + 1 {', ('decoders_refuse_what_is_not_one_value', 'every_format_reads_as_deep_as_json_and_no_deeper')),
     ('bindgen', 'bindgen/src/lex.rs', "        b't' => 9,", "        b't' => 11,", 'an_escape_is_its_byte_and_a_character_that_compilers_differ_on_has_no_value'),
@@ -11084,6 +11084,9 @@ CONTROLS = [
     ('lsp', 'lsp/src/uses.rs', '.replace("{{", "");', '.replace("{{", "{{");', 'a_rename_changes_each_place_and_no_other'),
     ('lsp', 'lsp/src/uses.rs', '[":{<", ":{^", ":{>"]', '[":{^", ":{>"]', 'a_rename_that_is_not_sure_is_refused'),
     ('lsp', 'lsp/src/workspace.rs', '&text[pair[0].start..pair[0].end] == "path"', 'text.starts_with("#[path")', 'a_module_in_braces_is_a_folder_of_the_files_below_it'),
+    ('migrate', 'migrate/src/split.rs', '} else if is_label(before) {', '} else if is_label(before) && false {', ('a_column_called_end_or_case_ends_no_body_and_starts_none', 'a_semicolon_inside_a_statement_does_not_end_it')),
+    ('migrate', 'migrate/src/split.rs', 'of.ends_with([\'"\', \')\', \']\']) || name.starts_with(|c: char| !c.is_ascii_digit())', '!name.is_empty() || of.ends_with(\'"\')', 'a_column_called_end_or_case_ends_no_body_and_starts_none'),
+    ('migrate', 'migrate/src/split.rs', '&& !is_field(&before[..before.len() - word.len()])', '', 'a_column_called_end_or_case_ends_no_body_and_starts_none'),
     ('postgres', 'postgres/src/migrate.rs', 'then log in as its owner to migrate, make it yours', 'then migrate as its owner (SET ROLE), make it yours', 'a_table_of_another_role_is_refused_before_a_row_of_it_is_read'),
 ]
 

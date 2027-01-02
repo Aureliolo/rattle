@@ -104,6 +104,7 @@ pub fn statements(sql: &str) -> Result<Vec<String>, String> {
                 let is = |keyword: &str| parens == 0 && word.eq_ignore_ascii_case(keyword);
                 if blocks == 0 {
                     blocks = usize::from(is("atomic") && begins_body(before));
+                } else if is_label(before) {
                 } else if is("case") {
                     blocks += 1;
                 } else if is("end") {
@@ -129,6 +130,26 @@ pub fn statements(sql: &str) -> Result<Vec<String>, String> {
     }
     finish(&mut current, &mut out);
     Ok(out)
+}
+
+/// Whether a word after `before` is the label of a column or the field of a row, as in `AS end` and `t.case`, where
+/// PostgreSQL takes any word.
+fn is_label(before: &str) -> bool {
+    let before = before.trim_end_matches(BLANKS);
+    let word = before.rsplit(|c| !is_word(c)).next().unwrap_or("");
+    // (`r.as` is a field, and no `AS`)
+    is_field(before) || word.eq_ignore_ascii_case("as") && !is_field(&before[..before.len() - word.len()])
+}
+
+/// Whether a word after `before` is the field of a row, as in `t.end`.
+fn is_field(before: &str) -> bool {
+    let Some(of) = before.trim_end_matches(BLANKS).strip_suffix('.') else {
+        return false;
+    };
+    let of = of.trim_end_matches(BLANKS);
+    // (`1.` is a number)
+    let name = of.rsplit(|c| !is_word(c)).next().unwrap_or("");
+    of.ends_with(['"', ')', ']']) || name.starts_with(|c: char| !c.is_ascii_digit())
 }
 
 /// Whether an `ATOMIC` after `before` starts the body of a function: `before`

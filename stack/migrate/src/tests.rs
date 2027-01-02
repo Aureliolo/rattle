@@ -387,6 +387,11 @@ fn a_semicolon_inside_a_statement_does_not_end_it() {
         let mut db = open(&scratch("inside"));
         assert_eq!(status(&mut db, &[m(1, "inside", sql)]).map(|s| s.pending.len()), Ok(1), "{sql}");
     }
+    // A column may be called `end` or `case`.
+    for label in ["end", "case"] {
+        let sql = format!("CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1 AS {label}; SELECT 2; END");
+        assert_eq!(statements(&format!("{sql}; SELECT 3;")), Ok(vec![sql, "SELECT 3".to_string()]), "{label}");
+    }
     // Without `CREATE FUNCTION` these words are names like any other.
     assert_eq!(statements("SELECT begin atomic FROM t; SELECT 1").unwrap(), ["SELECT begin atomic FROM t", "SELECT 1"]);
     assert_eq!(statements("SELECT CASE WHEN a THEN 1 END; SELECT 1").unwrap().len(), 2);
@@ -935,4 +940,26 @@ fn postgres_refuses_an_open_transaction_and_commits_nothing_of_it() {
     }
     run(&mut other, "DROP SCHEMA inside CASCADE");
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn a_column_called_end_or_case_ends_no_body_and_starts_none() {
+    for body in [
+        "SELECT 1 AS end; SELECT 2;",
+        "SELECT 1 AS case; SELECT 2;",
+        "SELECT 1 as/* a label */END, 2 AS\nCase; SELECT 2;",
+        "SELECT t.end, t . case FROM t; SELECT \"t\".end FROM t;",
+        "SELECT (r).case, a[1].end FROM t; SELECT 2;",
+        "SELECT 1 as END; SELECT 1 AS \"end\"; SELECT 1 AS -- a label\nend; SELECT 2;",
+        // A field may be called `as`.
+        "SELECT CASE WHEN true THEN r.as END FROM r; SELECT 2;",
+        // These are no labels.
+        "SELECT CASE WHEN true THEN 1. END; SELECT 2;",
+        "SELECT CASE x WHEN 1 THEN 2 ELSE 3 END AS end; SELECT 2;",
+        "SELECT CASE WHEN \"as\" THEN 2 END, CASE WHEN x = 'as' THEN 2 END; SELECT 2;",
+    ] {
+        let sql = format!("CREATE FUNCTION f() RETURNS int LANGUAGE SQL BEGIN ATOMIC {body} END; SELECT 3");
+        let expected_body = format!("CREATE FUNCTION f() RETURNS int LANGUAGE SQL BEGIN ATOMIC {body} END").replace("/* a label */", " ").replace("-- a label", "");
+        assert_eq!(statements(&sql), Ok(vec![expected_body, "SELECT 3".to_string()]), "{body}");
+    }
 }
