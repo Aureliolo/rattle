@@ -11,7 +11,6 @@ rules:
   drop-when-upstream-takes-it: When upstream takes one of these changes, the entry goes away.
   check: python3 -B .github/scripts/fork_changes.py refs/upstream/main
 files:
-  - {"path": "rattle/library/alloc/src/lang/rust.rt", "change": "edited", "why": "Bound the length of vectors after Rust-dialect dedup and dedup_by_key (#1664)"}
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
@@ -825,6 +824,7 @@ files:
   - {"path": "rattle/library/std/src/panic/hook.rt", "change": "edited", "why": "The default hook's line starts with `thread 'NAME' `, as rustc's does; only on Linux, and only for a `main` that `enter_main` doesn't mark, does it guess from the `ThreadId` which thread is the main one (#526)"}
   - {"path": "rattle/library/third_party/rust/std/src/thread/current.rt", "change": "edited", "why": "The thread that `enter_main` marked is named `main`, as in Rust; Name the main thread main on Linux, whoever asks first, as Rust does"}
   - {"path": "rattle/library/alloc/src/vec/bounds.rt", "change": "edited", "why": "`Vec`'s `Index` and `IndexMut` say what they give (#17) and work with any allocator (#448)"}
+  - {"path": "rattle/library/alloc/src/lang/rust.rt", "change": "edited", "why": "Bound the length of vectors after Rust-dialect dedup and dedup_by_key (#1664)"}
   - {"path": "rattle/library/core/proofs/Invariants/Str.antt", "change": "edited", "why": "`encode_utf8`'s loop keeps the rest of the buffer (#17)"}
   - {"path": "rattle/library/core/proofs/Values/Text/Str.antt", "change": "edited", "why": "Proves that `encode_utf8` leaves the rest of the buffer (#17); `from_str` of `char` also answers the clause about errors"}
   - {"path": "rattle/library/std/src/path/boxed.rt", "change": "edited", "why": "The borrow by `DerefUnsized` says that it has the same bytes (#17)"}
