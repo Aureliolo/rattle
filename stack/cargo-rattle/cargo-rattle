@@ -14486,12 +14486,8 @@ def cmd_contracts(args):
 _LEFT_BY_CALL = re.compile(r"\bborrow-([A-Za-z_]\w*?)(?:-\d+)?\.new\b")
 
 
-def left_by_call_help(folder, said):
-    """A `help:` where a goal speaks of what a call left in a `&mut` argument: after the call, only its type
-    and the `ensures` of the callee say what that is. `folder` holds the .rt files that may define it."""
-    names = dict.fromkeys(_LEFT_BY_CALL.findall(said))
-    if not names:
-        return []
+def _package_sources(folder):
+    """(path from `folder`, text) of the first few hundred .rt files below `folder`."""
     sources = []
     for here, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if d not in ("target", "vendor") and not d.startswith("."))
@@ -14499,7 +14495,50 @@ def left_by_call_help(folder, said):
             if file.endswith(".rt") and len(sources) < _MOST_DIALECT_FILES:
                 data = read_regular(Path(here, file), _MOST_DIALECT_BYTES)
                 if data is not None:
-                    sources.append(data.decode("utf-8", "replace"))
+                    path = os.path.relpath(os.path.join(here, file), folder).replace(os.sep, "/")
+                    sources.append((path, data.decode("utf-8", "replace")))
+    return sources
+
+
+# What a goal knows of the `min`, `max` or `clamp` that every ordered type of the dialect has: the result is one of
+# the values given. The integers' own methods say which, and a literal with no suffix does not reach them.
+_ONE_OF_THE_VALUES = re.compile(r"\(result \u2261 self\) \u228e \(result \u2261 (?:other|least)\)|"
+                                r"\(result \u2261 first\) \u228e \(result \u2261 second\)")
+_NUMBER = r"(?:0[xob][0-9a-fA-F_]+|[0-9][0-9_]*)"
+# `6.min(`, `(-6).max(`, and `min(6, a)` or `min(a, 6)`: not `6u64.min(`, `x.0.min(` or `value.min(`.
+_ON_A_LITERAL = re.compile(r"(?<![\w.])(?:%s|\(\s*-\s*%s\s*\))\.(?P<method>min|max|clamp)\(" % (_NUMBER, _NUMBER))
+_OF_A_LITERAL = re.compile(r"(?<![\w.])(?<!fn )(?:(?:core|std)::cmp::)?(?P<function>min|max)\("
+                           r"(?:\s*-?%s\s*,[^()\n]*|[^(),\n]*,\s*-?%s\s*)\)" % (_NUMBER, _NUMBER))
+_NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+
+
+def literal_order_help(folder, said):
+    """A `help:` where a goal knows only that a `min`, `max` or `clamp` gave one of its values, and the source
+    calls it on a literal with no suffix."""
+    if not _ONE_OF_THE_VALUES.search(said):
+        return []
+    lines = []
+    for path, text in _package_sources(folder):
+        code = _NOT_CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+        for pattern in (_ON_A_LITERAL, _OF_A_LITERAL):
+            for found in pattern.finditer(code):
+                name = found.group(found.lastgroup)
+                call = found.group() if pattern is _OF_A_LITERAL else found.group() + "\u2026)"
+                lines.append("help: %s:%d: `%s` has a number with no suffix, so it is the `%s` that every ordered type "
+                             "has, and of its result a proof knows only that it is one of the values given. Write the "
+                             "suffix, as in `6u64.%s(%s)` for a `u64`: the integers' own `%s` says which"
+                             % (path, code.count("\n", 0, found.start()) + 1, call, name, name,
+                                "a, b" if name == "clamp" else "a", name))
+    return lines[:3]
+
+
+def left_by_call_help(folder, said):
+    """A `help:` where a goal speaks of what a call left in a `&mut` argument: after the call, only its type
+    and the `ensures` of the callee say what that is. `folder` holds the .rt files that may define it."""
+    names = dict.fromkeys(_LEFT_BY_CALL.findall(said))
+    if not names:
+        return []
+    sources = [text for _, text in _package_sources(folder)]
     lines = []
     for name in names:
         signature = re.compile(r"\bfn\s+%s\s*(?:<[^()]*>)?\(([^()]*)\)" % name)
@@ -16285,7 +16324,8 @@ class Prove:
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
                   file=sys.stderr)
-        for line in left_by_call_help(self.project.folder, joined):
+        for line in (left_by_call_help(self.project.folder, joined)
+                     + literal_order_help(self.project.folder, joined)):
             print(line, file=sys.stderr)
         if _NO_SIGNED_DIVIDE.search(joined):
             print("help: `/\u2124` divides signed numbers, and a contract has it once its file says "
