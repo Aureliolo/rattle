@@ -31,9 +31,11 @@ unfolding measure inv_image
 gcd a b = fix {C = λ _. ℕ} (measure divisor).wf step (a, b)
 
 example : gcd 48 18 ≡ 6
-unfolding fix fix_f measure inv_image std.WellFounded.InvImage.wf std.WellFounded.InvImage.accessible
+unfolding fix fix_f measure inv_image std.WellFounded.InvImage.wf
+    std.WellFounded.InvImage.accessible
 example = refl
 
 at-zero : gcd 7 0 ≡ 7
-unfolding fix fix_f measure inv_image std.WellFounded.InvImage.wf std.WellFounded.InvImage.accessible
+unfolding fix fix_f measure inv_image std.WellFounded.InvImage.wf
+    std.WellFounded.InvImage.accessible
 at-zero = refl
