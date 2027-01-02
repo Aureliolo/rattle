@@ -495,3 +495,34 @@ fn from_env_keeps_the_type_it_had() {
     let _: fn(&Url) -> Option<Proxy> = proxy::from_env;
     let _: fn(&Url) -> Result<Option<Proxy>, Error> = proxy::try_from_env;
 }
+
+/// A variable that is not Unicode is one that cannot be read. The test runs itself again with such a variable, since a
+/// test can't change the environment of the others.
+#[cfg(unix)]
+#[test]
+fn a_proxy_variable_that_is_not_unicode_is_an_error() {
+    use std::os::unix::ffi::OsStrExt;
+    let url = Url::parse("http://example.com/").unwrap();
+    if let Ok(wanted) = std::env::var("PROXY_TEST") {
+        let checked = proxy::try_from_env(&url);
+        match wanted.as_str() {
+            "error" => assert!(matches!(checked, Err(Error::BadUrl(why)) if why.contains("Unicode")), "{checked:?}"),
+            _ => assert_eq!(checked.unwrap(), None),
+        }
+        // `from_env` answers as it did: the text with a mark where it could not be read.
+        assert_eq!(proxy::from_env(&url).is_some(), wanted == "error");
+        return;
+    }
+    for (no_proxy, wanted) in [("other.host", "error"), ("example.com", "bypass")] {
+        let test = std::thread::current().name().unwrap().to_string();
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test, "--nocapture"])
+            .env("http_proxy", std::ffi::OsStr::from_bytes(b"u:\xff@proxy.corp:3128"))
+            .env("no_proxy", no_proxy)
+            .env("PROXY_TEST", wanted)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
+    }
+}

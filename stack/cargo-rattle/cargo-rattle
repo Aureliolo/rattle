@@ -118,6 +118,7 @@ import sys
 import sysconfig
 import textwrap
 import time
+import tokenize
 import types
 import unicodedata
 import zlib
@@ -5412,8 +5413,21 @@ def bazel_module_root(start):
     return None
 
 
+def _code_names_rattle_test(data):
+    """Whether Starlark text names `rattle_test` outside its comments. Python's tokenizer reads them and the
+    strings as Starlark does. Text that it cannot read may name it."""
+    named = re.compile(r"\brattle_test\b")
+    if not re.search(rb"\brattle_test\b", data):
+        return False
+    try:
+        return any(named.search(token.string) for token in tokenize.tokenize(io.BytesIO(data).readline)
+                   if token.type != tokenize.COMMENT)
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return True
+
+
 def _may_have_rattle_test(root):
-    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test`, comments aside. If none
+    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test` outside a comment. If none
     does, Bazel has no test target to run. What Bazel leaves out is not read: links, folders where another
     module starts, what .bazelignore lists, and `target`. A file that cannot be read may name it."""
     ignored = _bazel_ignored(root)
@@ -5428,8 +5442,7 @@ def _may_have_rattle_test(root):
         for filename in files:
             if filename in ("BUILD", "BUILD.bazel") or filename.endswith(".bzl"):
                 data = read_regular(here / filename, MOST_MANIFEST)
-                if data is None or any(re.search(rb"\brattle_test\b", line.split(b"#", 1)[0])
-                                       for line in data.splitlines()):
+                if data is None or _code_names_rattle_test(data):
                     return True
     return bool(unread)
 
@@ -14486,12 +14499,8 @@ def cmd_contracts(args):
 _LEFT_BY_CALL = re.compile(r"\bborrow-([A-Za-z_]\w*?)(?:-\d+)?\.new\b")
 
 
-def left_by_call_help(folder, said):
-    """A `help:` where a goal speaks of what a call left in a `&mut` argument: after the call, only its type
-    and the `ensures` of the callee say what that is. `folder` holds the .rt files that may define it."""
-    names = dict.fromkeys(_LEFT_BY_CALL.findall(said))
-    if not names:
-        return []
+def _package_sources(folder):
+    """(path from `folder`, text) of the first few hundred .rt files below `folder`."""
     sources = []
     for here, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if d not in ("target", "vendor") and not d.startswith("."))
@@ -14499,22 +14508,88 @@ def left_by_call_help(folder, said):
             if file.endswith(".rt") and len(sources) < _MOST_DIALECT_FILES:
                 data = read_regular(Path(here, file), _MOST_DIALECT_BYTES)
                 if data is not None:
-                    sources.append(data.decode("utf-8", "replace"))
+                    path = os.path.relpath(os.path.join(here, file), folder).replace(os.sep, "/")
+                    sources.append((path, data.decode("utf-8", "replace")))
+    return sources
+
+
+# What a goal knows of the `min`, `max` or `clamp` that every ordered type of the dialect has: the result is one of
+# the values given. The integers' own methods say which, and a literal with no suffix does not reach them.
+_ONE_OF_THE_VALUES = re.compile(r"\(result \u2261 self\) \u228e \(result \u2261 (?:other|least)\)|"
+                                r"\(result \u2261 first\) \u228e \(result \u2261 second\)")
+_NUMBER = r"(?:0[xob][0-9a-fA-F_]+|[0-9][0-9_]*)"
+# `6.min(`, `(-6).max(`, and `min(6, a)` or `cmp::min(a, 6)`: not `6u64.min(`, `x.0.min(`, `value.min(` or `helpers::min(6, a)`.
+# The end of a range counts: `0..6.min(a)`.
+_ON_A_LITERAL = re.compile(r"(?:(?<![\w.])|(?<=\.\.))(?:%s|\(\s*-\s*%s\s*\))\.(?P<method>min|max|clamp)\(" % (_NUMBER, _NUMBER))
+_OF_A_LITERAL = re.compile(r"(?:(?<![\w.:])|(?<=\.\.))(?<!fn )(?:(?:(?:core|std)::)?cmp::)?(?P<function>min|max)\("
+                           r"(?:\s*-?%s\s*,[^()\n]*|[^(),\n]*,\s*-?%s\s*)\)" % (_NUMBER, _NUMBER))
+
+
+def literal_order_help(folder, said):
+    """A `help:` where a goal knows only that a `min`, `max` or `clamp` gave one of its values, and the source
+    calls it on a literal with no suffix."""
+    if not _ONE_OF_THE_VALUES.search(said):
+        return []
+    lines = []
+    for path, text in _package_sources(folder):
+        code = _blank(text, antt=True)
+        for pattern in (_ON_A_LITERAL, _OF_A_LITERAL):
+            for found in pattern.finditer(code):
+                name = found.group(found.lastgroup)
+                call = found.group() if pattern is _OF_A_LITERAL else found.group() + "\u2026)"
+                lines.append("help: %s:%d: `%s` has a number with no suffix, so it is the `%s` that every ordered type "
+                             "has, and of its result a proof knows only that it is one of the values given. Write the "
+                             "suffix, as in `6u64.%s(%s)` for a `u64`: the integers' own `%s` says which"
+                             % (path, code.count("\n", 0, found.start()) + 1, call, name, name,
+                                "a, b" if name == "clamp" else "a", name))
+                if len(lines) == 3:
+                    return lines
+    return lines
+
+
+def _mut_arguments(code, name):
+    """The `&mut` parameters of each `fn NAME` in CODE, which has no comments and strings: a set of tuples."""
+    found = set()
+    for start in re.finditer(r"\bfn\s+%s\s*(?:<[^()]*>)?\(" % name, code):
+        depth, own = 1, []  # only the text of the list itself: a type in brackets may hold more of them
+        for c in code[start.end():]:
+            depth += {"(": 1, ")": -1}.get(c, 0)
+            if not depth:
+                break
+            if depth == 1:
+                own.append(c)
+        own = "".join(own)
+        arguments = re.findall(r"(\w+)\s*:\s*&\s*(?:'\w+\s+)?mut\b", own)
+        if re.search(r"&\s*(?:'\w+\s+)?mut\s+self\b", own):
+            arguments.insert(0, "self")
+        if arguments:
+            found.add(tuple(arguments))
+    return found
+
+
+def left_by_call_help(folder, said):
+    """A `help:` where a goal speaks of what a call left in a `&mut` argument: after the call, only its type
+    and the `ensures` of the callee say what that is. `folder` holds the .rt files that may define it."""
+    names = dict.fromkeys(_LEFT_BY_CALL.findall(said))
+    if not names:
+        return []
+    sources = [_blank(text, antt=True) for _, text in _package_sources(folder)]
     lines = []
     for name in names:
-        signature = re.compile(r"\bfn\s+%s\s*(?:<[^()]*>)?\(([^()]*)\)" % name)
-        found = next(filter(None, map(signature.search, sources)), None)
-        arguments = found and re.findall(r"(\w+)\s*:\s*&\s*(?:'\w+\s+)?mut\b", found.group(1))
-        if found and re.search(r"&\s*(?:'\w+\s+)?mut\s+self\b", found.group(1)):
-            arguments.insert(0, "self")
-        if not arguments:
+        found = set().union(*(_mut_arguments(code, name) for code in sources))
+        if not found:
             continue
+        if len(found) == 1:
+            arguments = next(iter(found))
+            clause = " or ".join("`ensures { %s.new \u2261 \u2026 }`" % a for a in arguments)
+            kept = "`%s.old`" % arguments[0]
+        else:  # which of them is called can't be read from the goal
+            clause = "`ensures { ARG.new \u2261 \u2026 }`, with the name of its `&mut` parameter for `ARG`"
+            kept = "`ARG.old`"
         lines.append("help: `borrow-%s.new` in a goal is what a call of `%s` left in a `&mut` argument. After the "
                      "call, only its type and the `ensures` of `%s` say what that is: where the goal needs more, "
-                     "write it there, as in %s, with what `%s` leaves there in place of `\u2026` (`%s.old` if it "
-                     "leaves it as it was)"
-                     % (name, name, name, " or ".join("`ensures { %s.new \u2261 \u2026 }`" % a for a in arguments),
-                        name, arguments[0]))
+                     "write it there, as in %s, with what `%s` leaves there in place of `\u2026` (%s if it "
+                     "leaves it as it was)" % (name, name, name, clause, name, kept))
     return lines
 
 
@@ -16285,7 +16360,8 @@ class Prove:
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
                   file=sys.stderr)
-        for line in left_by_call_help(self.project.folder, joined):
+        for line in (left_by_call_help(self.project.folder, joined)
+                     + literal_order_help(self.project.folder, joined)):
             print(line, file=sys.stderr)
         if _NO_SIGNED_DIVIDE.search(joined):
             print("help: `/\u2124` divides signed numbers, and a contract has it once its file says "

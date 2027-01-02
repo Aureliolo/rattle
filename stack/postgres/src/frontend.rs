@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Messages to the server. Each function returns the bytes of whole
 //! messages; nothing here touches a socket.
 //!
@@ -62,6 +65,15 @@ pub fn ssl_request() -> [u8; 8] {
     out[..4].copy_from_slice(&8i32.to_be_bytes());
     out[4..].copy_from_slice(&crate::upgrade::SSL_REQUEST_CODE.to_be_bytes());
     out
+}
+
+/// `PasswordMessage`: the text as it is, for a server that asked for it in the clear. `login` sends a sign-in
+/// token this way, inside TLS, and never a password.
+pub fn clear_text(text: &str) -> Result<Vec<u8>, Error> {
+    check_text(text, "a sign-in token has a NUL byte")?;
+    let mut out = Vec::new();
+    message(&mut out, Some(b'p'), |b| cstr(b, text))?;
+    Ok(out)
 }
 
 /// `SASLInitialResponse`: the mechanism and the first message.

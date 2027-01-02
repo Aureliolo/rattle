@@ -9,6 +9,14 @@ two commits to name what moved by more than a limit.
     python3 tools/bench/compare.py results/BASE.json results/HEAD.json --limit 2.0
     python3 -m unittest discover -s tools/bench -p 'test_*.py'
 
+## Challenging foreign result properties
+
+    python3 tools/bench/foreign_contracts.py
+
+On little-endian Linux with glibc and `cc`, call the real functions with a fixed seed and compare their results with a hand translation and a wrong alternative. A mismatch with the original or a surviving mutant fails the run.
+
+Only `htons` (`swap_bytes` in `rattle/tests/programs/assuming`) has an explicit, nontrivial `ensures` in this sample. The other nine properties generalize the examples in `rattle/tests/ffi/{libc,values}`. They are not clauses discovered by the tool. The test covers neither ownership and effects nor the Rattle ABI or all possible arguments. It gives no proof of a foreign axiom.
+
 ## A second try at a proof
 
 Run from a checkout with Python 3.11 or newer and an unpacked Linux release, including its proof kit:

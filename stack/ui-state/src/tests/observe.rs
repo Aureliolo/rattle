@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use crate::mounted::{ElementId, Rect};
 use crate::observe::{shown, Observers, Size, Visibility};
 use std::cell::RefCell;
@@ -125,4 +128,19 @@ fn a_fractionally_clipped_element_never_reports_full_visibility() {
     assert!(element.x < viewport.x, "the left edge is outside");
     let share = shown(element, viewport);
     assert!(share > 0.99 && share < 1.0, "{share}");
+}
+
+#[test]
+fn a_watch_whose_callback_owns_another_watch_ends_both() {
+    let observers = Observers::new();
+    let calls = Rc::new(RefCell::new(0));
+    let log = Rc::clone(&calls);
+    let inner = observers.on_resize(ElementId(1), move |_| *log.borrow_mut() += 1);
+    let outer = observers.on_resize(ElementId(2), move |_| {
+        let _kept = &inner;
+    });
+    observers.layout(ElementId(1), rect(0.0, 0.0, 1.0, 1.0));
+    drop(outer);
+    assert_eq!(observers.flush(), 0);
+    assert_eq!(*calls.borrow(), 0);
 }

@@ -1287,3 +1287,22 @@ fn the_program_ends_well_when_its_readers_have_gone() {
     assert!(fs::read_to_string(work.join("a.h")).unwrap().contains("ok("));
     fs::remove_dir_all(&work).unwrap();
 }
+
+#[test]
+fn a_type_in_brackets_that_is_not_read_ends_with_its_bracket() {
+    let exported = "#[unsafe(no_mangle)] extern \"C\" fn f";
+    for cache in ["(<u8 as std::ops::Add>::Output)", "[<u8 as std::ops::Add>::Output; 2]"] {
+        let text = header(&format!("#[repr(C)] struct S {{ x: u8, #[cfg(test)] cache: {cache} }} {exported}(s: S) {{}}"));
+        assert!(text.contains("uint8_t x;\n") && !text.contains("cache"), "{cache}: {text}");
+        has(&text, "void f(S s);");
+        let text = header(&format!("{exported}(#[cfg(test)] a: {cache}, b: u64) {{}}"));
+        has(&text, "void f(uint64_t b);");
+        let text = header(&format!("{exported}(b: u64, #[cfg(test)] a: {cache}) {{}}"));
+        has(&text, "void f(uint64_t b);");
+    }
+    // One without a bracket around it may still hide what follows.
+    for signature in ["(#[cfg(test)] a: <u8 as Add>::Output, b: u64)", "(#[cfg(test)] a: *const <u8 as Add>::Output, b: u64)"] {
+        let written = header_of(&[("src/lib.rs", &format!("{exported}{signature} {{}}"))]);
+        assert_eq!(written.functions, 0, "{signature}: {}", written.header);
+    }
+}

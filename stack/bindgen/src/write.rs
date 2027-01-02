@@ -46,9 +46,9 @@ fn rattle_name(name: &str) -> String {
 
 /// What each type, function and constant of a header is called in Rattle. C has those names in one place, so
 /// two that only differ here get names that differ too: the ones that need no change keep theirs.
-fn module_names(header: &Header) -> BTreeMap<String, String> {
+fn module_names<'a>(header: &'a Header, macros: impl Iterator<Item = &'a String>) -> BTreeMap<String, String> {
     let tags = header.tags.iter().filter_map(|tag| tag.name.as_ref());
-    let all: BTreeSet<&String> = header.typedefs.keys().chain(header.functions.keys()).chain(header.constants.keys()).chain(tags).collect();
+    let all: BTreeSet<&String> = header.typedefs.keys().chain(header.functions.keys()).chain(header.constants.keys()).chain(tags).chain(macros).collect();
     let (same, changed): (Vec<&String>, Vec<&String>) = all.into_iter().partition(|name| rattle_name(name) == **name);
     let mut taken: BTreeSet<String> = same.iter().map(|name| name.to_string()).collect();
     let mut names: BTreeMap<String, String> = same.into_iter().map(|name| (name.clone(), name.clone())).collect();
@@ -503,7 +503,6 @@ fn macros(source: &Source, header: Header, files: &BTreeSet<usize>) -> (Vec<(Str
         if literal.is_empty() {
             continue;
         }
-        let name = rattle_name(&one.name);
         let texts: Vec<&Vec<u8>> = literal
             .iter()
             .filter_map(|token| match token {
@@ -518,19 +517,19 @@ fn macros(source: &Source, header: Header, files: &BTreeSet<usize>) -> (Vec<(Str
             }
             let text: String = bytes.iter().map(|byte| std::ascii::escape_default(*byte).to_string()).collect();
             let length = bytes.len() + 1;
-            let line = format!("pub const {name}: &[u8; {length}] = b\"{text}\\0\";\n");
+            let line = format!(": &[u8; {length}] = b\"{text}\\0\";\n");
             found.push((one.name.clone(), "", line, format!("_Static_assert(sizeof({}) == {length}, \"{}\");\n", one.name, one.name)));
             continue;
         }
         if let Some((of, value)) = float(literal) {
-            found.push((one.name.clone(), of, format!("pub const {name}: {of} = {value};\n"), String::new()));
+            found.push((one.name.clone(), of, format!(": {of} = {value};\n"), String::new()));
             continue;
         }
         let (value, back) = parse::evaluate(tokens, header);
         header = back;
         if let Some(value) = value {
             let of = value_type(value);
-            let line = format!("pub const {name}: {of} = {};\n", value.number);
+            let line = format!(": {of} = {};\n", value.number);
             found.push((one.name.clone(), of, line, format!("_Static_assert(({}) == {}, \"{}\");\n", one.name, in_c(value), one.name)));
         }
     }
@@ -661,7 +660,7 @@ fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str, tagg
         .iter()
         .any(|one| one.name == "__USER_LABEL_PREFIX__" && one.body == [Token::Word("_".to_string())]);
 
-    let known = module_names(&header);
+    let known = module_names(&header, macros.iter().map(|(name, ..)| name));
     let mut writer = Writer {
         header: &header,
         names: tag_names(&header, &known),
@@ -722,11 +721,11 @@ fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str, tagg
             left_out.push((format!("line {line}"), reason.clone()));
         }
     }
-    for (_, of, line, check) in &macros {
+    for (name, of, value, check) in &macros {
         if !of.is_empty() {
             writer.scalar(of);
         }
-        constants.push_str(line);
+        constants.push_str(&format!("pub const {}{value}", module_name(&writer.known, name)));
         writer.check.push_str(check);
     }
 
