@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use super::*;
 use json::Value;
 use ui::element::Node;
@@ -375,7 +378,10 @@ fn malformed_snapshots_do_not_start_an_app() {
 #[cfg(not(target_arch = "wasm32"))]
 mod geo;
 mod js;
+mod media;
 mod notify;
+mod opened;
+mod safe_area;
 mod stream;
 mod typed;
 

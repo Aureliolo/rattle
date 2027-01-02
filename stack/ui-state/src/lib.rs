@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! `ui_state`: signals and the app runtime for the Rattle UI library.
 //! See rfcs/0058-front-end.md (the `ui-state` layer) and
 //!
@@ -11,6 +14,7 @@
 //! them today; contracts come when a file is renamed to `.rt`.
 
 pub mod action;
+pub mod app_links;
 pub mod boundary;
 pub mod components;
 pub mod context;
