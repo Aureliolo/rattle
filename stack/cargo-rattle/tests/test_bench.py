@@ -396,6 +396,24 @@ class Running(unittest.TestCase):
             self.assertEqual(out, "")
         self.assertEqual(self.calls("build"), [])
 
+    def test_a_file_where_the_folder_for_the_programs_would_be_is_named_and_kept(self):
+        for name in ("target", "target/rattle-bench"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                self.package = Path(tmp).resolve() / "tiny"
+                self.benches(fib="fn main() {}\n")
+                write(self.package, {name: "mine"})
+                code, out, err = self.bench()
+                self.assertEqual((code, out), (1, ""), err)
+                self.assertTrue(err.endswith("%s is not a folder: move it\n" % (self.package / name)), err)  # it has no --target-dir
+                self.assertEqual((self.package / name).read_text(), "mine")
+        self.assertEqual(self.calls("build"), [])
+
+    def test_it_says_so_before_it_takes_the_lock_of_the_target_folder(self):
+        self.benches(fib="fn main() {}\n")
+        write(self.package, {"target/rattle-bench": "mine"})
+        self.assertEqual(self.bench()[0], 1)
+        self.assertEqual([p.name for p in (self.package / "target").iterdir()], ["rattle-bench"])  # no build.lock was made
+
     def test_a_dependency_outside_the_package_and_the_compiler_is_refused(self):
         write(self.package, {"Rattle.json": MANIFEST.replace('"std"', '"serde"'),
                              "src/lib.rt": "", "benches/a.rt": "fn main() {}\n"})

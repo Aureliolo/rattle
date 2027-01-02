@@ -898,6 +898,43 @@ class Build(Base):
         self.assertEqual(self.fake.calls, [])
         self.assertEqual((folder / "target").read_text(), "mine")
 
+    def test_a_target_below_a_file_is_said_in_one_line_too_and_names_the_file(self):
+        folder = self.project()
+        write(folder / "notes.txt", "mine")
+        for command in ("check", "build", "watch"):
+            for target in ("notes.txt/sub", "notes.txt/sub/deeper"):
+                with self.subTest(command=command, target=target):
+                    code, _, err = self.run_in(folder, command, "--compiler", str(self.compiler), "--target-dir", target)
+                    self.assertEqual(code, 1, err)
+                    self.assertIn("notes.txt is not a folder: move it, or name another folder with --target-dir", err)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual((folder / "notes.txt").read_text(), "mine")
+
+    def test_a_target_of_which_no_part_is_there_is_taken(self):
+        target = Path("Z:/target")  # a drive that isn't there, on Windows
+        with mock.patch.object(cargo_rattle.os.path, "lexists", lambda path: False):
+            self.assertEqual(cargo_rattle.writable_target(target), target)
+
+    def test_a_target_that_is_a_file_is_said_too_where_a_package_would_be_unpacked_into_it(self):
+        folder = self.project()
+        manifest = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+        manifest["packages"] = {"tiny": {"version": "0.1.0", "url": "file:///nowhere/tiny-0.1.0.zip", "sha256": "0" * 64}}
+        write(folder / "Rattle.json", json.dumps(manifest))
+        write(folder / "target", "mine")
+        for argv in (("check", "--compiler", str(self.compiler)), ("status",)):
+            with self.subTest(argv):
+                code, _, err = self.run_in(folder, *argv)
+                self.assertEqual(code, 1, err)
+                self.assertIn("target is not a folder: move it, or name another folder with --target-dir", err)
+        self.assertEqual((folder / "target").read_text(), "mine")
+        (folder / "target").unlink()
+        write(folder / "target/packages", "mine")  # and the file can be the folder of the packages itself
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertIn(str(Path("target/packages")) + " is not a folder: move it, or name another folder with --target-dir", err)
+        self.assertEqual((folder / "target/packages").read_text(), "mine")
+        self.assertEqual([p.name for p in (folder / "target").iterdir()], ["packages"])  # said before build.lock is made
+
     def test_watch_says_it_too_before_it_makes_the_folder_for_its_lock(self):
         folder = self.project()
         write(folder / "target", "mine")
