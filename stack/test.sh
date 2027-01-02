@@ -136,6 +136,7 @@ fi
 # The twin of http/src/head.rt that counts its turns must have the same text (http/cost.py).
 if [ -f http/cost.py ] && command -v python3 > /dev/null; then
   python3 -B http/cost.py
+  python3 -B http/test_cost.py
 fi
 # What tls/capture.py asks of the other end of its sockets, when tls is among the crates to test.
 if [ -f tls/test_capture.py ] && { [ $# -eq 0 ] || [[ " $* " == *" tls "* ]]; } && command -v python3 > /dev/null; then

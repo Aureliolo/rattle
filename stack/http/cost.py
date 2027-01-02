@@ -7,6 +7,9 @@
    src/head.rt.
 2. Each loop starts with `t.tick();`, and so does each function that can come back to itself through calls.
 
+It reads lines and not Rattle, so it refuses what it can't read: a block comment, code behind a clause on its line,
+and a loop that doesn't begin its line. A function that names another counts as calling it.
+
     python3 stack/http/cost.py    # exit 1 if either is false
 """
 import re
@@ -16,15 +19,29 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TICK = "t.tick();"
 START = "/// A field line: its name is"
-CLAUSE = re.compile(r"\s*(requires|ensures|panics_only_if|total_if|spec|ghost)\b")
+CLAUSE = re.compile(r"\s*(?:(?:requires|ensures)(?: \w+)? (?={)|ghost (?={))")
 FUNCTION = re.compile(r"^(?:pub )?fn (\w+)\(", re.M)
-LOOP = re.compile(r"\s*(?:'\w+: )?(?:while|loop|for)\b")
+LOOP = re.compile(r"\b(?:while|loop|for)\b")
+LOOP_LINE = re.compile(r"\s*(?:'\w+: )?(?:while|loop|for)\b[^;]*{")
+
+
+def is_clause(line):
+    """Whether the line is one clause or `ghost` block, and nothing behind it."""
+    start = CLAUSE.match(line)
+    if not start:
+        return False
+    depth = 0
+    for at, letter in enumerate(line[start.end():], start.end()):
+        depth += {"{": 1, "}": -1}.get(letter, 0)
+        if depth == 0:
+            return line[at + 1:].strip() in ("", ";")
+    return False
 
 
 def code(text):
-    """The lines that are neither blank, a comment nor a clause. Each clause of these files is one line."""
+    """The lines that are neither blank, a comment nor a clause."""
     return [line for line in text.splitlines()
-            if line.strip() and not line.strip().startswith("//") and not CLAUSE.match(line)]
+            if line.strip() and not line.strip().startswith("//") and not is_clause(line)]
 
 
 def unmarked(lines):
@@ -71,14 +88,17 @@ def problems(original, twin):
             break
     if len(wanted) != len(unmarked(lines)):
         yield "the two don't have the same number of lines of code"
+    for line in lines:
+        if "/*" in line or "*/" in line:
+            yield f"a block comment: {line.strip()}"
     bodies = functions(lines)
-    calls = {name: [other for other in bodies if re.search(rf"\b{other}\(", "\n".join(body))]
-             for name, body in bodies.items()}
+    words = {name: set(re.findall(r"\w+", "\n".join(body))) for name, body in bodies.items()}
+    calls = {name: [other for other in bodies if other in words[name]] for name in bodies}
     for name, body in bodies.items():
         if reaches_itself(name, calls) and body[0].strip() != TICK:
             yield f"`{name}` calls itself, and doesn't start with {TICK}"
     for line, after in zip(lines, lines[1:] + [""]):
-        if LOOP.match(line) and (not line.endswith("{") or after.strip() != TICK):
+        if LOOP.search(line) and (not LOOP_LINE.fullmatch(line) or after.strip() != TICK):
             yield f"this loop doesn't start with {TICK} {line.strip()}"
 
 
