@@ -139,6 +139,7 @@ impl Error {
                 "a name can only have ASCII letters, digits and `_`",
         })
     }
+
     /// Some tokens are wrong wherever they stand, which says more than what was expected.
     /// `before` ends with the previous token, and `rest` starts with this one.
     pub(crate) fn at_token(self, found: TokenKind, before: &[u8], rest: &[u8]) -> Error {

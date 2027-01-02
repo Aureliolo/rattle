@@ -4,7 +4,7 @@
 """Tests for `cargo rattle fmt`.
 
 `rattle_format` is replaced by a stand-in that answers as the real one does (it rewrites the files that it
-is given, in place; it prints `error: FILE: line N: syntax error (..)` for one that it refuses; and it gives
+is given, in place; it prints `error: FILE: line N, column M: expected a pattern` for one that it refuses; and it gives
 back LF, with a carriage return left in each comment line), through `run_compiler`, the one place where the
 tools are started. The last class runs the real `rattle_format` when a folder with it is named by
 $RATTLE_FORMAT_FOLDER (the `rattle_format` of a package, beside a `rattle`), and is skipped otherwise.
@@ -55,8 +55,10 @@ class StandIn:
             self.saw.append(data)
             text = data.decode("utf-8")
             if "SYNTAX" in text:
-                line = next(n for n, row in enumerate(text.split("\n"), 1) if "SYNTAX" in row)
-                said.append("error: %s: line %d: syntax error (ExpectedPattern)" % (name, line))
+                before = text.partition("SYNTAX")[0]
+                line = before.count("\n") + 1
+                column = len(before.rpartition("\n")[2]) + 1
+                said.append(f"error: {name}: line {line}, column {column}: expected a pattern")
                 status = 1
                 continue
             rows = []
@@ -271,9 +273,9 @@ class Stdin(FmtBase):
         self.assertEqual(self.read(folder / "src/main.rt"), MESSY.encode())
 
     def test_a_syntax_error_prints_no_text_and_names_the_line(self):
-        code, out, err = self.feed(self.work, b"fn a() {}\nSYNTAX\n")
+        code, out, err = self.feed(self.work, b"fn a() {}\n  SYNTAX\n")
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("error: <stdin>: line 2: syntax error", err)
+        self.assertIn("error: <stdin>: line 2, column 3: expected a pattern", err)
 
     def test_mixed_line_ends_print_no_text(self):
         code, out, err = self.feed(self.work, b"fn a() {}\r\nfn b() {}\n")
@@ -343,7 +345,7 @@ class Refusals(FmtBase):
         code, _, err = self.fmt(folder)
         self.assertEqual(code, 1)
         self.assertEqual(self.read(folder / "src/broken.rt"), broken)
-        self.assertIn("error: src/broken.rt: line 3: syntax error", err)
+        self.assertIn("error: src/broken.rt: line 3, column 1: expected a pattern", err)
         self.assertEqual(self.read(folder / "src/main.rt"), NEAT.encode())
         self.assertEqual(self.read(folder / "src/z.rt"), NEAT.encode())
         self.assertNotIn(str(self.tmp), err.replace(str(folder), ""), "no scratch name reaches a message")
