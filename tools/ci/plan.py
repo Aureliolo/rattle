@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import compiler  # noqa: E402
+import readers  # noqa: E402
 import controls  # noqa: E402
 import stack_scope  # noqa: E402
 import shards  # noqa: E402
@@ -214,6 +215,10 @@ class Plan:
             return self.note(path, "scripts")
         if MATHLIB.match(path):
             self.mathlib = True
+        if path.endswith(".md") and path.startswith(("antt/", "stack/")) and not ANTT_DOCS.match(path) and not ANTT_BUILD.match(path):
+            read = self.readers.of(path)
+            if read is not None:
+                return self.add_prose(path, *read)
         if path.startswith("antt/"):
             return self.add_antt(path)
         if RATTLE_TOOLS.match(path):
@@ -244,6 +249,20 @@ class Plan:
         self.unknown.append(path)
         self.full.append(f"no rule for {path}")
         self.note(path, "unknown")
+
+    def add_prose(self, path, crates, stack):
+        """A Markdown file selects the crates that read it (readers.py) and nothing else."""
+        self.docs = True
+        self.antt_changed |= crates
+        self.stack_files += sorted(stack)
+        who = sorted(crates) + sorted(stack)
+        self.note(path, "prose, read by " + ", ".join(who) if who else "prose that no crate reads")
+
+    @property
+    def readers(self):
+        if not hasattr(self, "_readers"):
+            self._readers = readers.Readers(self.root, self.graph, self.stack_graph, crate_of)
+        return self._readers
 
     def add_antt(self, path):
         if ANTT_BUILD.match(path):
