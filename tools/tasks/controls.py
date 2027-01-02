@@ -65,7 +65,7 @@ CONTROLS = [
     (T + "bot.py", '        if "pull_request" in issue or self.is_bot(comment.get("user")) or', '        if "pull_request" in issue or',
      "test_bot", "test_bots_are_ignored_and_the_bot_cannot_answer_itself"),
     (T + "bot.py", "        if len(mine) >= allowed:\n            raise", "        if len(mine) > allowed:\n            raise",
-     "test_bot", "test_a_newcomer_holds_one_task_then_more_after_merged_pull_requests"),
+     "test_bot", "test_anyone_holds_as_many_tasks_as_the_limit_says_and_no_more"),
     (T + "bot.py", "        if holder:\n            if state and state.get(\"holder\") == holder and not rules.team(state) and self.free_on", "        if False:\n            if state and state.get(\"holder\") == holder and not rules.team(state) and self.free_on",
      "test_bot", ("test_a_taken_task_says_who_has_it_until_when_and_what_is_free", "test_two_claims_in_the_same_second_have_one_winner_whatever_order_the_runs_start_in")),
     (T + "bot.py", '        return [r["content"] for r in reactions if (r.get("user") or {}).get("login") == self.cfg["bot_login"]]', "        return []",

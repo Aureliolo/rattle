@@ -11,6 +11,7 @@ import rules
 
 CFG = rules.load_config()
 BOTNAME = CFG["bot_login"]
+LIMIT = rules.limit_for(0, False, CFG)
 
 
 class World(unittest.TestCase):
@@ -36,6 +37,13 @@ class World(unittest.TestCase):
     def task(self, title="A task", files=None, labels=("area: web", "size: small"), **kw):
         body = (f"Do the thing.\n\nFiles: {files}\n" if files else "Do the thing.\n")
         return self.g.add_issue(title, body, labels, **kw)
+
+    def fill(self, who, over):
+        """`who` claims as many tasks as the limit allows, and `over` more."""
+        ids = [self.task() for _ in range(LIMIT + over)]
+        for n in ids:
+            self.send(n, who, "/claim")
+        return ids
 
     def holder(self, n):
         return self.g.issues[n]["assignees"]
@@ -238,34 +246,28 @@ class Progress(World):
 
 
 class Limits(World):
-    def test_a_newcomer_holds_one_task_then_more_after_merged_pull_requests(self):
-        a, c, d = self.task(), self.task(), self.task()
-        self.send(a, "alice", "/claim")
-        self.send(c, "alice", "/claim")
-        self.assertEqual(self.holder(c), [])
-        self.assertIn("limit for you is 1", [t for t in self.says(c) if "limit" in t][0])
-        self.g.merged["alice"] = 1
-        self.send(c, "alice", "/claim")
-        self.assertEqual(self.holder(c), ["alice"])
-        self.send(d, "alice", "/claim")
-        self.assertEqual(self.holder(d), [], "two merged-pull-request tier holds two")
+    def test_anyone_holds_as_many_tasks_as_the_limit_says_and_no_more(self):
+        *ids, over = self.fill("alice", 1)
+        self.assertEqual([self.holder(n) for n in ids], [["alice"]] * LIMIT)
+        self.assertEqual(self.holder(over), [])
+        self.assertIn(f"limit for you is {LIMIT}", [t for t in self.says(over) if "limit" in t][0])
 
     def test_releasing_makes_room(self):
-        a, c = self.task(), self.task()
-        self.send(a, "alice", "/claim")
+        a, *_, c = self.fill("alice", 1)
+        self.assertEqual(self.holder(c), [])
         self.send(a, "alice", "/release")
         self.send(c, "alice", "/claim")
         self.assertEqual(self.holder(c), ["alice"])
 
     def test_a_member_has_a_higher_limit(self):
-        ids = [self.task() for _ in range(4)]
+        ids = [self.task() for _ in range(LIMIT + 1)]
         for n in ids:
             self.send(n, "maint", "/claim", assoc="MEMBER")
         self.assertTrue(all(self.holder(n) == ["maint"] for n in ids))
 
     def test_closed_tasks_do_not_count(self):
-        a, c = self.task(), self.task()
-        self.send(a, "alice", "/claim")
+        a, *_, c = self.fill("alice", 1)
+        self.assertEqual(self.holder(c), [])
         self.g.issues[a]["state"] = "closed"
         self.send(c, "alice", "/claim")
         self.assertEqual(self.holder(c), ["alice"])
@@ -392,10 +394,8 @@ class Teams(World):
         for n in ns:
             self.send(n, "bob", "/join the tests")
         self.assertEqual([("bob" in self.holder(n)) for n in ns], [True] * CFG["helps"] + [False])
-        own, more = self.task(), self.task()
-        self.send(own, "bob", "/claim")
-        self.assertEqual(self.holder(own), ["bob"], "helping twice leaves the one claim of a newcomer")
-        self.send(more, "bob", "/claim")
+        *own, more = self.fill("bob", 1)
+        self.assertEqual([self.holder(n) for n in own], [["bob"]] * LIMIT, "helping twice leaves all claims")
         self.assertEqual(self.holder(more), [])
 
     def led_by(self, who):
@@ -1263,15 +1263,18 @@ class Abuse(World):
         self.assertTrue(all("/split confirm" in " ".join(self.says(n)) for n in self.g.issues))
 
     def test_pull_requests_do_not_go_round_the_limit_of_claims(self):
-        ids = [self.task(f"T{i}") for i in range(4)]
+        ids = [self.task(f"T{i}") for i in range(LIMIT + 3)]
         for n in ids:
             self.g.issues[n]["participants"].add("mallory")
-        self.g.add_pr("mallory", " ".join(f"fixes #{n}" for n in ids))
+        # One text counts for five issues, so there are two.
+        for part in (ids[:4], ids[4:]):
+            self.g.add_pr("mallory", " ".join(f"fixes #{n}" for n in part))
         self.sweep()
-        self.assertEqual(sum(self.holder(n) == ["mallory"] for n in ids), 1, "one, as with /claim")
+        self.assertEqual(sum(self.holder(n) == ["mallory"] for n in ids), LIMIT, "as many as with /claim")
         self.g.members.add("maint")
-        more = [self.task(f"M{i}") for i in range(3)]
-        self.g.add_pr("maint", " ".join(f"fixes #{n}" for n in more))
+        more = [self.task(f"M{i}") for i in range(LIMIT + 1)]
+        for part in (more[:4], more[4:]):
+            self.g.add_pr("maint", " ".join(f"fixes #{n}" for n in part))
         self.sweep()
         self.assertTrue(all(self.holder(n) == ["maint"] for n in more), "a member has more room")
 
