@@ -43,19 +43,23 @@ fn initial(number: u64, frame: Frame) -> Vec<u8> {
 
 fn reply(output: &Output, number: u64) -> Frame {
     let packet = output.datagram.as_ref().unwrap();
+    let mut frames = open(packet, number, LOCAL, PEER);
+    assert_eq!(frames.len(), 1);
+    frames.remove(0)
+}
+
+fn open(packet: &[u8], number: u64, local: &[u8], peer: &[u8]) -> Vec<Frame> {
     let (Packet::Protected(h), len) = header::read(packet, 0).unwrap() else { panic!() };
     assert_eq!(len, packet.len());
     assert_eq!(h.kind, Kind::Initial);
-    assert_eq!(h.scid, LOCAL);
-    assert_eq!(h.dcid, PEER);
+    assert_eq!(h.scid, local);
+    assert_eq!(h.dcid, peer);
     assert!(h.token.is_empty());
     let (_, server) = protect::initial_keys(ORIGINAL);
     let unmasked = server.unmask(packet, h.number_at).unwrap();
     let opened = server.open(packet, &unmasked, None).unwrap();
     assert_eq!(opened.number, number);
-    let mut frames = frame::decode_all(&opened.payload, Kind::Initial, Side::Server).unwrap();
-    assert_eq!(frames.len(), 1);
-    frames.remove(0)
+    frame::decode_all(&opened.payload, Kind::Initial, Side::Server).unwrap()
 }
 
 fn ack(ranges: &[(u64, u64)]) -> Frame {
@@ -122,10 +126,10 @@ fn the_last_byte_of_credit_can_pay_for_the_tag() {
     let mut c = connection();
     let n = c.receive(&initial(0, Frame::Ping), 0).datagram.unwrap().len() as u64;
     c.credit = n - 1;
-    assert_eq!(c.send(c.ack()), Ok(None));
+    assert_eq!(c.send(c.ack(), 0), Ok(None));
     assert_eq!((c.credit, c.sent), (n - 1, 1));
     c.credit += 1;
-    assert_eq!(c.send(c.ack()).unwrap().unwrap().len() as u64, n);
+    assert_eq!(c.send(c.ack(), 0).unwrap().unwrap().len() as u64, n);
     assert_eq!((c.credit, c.sent), (0, 2));
 }
 
@@ -166,10 +170,19 @@ fn a_forgotten_packet_is_not_new_again() {
 fn the_initial_key_stops_at_the_seal_limit() {
     let mut c = connection();
     c.sent = (1 << 23) - 1;
-    assert_eq!(reply(&c.receive(&initial(0, Frame::Ping), 0), (1 << 23) - 1), ack(&[(0, 0)]));
+    assert_eq!(reply(&c.receive(&initial(0, Frame::Ping), 0), 0), ack(&[(0, 0)]));
     assert!(c.receive(&initial(1, Frame::Ping), 1).datagram.is_none());
     assert_eq!(c.end(), Some(End::Local(error(ErrorCode::AEAD_LIMIT_REACHED, 0))));
     assert_eq!(c.sent, 1 << 23);
+}
+
+#[test]
+fn a_number_past_16_bits_goes_out_whole() {
+    let mut c = connection();
+    for _ in 0..1 << 16 {
+        c.recovery.on_sent(Space::Initial, 40, Content::Free, 0);
+    }
+    assert_eq!(reply(&c.receive(&initial(0, Frame::Ping), 0), 1 << 16), ack(&[(0, 0)]));
 }
 
 #[test]
@@ -417,4 +430,397 @@ fn a_client_sends_its_own_parameters_only() {
         bytes[at] = name;
         closed(&mut connection(), 0, crypto(0, &bytes), ErrorCode::TRANSPORT_PARAMETER_ERROR, 0);
     }
+}
+
+const DEADLINE: u64 = 20_000_000;
+
+fn flight(bytes: &[u8]) -> ServerConnection {
+    let mut c = ServerConnection::new(ORIGINAL, LOCAL, DEADLINE).unwrap();
+    c.receive(&packet(0, ORIGINAL, PEER, Frame::Padding(1), 12_000), 0);
+    c.send_crypto(bytes);
+    c
+}
+
+fn next(c: &mut ServerConnection, now: u64, number: u64) -> Frame {
+    let bytes = c.transmit(now).unwrap();
+    assert_eq!(bytes.len(), 1200);
+    let mut frames = open(&bytes, number, &c.local, c.peer.as_ref().unwrap());
+    assert!(matches!(frames.as_slice(), [_, Frame::Padding(_)]));
+    frames.remove(0)
+}
+
+#[test]
+fn pieces_fit_with_the_longest_ids_and_offsets() {
+    let mut c = ServerConnection::new(ORIGINAL, &[1; 20], DEADLINE).unwrap();
+    let data: Vec<u8> = (0..2213).map(|i| i as u8).collect();
+    c.offset = 1 << 30;
+    c.send_crypto(&data);
+    assert!(c.transmit(0).is_none());
+    let mut bad = packet(0, ORIGINAL, &[2; 20], Frame::Ping, 1200);
+    bad[1199] ^= 1;
+    c.receive(&bad, 1);
+    assert!(c.transmit(1).is_none());
+    assert_eq!(c.end(), None);
+    c.receive(&packet(0, ORIGINAL, &[3; 20], Frame::Ping, 1200), 2);
+    for (i, piece) in data.chunks(1100).enumerate() {
+        assert_eq!(next(&mut c, 2, i as u64 + 1), crypto((1 << 30) + i * 1100, piece));
+    }
+    assert!(c.transmit(2).is_none());
+    c.receive(&packet(1, &[1; 20], &[3; 20], ack(&[(0, 3)]), 1200), 3);
+    assert!(c.kept.is_empty());
+    c.send_crypto(&[]);
+    c.send_crypto(b"more");
+    assert_eq!(next(&mut c, 4, 4), crypto((1 << 30) + data.len(), b"more"));
+    assert!(c.transmit(4).is_none());
+    assert_eq!(c.timer(), Some(1005));
+}
+
+#[test]
+fn each_loss_repeats_only_its_piece() {
+    for missing in 0..5 {
+        let mut c = flight(&[7; 5500]);
+        for i in 0..5 {
+            assert_eq!(next(&mut c, 0, i), crypto(i as usize * 1100, &[7; 1100]));
+        }
+        assert!(c.transmit(0).is_none());
+        let mut ranges = Vec::new();
+        if missing < 4 {
+            ranges.push((missing + 1, 4));
+        }
+        if missing > 0 {
+            ranges.push((0, missing - 1));
+        }
+        let bytes = initial(1, ack(&ranges));
+        assert!(c.receive(&bytes, 100_000).datagram.is_none());
+        c.receive(&bytes, 100_001);
+        c.receive(&initial(2, ack(&ranges)), 100_002);
+        // Packet threshold, time threshold (9/8 RTT), or a tail probe (3 RTT).
+        let at = match missing {
+            0 | 1 => 100_002,
+            2 | 3 => 112_500,
+            _ => 300_000,
+        };
+        if missing >= 2 {
+            assert_eq!(c.timer(), Some(at));
+            assert!(c.transmit(at - 1).is_none());
+            c.on_timeout(at);
+        }
+        assert_eq!(next(&mut c, at, 5), crypto(missing as usize * 1100, &[7; 1100]));
+        assert!(c.transmit(at).is_none());
+        c.receive(&initial(3, ack(&[(5, 5)])), at + 100_000);
+        assert!(c.kept.is_empty() && c.due.is_empty());
+        assert_eq!(c.recovery.congestion.in_flight(), 0);
+        assert!(c.transmit(at + 100_000).is_none());
+        assert_eq!(c.timer(), Some(DEADLINE));
+    }
+}
+
+#[test]
+fn a_late_ack_still_settles_a_lost_piece() {
+    for repeat in [false, true] {
+        let mut c = flight(&[9; 4400]);
+        for i in 0..4 {
+            next(&mut c, 0, i);
+        }
+        c.receive(&initial(2, ack(&[(1, 3)])), 100_000);
+        assert!(c.due.contains(&0));
+        if repeat {
+            assert_eq!(next(&mut c, 100_000, 4), crypto(0, &[9; 1100]));
+        }
+        let at = if repeat { 400_000 } else { 100_001 };
+        c.on_timeout(at);
+        c.receive(&initial(1, ack(&[(0, 0)])), at);
+        assert!(c.kept.is_empty() && c.due.is_empty());
+        if repeat {
+            // The second copy is still in flight. The probe for it has no data left to send.
+            assert_eq!(next(&mut c, at, 5), Frame::Ping);
+            assert_eq!(c.timer(), Some(1_000_000));
+            // A new ACK for just the PING cancels the next probe.
+            c.on_timeout(1_000_000);
+            c.receive(&initial(3, ack(&[(5, 5)])), 1_000_000);
+        }
+        assert!(c.transmit(1_000_000).is_none());
+        assert_eq!(c.timer(), Some(DEADLINE));
+    }
+}
+
+#[test]
+fn a_late_ack_leaves_a_due_probe_to_the_next_piece() {
+    let mut c = flight(&[7; 5500]);
+    for i in 0..5 {
+        next(&mut c, 0, i);
+    }
+    c.receive(&initial(1, ack(&[(1, 3)])), 100_000);
+    assert_eq!(next(&mut c, 100_000, 5), crypto(0, &[7; 1100]));
+    assert_eq!(c.timer(), Some(400_000));
+    // The ACK for the first copy of piece 0 comes when the last piece needs a probe.
+    c.receive(&initial(2, ack(&[(0, 0)])), 400_000);
+    assert_eq!(next(&mut c, 400_000, 6), crypto(4400, &[7; 1100]));
+    assert!(c.transmit(400_000).is_none());
+    assert_eq!(c.timer(), Some(1_000_000));
+}
+
+#[test]
+fn probes_double_until_the_deadline() {
+    let mut c = flight(&[4; 3300]);
+    for i in 0..3 {
+        next(&mut c, 0, i);
+    }
+    // Starting at 333 + 4 * 166.5 ms. Each wait starts at the last send. The
+    // second wakeup is late by more than two such waits and doubles once too.
+    for (at, woken, number) in [(999_000, 999_000, 3), (2_997_000, 9_000_000, 5), (12_996_000, 12_996_000, 7)] {
+        assert_eq!(c.timer(), Some(at));
+        c.on_timeout(at - 1);
+        assert!(c.transmit(at - 1).is_none());
+        c.on_timeout(woken);
+        assert_eq!(next(&mut c, woken, number), crypto(0, &[4; 1100]));
+        assert_eq!(next(&mut c, woken, number + 1), crypto(1100, &[4; 1100]));
+        assert!(c.transmit(woken).is_none());
+    }
+    assert_eq!(c.recovery.congestion.in_flight(), 9 * 1200);
+    assert_eq!(c.timer(), Some(DEADLINE));
+    c.on_timeout(DEADLINE);
+    assert_eq!(c.end(), Some(End::Timeout));
+    assert!(c.transmit(DEADLINE).is_none());
+}
+
+#[test]
+fn only_a_new_ack_cancels_pending_probes() {
+    let mut c = flight(&[3; 3300]);
+    for i in 0..3 {
+        next(&mut c, 0, i);
+    }
+    // The timer and an ACK arrive together. The other pieces still wait.
+    c.receive(&initial(1, ack(&[(0, 0)])), 999_000);
+    assert!(c.transmit(999_000).is_none());
+    assert_eq!(c.timer(), Some(2_997_000));
+    c.receive(&initial(2, ack(&[(0, 0)])), 2_997_000);
+    assert_eq!(next(&mut c, 2_997_000, 3), crypto(1100, &[3; 1100]));
+    c.receive(&initial(3, ack(&[(1, 1)])), 2_997_001);
+    assert!(c.transmit(2_997_001).is_none());
+    assert_eq!(c.kept.len(), 1);
+}
+
+#[test]
+fn credit_counts_the_ack_and_stops_the_probe_timer() {
+    let mut c = ServerConnection::new(ORIGINAL, LOCAL, DEADLINE).unwrap();
+    let bytes = initial(0, Frame::Ping);
+    let reply = c.receive(&bytes, 0).datagram.unwrap();
+    let mut sent = reply.len();
+    c.send_crypto(&[1; 5500]);
+    for i in 0..2 {
+        assert_eq!(next(&mut c, 0, i + 1), crypto(i as usize * 1100, &[1; 1100]));
+        sent += 1200;
+        assert_eq!(sent + c.credit as usize, 3600);
+    }
+    assert!(c.transmit(0).is_none());
+    assert_eq!((c.sent, c.timer()), (3, Some(DEADLINE)));
+    // A repeat brings credit but earns no second ACK. The old timer is overdue.
+    assert!(c.receive(&bytes, 3_000_000).datagram.is_none());
+    assert_eq!(c.timer(), Some(999_000));
+    c.on_timeout(3_000_000);
+    assert!(c.timer().unwrap() > 3_000_000);
+    for (i, offset) in [0, 1100, 2200].into_iter().enumerate() {
+        assert_eq!(next(&mut c, 3_000_000, 3 + i as u64), crypto(offset, &[1; 1100]));
+        sent += 1200;
+        assert_eq!(sent + c.credit as usize, 7200);
+    }
+    assert!(c.transmit(3_000_000).is_none());
+    assert_eq!(c.timer(), Some(DEADLINE));
+    c.receive(&initial(1, ack(&[(0, 5)])), 3_100_000);
+    assert_eq!(c.recovery.congestion.window(), 12_000);
+    assert_eq!(next(&mut c, 3_100_000, 6), crypto(3300, &[1; 1100]));
+}
+
+#[test]
+fn a_datagram_that_does_not_open_still_restarts_the_timer() {
+    let mut c = ServerConnection::new(ORIGINAL, LOCAL, DEADLINE).unwrap();
+    c.receive(&initial(0, Frame::Ping), 0);
+    c.send_crypto(&[1; 2200]);
+    while c.transmit(0).is_some() {}
+    assert_eq!(c.timer(), Some(DEADLINE));
+    let mut bad = initial(1, Frame::Ping);
+    bad[1199] ^= 1;
+    // It brings credit all the same, and the probe is overdue.
+    assert!(c.receive(&bad, 3_000_000).datagram.is_none());
+    assert_eq!(c.timer(), Some(999_000));
+    assert!(c.transmit(3_000_000).is_some());
+}
+
+#[test]
+fn credit_must_cover_the_whole_padded_packet() {
+    for credit in [1199, 1200, 1201, 2399, 2400] {
+        let mut c = flight(b"one");
+        c.credit = credit;
+        if credit < 1200 {
+            assert!(c.transmit(0).is_none());
+            assert_eq!((c.sent, c.credit, c.recovery.congestion.in_flight()), (0, 1199, 0));
+            c.credit += 1;
+        }
+        assert_eq!(next(&mut c, 1, 0), crypto(0, b"one"));
+        assert_eq!(c.credit, credit.max(1200) - 1200);
+        assert_eq!(c.timer(), Some(if credit == 2400 { 999_001 } else { DEADLINE }));
+    }
+}
+
+#[test]
+fn the_window_limits_data_but_not_probes() {
+    let mut c = flight(&[5; 12100]);
+    for number in 0..10 {
+        next(&mut c, 0, number);
+    }
+    assert!(c.transmit(0).is_none());
+    assert_eq!(c.recovery.congestion.in_flight(), 12_000);
+    c.on_timeout(999_000);
+    assert_eq!(next(&mut c, 999_000, 10), crypto(0, &[5; 1100]));
+    assert_eq!(next(&mut c, 999_000, 11), crypto(1100, &[5; 1100]));
+    assert!(c.transmit(999_000).is_none());
+    assert_eq!(c.recovery.congestion.in_flight(), 14_400);
+    c.receive(&initial(1, ack(&[(0, 1)])), 1_000_000);
+    assert_eq!(c.recovery.congestion.window(), 14_400);
+    assert_eq!(next(&mut c, 1_000_000, 12), crypto(11000, &[5; 1100]));
+    assert!(c.transmit(1_000_000).is_none());
+    c.receive(&initial(2, ack(&[(2, 12)])), 1_100_000);
+    assert_eq!(c.recovery.congestion.window(), 14_400);
+    assert!(c.kept.is_empty());
+}
+
+#[test]
+fn every_end_stops_pending_data() {
+    let mut c = flight(b"pending");
+    assert!(c.transmit(DEADLINE).is_none());
+    assert_eq!(c.end(), Some(End::Timeout));
+    let mut c = flight(b"pending");
+    c.sent = 1 << 23;
+    assert!(c.transmit(0).is_none());
+    assert_eq!(c.end(), Some(End::Local(error(ErrorCode::AEAD_LIMIT_REACHED, 0))));
+    let close = Frame::Close { code: ErrorCode::NO_ERROR, frame_type: 0, reason: Vec::new() };
+    let counts = frame::EcnCounts { ect0: 0, ect1: 0, ce: 1 };
+    let invalid = Frame::Ack { ranges: vec![(0, 0)], delay: 0, ecn: Some(counts) };
+    for frame in [close, invalid] {
+        let mut c = flight(b"pending");
+        let out = c.receive(&initial(1, frame), 1);
+        if c.end() == Some(End::Peer(ErrorCode::NO_ERROR)) {
+            assert!(out.datagram.is_none());
+        } else {
+            let code = ErrorCode::PROTOCOL_VIOLATION;
+            assert_eq!(reply(&out, 0), Frame::Close { code, frame_type: 3, reason: Vec::new() });
+            assert_eq!(c.end(), Some(End::Local(error(code, 3))));
+        }
+        c.send_crypto(b"later");
+        assert_eq!(c.kept.len(), 1);
+        assert!(c.transmit(2).is_none());
+        assert_eq!(c.timer(), None);
+    }
+}
+
+// Both directions lose, delay, reorder and duplicate datagrams. Each arrival
+// at the client earns an ACK, which has to travel the same path back.
+#[test]
+fn the_whole_flight_arrives_on_a_bad_path() {
+    let mut random = crate::tests::Numbers(0x9e37_79b9_7f4a_7c15);
+    let data: Vec<u8> = (0..2401).map(|i| i as u8).collect();
+    let first = initial(0, Frame::Padding(1));
+    for round in 0..200 {
+        let drop = [0, 5, 30, 70][round % 4];
+        let mut path = BTreeSet::new();
+        let mut c = ServerConnection::new(ORIGINAL, LOCAL, 1 << 60).unwrap();
+        c.receive(&first, 0);
+        c.send_crypto(&data);
+        let mut got = vec![0; data.len()];
+        let (mut now, mut sent, mut received, mut client) = (0, 0, 1200, 0);
+        for _ in 0..1000 {
+            let mut queue = |path: &mut BTreeSet<_>, now, to_server, number, bytes: Vec<u8>| {
+                if random.below(100) >= drop {
+                    for _ in 0..=random.below(2) {
+                        path.insert((now + 10_000 + random.below(30_000) as u64, to_server, number, bytes.clone()));
+                    }
+                }
+            };
+            while let Some(bytes) = c.transmit(now) {
+                assert_eq!(bytes.len(), 1200);
+                assert_eq!(c.sent, sent + 1);
+                queue(&mut path, now, false, sent, bytes);
+                sent += 1;
+                assert!(sent * 1200 <= 3 * received);
+            }
+            assert_eq!(c.credit, 3 * received - sent * 1200);
+            if now == 0 {
+                // The first datagram earned exactly three full packets.
+                assert_eq!(sent, 3);
+            }
+            if c.kept.is_empty() {
+                break;
+            }
+            // Until the server validates the address the client must keep
+            // sending even if nothing arrives (RFC 9002 section 6.2.2.1).
+            if path.is_empty() && c.timer() == Some(c.deadline) {
+                queue(&mut path, now, true, 0, first.clone());
+                if path.is_empty() {
+                    continue;
+                }
+            }
+            let timer = c.timer().unwrap();
+            if path.first().is_none_or(|it| it.0 > timer) {
+                now = timer;
+                c.on_timeout(now);
+                continue;
+            }
+            let (at, to_server, number, bytes) = path.pop_first().unwrap();
+            if to_server {
+                received += bytes.len() as u64;
+                assert!(c.receive(&bytes, at).datagram.is_none());
+            } else {
+                let frames = open(&bytes, number, LOCAL, PEER);
+                match &frames[..] {
+                    [Frame::Crypto { offset, data }, Frame::Padding(_)] => {
+                        let start = *offset as usize;
+                        got[start..start + data.len()].copy_from_slice(data);
+                    }
+                    [Frame::Ping, Frame::Padding(_)] => {}
+                    _ => panic!(),
+                }
+                client += 1;
+                queue(&mut path, at, true, client, initial(client, ack(&[(number, number)])));
+            }
+            now = at;
+        }
+        assert!(c.kept.is_empty(), "round {round}");
+        assert_eq!(got, data);
+    }
+}
+
+#[test]
+fn the_history_for_late_acks_is_bounded() {
+    let mut c = flight(b"one");
+    c.deadline = 40_000_000;
+    for i in 0..65 {
+        let now = i * 400_000;
+        assert_eq!(next(&mut c, now, 2 * i), crypto(0, b"one"));
+        // ACK just the later ACK-only packet. No RTT sample, so the loss
+        // threshold stays at 9/8 of 333 ms.
+        let number = 2 * i + 1;
+        c.receive(&initial(number, Frame::Ping), now);
+        c.receive(&initial(number + 1, ack(&[(number, number)])), now + 400_000);
+    }
+    assert_eq!((c.lost.len(), c.carried.len()), (64, 64));
+    assert_eq!(c.carried.keys().next(), Some(&2));
+    c.receive(&initial(131, ack(&[(2, 2)])), 26_000_000);
+    assert!(c.transmit(26_000_000).is_none());
+    assert!(c.kept.is_empty());
+}
+
+#[test]
+fn initial_acks_ignore_delay_and_ecn() {
+    let mut c = flight(b"first");
+    next(&mut c, 0, 0);
+    c.receive(&initial(1, ack(&[(0, 0)])), 100_000);
+    c.send_crypto(b"second");
+    next(&mut c, 100_000, 1);
+    assert!(c.transmit(100_000).is_none());
+    let counts = frame::EcnCounts { ect0: 0, ect1: 0, ce: 1 };
+    let frame = Frame::Ack { ranges: vec![(1, 1)], delay: 5000, ecn: Some(counts) };
+    c.receive(&initial(2, frame), 280_000);
+    assert_eq!(c.recovery.rtt().smoothed, 110_000);
+    assert_eq!(c.recovery.congestion.window(), 12_000);
 }

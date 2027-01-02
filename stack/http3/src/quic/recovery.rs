@@ -13,7 +13,7 @@ use super::Side;
 use super::congestion::Congestion;
 use super::error::{ErrorCode, TransportError};
 use super::frame::Frame;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A packet is lost when one sent this many later has arrived.
 pub const PACKET_THRESHOLD: u64 = 3;
@@ -122,6 +122,12 @@ impl Rtt {
 struct Packets {
     next: u64,
     waiting: BTreeMap<u64, Sent>,
+    // The peer need never acknowledge these. Keep only the last 64 sent, because
+    // a stranger can make a server send them. The price: an ACK gives no RTT
+    // sample if its largest number is forgotten. For example, one packet that
+    // asks for an ACK goes out, then 65 with only an ACK, and the peer
+    // acknowledges the first two. Solve this before 1-RTT packets come here.
+    free: VecDeque<u64>,
     largest_acked: Option<u64>,
     last_ack_eliciting: u64,
     /// When the next packet is lost if nothing arrives.
@@ -256,6 +262,10 @@ impl Recovery {
         packets.waiting.insert(number, Sent { number, time: now, size, content, order: self.sent_count });
         self.sent_count += 1;
         if content == Content::Free {
+            packets.free.push_back(number);
+            if packets.free.len() > 64 {
+                packets.waiting.remove(&packets.free.pop_front().unwrap());
+            }
             return;
         }
         if content == Content::AckEliciting {
@@ -284,6 +294,7 @@ impl Recovery {
         let Some(largest) = largest.filter(|it| *it < packets.next && ranges.iter().all(|it| it.0 <= it.1)) else {
             return Err(TransportError { code: ErrorCode::PROTOCOL_VIOLATION, frame_type: 0x02 });
         };
+        let is_new = packets.largest_acked < Some(largest);
         packets.largest_acked = packets.largest_acked.max(Some(largest));
         // A range may be 2^62 wide, so only the packets that wait are looked at.
         let mut acked: Vec<Sent> =
@@ -293,20 +304,25 @@ impl Recovery {
         if space == Space::Handshake {
             self.is_handshake_acked = true;
         }
-        let Some(newest) = acked.last().copied() else {
+        let newest = acked.last().copied();
+        // A new largest number that no longer waits is one that `on_sent` has
+        // forgotten. It still shows which older packets are lost.
+        if newest.is_none() && !is_new {
             return Ok(Outcome::default());
-        };
+        }
         for it in &acked {
             packets.waiting.remove(&it.number);
             self.acked.insert(it.order);
         }
-        if newest.number == largest && acked.iter().any(|it| it.content == Content::AckEliciting) {
-            let delay = if self.is_confirmed { delay.min(self.max_ack_delay) } else { delay };
-            self.rtt.update(now.saturating_sub(newest.time), delay, now);
-        }
-        if let Some(ce) = ce.filter(|it| *it > self.ce[space as usize]) {
-            self.ce[space as usize] = ce;
-            self.congestion.on_congestion(newest.time, now);
+        if let Some(newest) = newest {
+            if newest.number == largest && acked.iter().any(|it| it.content == Content::AckEliciting) {
+                let delay = if self.is_confirmed { delay.min(self.max_ack_delay) } else { delay };
+                self.rtt.update(now.saturating_sub(newest.time), delay, now);
+            }
+            if let Some(ce) = ce.filter(|it| *it > self.ce[space as usize]) {
+                self.ce[space as usize] = ce;
+                self.congestion.on_congestion(newest.time, now);
+            }
         }
         let lost = self.take_lost(space, now);
         for it in acked.iter().filter(|it| it.content != Content::Free) {
@@ -344,6 +360,7 @@ impl Recovery {
     /// 0-RTT: nothing sent in it can be acknowledged any more.
     pub fn discard(&mut self, space: Space, now: u64) {
         let packets = &mut self.spaces[space as usize];
+        packets.free.clear();
         for it in std::mem::take(&mut packets.waiting).into_values().filter(|it| it.content != Content::Free) {
             self.congestion.forget(it.size);
         }

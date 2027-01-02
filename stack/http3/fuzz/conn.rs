@@ -24,7 +24,8 @@ pub extern "C" fn LLVMFuzzerTestOneInput(data: *const u8, size: usize) -> i32 {
     // SAFETY: libFuzzer gives `size` readable bytes at `data`, or a size of 0.
     let mut input = if size == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(data, size) } };
     let (client, server) = protect::initial_keys(ORIGINAL);
-    let mut c = ServerConnection::new(ORIGINAL, LOCAL, 1000).unwrap();
+    let mut c = ServerConnection::new(ORIGINAL, LOCAL, 20_000_000).unwrap();
+    let flight: Vec<u8> = (0..2500).map(|i| i as u8).collect();
     let (mut now, mut number, mut sent) = (0, 0u64, 0u64);
     let (mut received, mut sent_bytes) = (0, 0);
     let (mut handed, mut datagram) = (false, Vec::new());
@@ -54,7 +55,7 @@ pub extern "C" fn LLVMFuzzerTestOneInput(data: *const u8, size: usize) -> i32 {
         if datagram.len() < 1200 {
             datagram.resize(1200, 0);
         }
-        now += *late as u64 / 16;
+        now += *late as u64 * 10_000;
         let was_over = c.end().is_some();
         let output = c.receive(&datagram, now);
         received += datagram.len();
@@ -64,8 +65,14 @@ pub extern "C" fn LLVMFuzzerTestOneInput(data: *const u8, size: usize) -> i32 {
             assert!(!handed && c.end().is_none() && output.datagram.is_some());
             assert!(hello.message.as_bytes().len() <= 16 * 1024);
             handed = true;
+            c.send_crypto(&flight);
         }
-        if let Some(reply) = output.datagram {
+        if c.timer().is_some_and(|at| at <= now) {
+            c.on_timeout(now);
+            assert!(c.timer().is_none_or(|at| at > now));
+        }
+        let mut immediate = output.datagram;
+        while let Some(reply) = immediate.take().or_else(|| c.transmit(now)) {
             sent += 1;
             sent_bytes += reply.len();
             assert!(sent_bytes <= 3 * received);
@@ -75,13 +82,25 @@ pub extern "C" fn LLVMFuzzerTestOneInput(data: *const u8, size: usize) -> i32 {
             let opened = server.open(&reply, &unmasked, sent.checked_sub(2)).unwrap();
             assert_eq!(opened.number, sent - 1);
             let frames = frame::decode_all(&opened.payload, Kind::Initial, Side::Server).unwrap();
+            assert!(reply.len() <= 1200);
+            assert_eq!(reply.len() == 1200, frames[0].is_ack_eliciting());
             match &frames[..] {
                 [Frame::Ack { ranges, .. }] => assert!(ranges.len() <= 64 && c.end().is_none()),
                 [Frame::Close { .. }] => assert!(c.end().is_some()),
+                [Frame::Crypto { offset, data }, Frame::Padding(_)] => {
+                    assert!(handed && c.end().is_none() && !data.is_empty());
+                    let start = *offset as usize;
+                    assert_eq!(data, &flight[start..start + data.len()]);
+                }
+                [Frame::Ping, Frame::Padding(_)] => assert!(handed && c.end().is_none()),
                 other => panic!("{other:?}"),
             }
         }
         assert_eq!(c.timer().is_some(), c.end().is_none());
+        assert!(c.timer().is_none_or(|at| at > now));
+        if c.end().is_some() {
+            assert!(c.transmit(now).is_none());
+        }
     }
     0
 }
