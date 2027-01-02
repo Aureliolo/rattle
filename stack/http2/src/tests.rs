@@ -1448,6 +1448,51 @@ fn a_request_is_not_left_out_after_its_reset_was_told() {
 }
 
 #[test]
+fn after_go_away_a_new_stream_is_refused_and_no_later_goaway_names_it() {
+    let mut client = Client { enc: Encoder::new(false), dec: Decoder::new(4096, 1 << 20) };
+    let mut server = ready(Config::default(), Vec::new());
+    assert_eq!(server.recv(&enc(&[open_post(&mut client, 1)])).len(), 1);
+    server.go_away();
+    assert_eq!(frames_of(&server.take_output()), [goaway(ErrorCode::NO_ERROR, 1)]);
+
+    // A late request with a body: no event, and its bytes come back to the connection's window.
+    let late = [open_post(&mut client, 3), Frame::Data { stream: 3, end_stream: true, data: vec![7; 10] }];
+    assert_eq!(server.recv(&enc(&late)), []);
+    let sent = frames_of(&server.take_output());
+    assert_eq!(sent, [
+        Frame::RstStream { stream: 3, code: ErrorCode::REFUSED_STREAM },
+        Frame::WindowUpdate { stream: 0, increment: 10 },
+    ]);
+
+    server.go_away();
+    assert_eq!(frames_of(&server.take_output()), [goaway(ErrorCode::NO_ERROR, 1)]);
+    // An even stream is a connection error still, and its GOAWAY names the same last stream.
+    assert_eq!(server.recv(&enc(&[open_post(&mut client, 4)])), []);
+    assert_eq!(frames_of(&server.take_output()), [goaway(ErrorCode::PROTOCOL_ERROR, 1)]);
+    assert!(server.is_closed());
+}
+
+#[test]
+fn a_stream_refused_after_go_away_still_keeps_the_header_tables_in_step() {
+    let mut client = Client { enc: Encoder::new(false), dec: Decoder::new(4096, 1 << 20) };
+    let mut server = ready(Config::default(), Vec::new());
+    let first = open_post(&mut client, 1);
+    assert_eq!(server.recv(&enc(&[first])).len(), 1);
+    server.go_away();
+    server.take_output();
+
+    // The late block puts a field into the table; the trailers of stream 1 then name it by its index.
+    let late = client.block(&[("x-token", "a value that goes into the table")]);
+    let kept = client.block(&[("x-token", "a value that goes into the table")]);
+    assert!(kept.len() < late.len(), "the second block is an index");
+    let headers = |stream, block| Frame::Headers { stream, end_stream: true, end_headers: true, priority: None, block };
+    let events = server.recv(&enc(&[headers(3, late), headers(1, kept)]));
+    let trailers = heads(&[("x-token", "a value that goes into the table")]);
+    assert_eq!(events, [Event::Trailers { stream: 1, headers: trailers }]);
+    assert!(!server.is_closed());
+}
+
+#[test]
 fn trailers_that_cross_a_reset_of_ours_are_ignored() {
     // RFC 9113 section 5.1: what the client sent before it saw the RST_STREAM is no connection error.
     let mut client = Client::new();
