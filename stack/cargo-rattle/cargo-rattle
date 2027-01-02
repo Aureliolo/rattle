@@ -14507,8 +14507,9 @@ _ONE_OF_THE_VALUES = re.compile(r"\(result \u2261 self\) \u228e \(result \u2261 
                                 r"\(result \u2261 first\) \u228e \(result \u2261 second\)")
 _NUMBER = r"(?:0[xob][0-9a-fA-F_]+|[0-9][0-9_]*)"
 # `6.min(`, `(-6).max(`, and `min(6, a)` or `cmp::min(a, 6)`: not `6u64.min(`, `x.0.min(`, `value.min(` or `helpers::min(6, a)`.
-_ON_A_LITERAL = re.compile(r"(?<![\w.])(?:%s|\(\s*-\s*%s\s*\))\.(?P<method>min|max|clamp)\(" % (_NUMBER, _NUMBER))
-_OF_A_LITERAL = re.compile(r"(?<![\w.:])(?<!fn )(?:(?:(?:core|std)::)?cmp::)?(?P<function>min|max)\("
+# The end of a range counts: `0..6.min(a)`.
+_ON_A_LITERAL = re.compile(r"(?:(?<![\w.])|(?<=\.\.))(?:%s|\(\s*-\s*%s\s*\))\.(?P<method>min|max|clamp)\(" % (_NUMBER, _NUMBER))
+_OF_A_LITERAL = re.compile(r"(?:(?<![\w.:])|(?<=\.\.))(?<!fn )(?:(?:(?:core|std)::)?cmp::)?(?P<function>min|max)\("
                            r"(?:\s*-?%s\s*,[^()\n]*|[^(),\n]*,\s*-?%s\s*)\)" % (_NUMBER, _NUMBER))
 
 
