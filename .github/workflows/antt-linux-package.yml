@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-22.04-arm
     timeout-minutes: 90
     permissions:
       contents: read
@@ -64,7 +64,7 @@ jobs:
           bin="$SOURCE_ROOT/antt/target/release"
           export NOTES="$RUNNER_TEMP/build.txt"
           {
-            echo "Built on ubuntu-24.04-arm ($ImageOS $ImageVersion)."
+            echo "Built on ubuntu-22.04-arm ($ImageOS $ImageVersion)."
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
             sed 's/^/    /' "$RUNNER_TEMP/rustc.txt"

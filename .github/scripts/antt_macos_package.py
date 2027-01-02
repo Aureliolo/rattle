@@ -91,7 +91,11 @@ def linux_glibc(bindir):
         if not needs:
             sys.exit(f"{exe} names no glibc version")
         versions.extend(needs)
-    return max(versions, key=lambda v: tuple(map(int, v.split("."))))
+    required = max(tuple(map(int, v.split("."))) for v in versions)
+    version = ".".join(map(str, required))
+    if required > (2, 35):
+        sys.exit(f"the ARM64 package needs glibc {version}; the limit is 2.35")
+    return version
 
 
 def pack(bindir, outdir, target="aarch64-macos"):
