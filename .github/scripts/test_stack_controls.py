@@ -404,7 +404,8 @@ class WhatTestShBuilds(unittest.TestCase):
         self.left_out("csv has 2 tests, and its run ended with no result", "csv", LEFT_OUT="the result csv")
 
     def test_a_test_program_that_never_starts_is_an_error(self):
-        self.plant('      "$out/$name-tests" -q\n', '      [ "$name" = csv ] || "$out/$name-tests" -q\n')
+        run = '      "$out/$name-tests" "${test_args[@]}"\n'
+        self.plant(run, '      [ "$name" = csv ] || ' + run.lstrip())
         self.left_out("csv has 2 tests, and its run ended with no result")
 
     def test_a_lost_log_is_an_error(self):
@@ -645,6 +646,33 @@ class RunPassesTheChangedFolder(unittest.TestCase):
             module.subprocess.run, module.run, sys.argv = real_run, real_control, real_argv
         # (the one that was interrupted, and at most one that the worker had already taken up)
         self.assertLessEqual(len(started), 2)
+
+class TheCopiesOfStack(unittest.TestCase):
+    def test_the_links_that_bazel_leaves_are_not_followed(self):
+        module, copied = load_controls(), []
+
+        with tempfile.TemporaryDirectory() as top:
+            top = Path(top)
+            for folder in ("stack/ui", "outputs"):
+                (top / folder).mkdir(parents=True)
+            (top / "stack/ui/a.rs").write_text("let a = 1;")
+            (top / "outputs/core.theorem").write_text("large")
+            for link in ("stack/bazel-bin", "stack/ui/bazel-out"):
+                (top / link).symlink_to(top / "outputs", target_is_directory=True)
+
+            def build(command, env, **kwargs):
+                work = Path(command[0]).parent
+                for at, _, files in os.walk(work):
+                    copied.extend(Path(at, name).relative_to(work).as_posix() for name in files)
+                return subprocess.CompletedProcess(command, 1, "", "enough")
+
+            with mock.patch.object(module, "STACK", str(top / "stack")), \
+                    mock.patch.object(module, "CONTROLS", [("ui", "ui/a.rs", "a = 1", "a = 2", "a_test")]), \
+                    mock.patch.object(module.subprocess, "run", build), mock.patch.object(sys, "argv", ["controls.py"]), \
+                    mock.patch.dict(os.environ, STACK_JOBS="1"), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(module.main(), 1)
+        self.assertEqual(copied, ["ui/a.rs"])
+
 
 if __name__ == "__main__":
     unittest.main()

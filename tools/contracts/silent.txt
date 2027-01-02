@@ -138,6 +138,49 @@ core::iter::traits::<MutDyn<'_, D> as ExactSizeIterator>::len: result
 core::iter::traits::<MutDyn<'_, D> as Iterator>::next: result, self
 core::iter::traits::DynDoubleEndedIterator::next_back: result
 core::iter::traits::DynExactSizeIterator::len: result
+core::lang::rust::bounds::LooseRangeBounds::contains: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::functions::max_by_key: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::functions::min_by_key: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::<Peeking<I, T>>::next_if_eq: result, self  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::cmp: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::eq: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::ge: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::gt: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::is_sorted: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::is_sorted_by_key: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::le: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::lt: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::max: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::max_by_key: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::min: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::min_by_key: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::ne: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::iterators::LooseIterator::partial_cmp: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::ranges::<Range<T>>::contains: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::ranges::<Range<T>>::is_empty: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::ranges::<RangeFrom<T>>::contains: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::ranges::<RangeTo<T>>::contains: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::ranges::<RangeToInclusive<T>>::contains: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::slices::<RefSlice<'a, T>>::contains: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::slices::<RefSlice<'a, T>>::is_sorted: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::slices::<RefSlice<'a, T>>::is_sorted_by_key: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LooseBuildHasher::hash_one: result  # no model of the user-supplied hasher state
+core::lang::rust::traits::LooseHash::hash: state  # no model of the user-supplied hasher state
+core::lang::rust::traits::LooseHash::hash_slice: state  # no model of the user-supplied hasher state
+core::lang::rust::traits::LooseOrd::cmp: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LooseOrd::cmp_in_bulk: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialEq::contains_in_bulk: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialEq::eq: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialEq::eq_in_bulk: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialEq::ne: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialOrd::ge: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialOrd::gt: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialOrd::le: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialOrd::lt: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialOrd::partial_cmp: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::LoosePartialOrd::partial_cmp_in_bulk: result  # the Rust dialect gives no laws for the comparison
+core::lang::rust::traits::hash_one: result  # no model of the user-supplied hasher state
+core::lang::rust::traits::hash_with: result  # no model of the user-supplied hasher state
 core::mem::discriminant::discriminant: result
 core::mem::maybe_uninit::<MaybeUninit<T>>::as_ptr: result
 core::mem::unproved::<ManuallyDrop<T>>::drop: slot
@@ -582,6 +625,200 @@ std::io::util::empty: result
 std::io::util::sink: result
 std::io::vectored::slices::either_slice!::<$Slice<'_> as Debug>::fmt: result, f
 std::io::vectored::slices::either_slice!::<$Slice<'a>>::advance_slices: buffers
+std::lang::rust::borrow::Borrow::borrow: result  # the trait does not yet relate the projection to its owner
+std::lang::rust::borrow::BorrowMut::borrow_mut: result, self  # the trait does not yet relate the projection to its owner
+std::lang::rust::borrow::BorrowMutSlice::borrow_mut: result, self  # the trait does not yet relate the projection to its owner
+std::lang::rust::borrow::BorrowSlice::borrow: result  # the trait does not yet relate the projection to its owner
+std::lang::rust::borrow::borrowed_as_text!::<$owner as BorrowStr>::borrow: result  # the trait does not yet relate the projection to its owner
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::cmp: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::eq: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::ge: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::gt: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::le: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::lt: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::ne: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::by_name::compared_by_name!::<$Ref<'_>>::partial_cmp: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::collections::binary_heap::<&'a BinaryHeap<T> as IntoIterator>::into_iter: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T> as Extend<&'a T>>::extend: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T> as Extend<T>>::extend: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T> as From<Vec<T>>>::from: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T> as From<[T; N]>>::from: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T> as IntoIterator>::into_iter: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::append: self, other  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::as_slice: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::capacity: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::clear: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::drain: result, self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::from_native: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::into_native: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::into_sorted_vec: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::into_vec: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::iter: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::peek: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::peek_mut: result, self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::pop: result, self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::push: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::reserve: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::reserve_exact: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::retain: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::shrink_to: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::shrink_to_fit: self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::try_reserve: result, self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<BinaryHeap<T>>::try_reserve_exact: result, self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<PeekMut<'_, T> as Deref>::deref: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<PeekMut<'_, T> as DerefMut>::deref_mut: result, self  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<PeekMut<'a, T>>::pop: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::binary_heap::<Vec<T> as From<BinaryHeap<T>>>::from: result  # no contents model for the heap with loose ordering yet
+std::lang::rust::collections::btree_map::<&'a mut BTreeMap<K, V> as IntoIterator>::into_iter: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V> as Clone>::clone: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V> as Extend<(&'a K, &'a V)>>::extend: self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V> as Extend<(K, V)>>::extend: self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V> as From<[(K, V); N]>>::from: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V> as Index<Q>>::index: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::append: self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::contains_key: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::entry: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::extract_if: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::first_entry: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::get: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::get_key_value: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::get_mut: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::insert: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::last_entry: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::range: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::range_mut: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::remove: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<BTreeMap<K, V>>::remove_entry: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_map::<ExtractIf<'_, K, V, R, F> as Iterator>::next: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::btree_set::<BTreeSet<K> as Extend<&'a K>>::extend: self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K> as Extend<K>>::extend: self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K> as From<[K; N]>>::from: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::append: self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::contains: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::extract_if: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::get: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::insert: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::is_disjoint: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::is_subset: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::is_superset: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::range: result  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::remove: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::replace: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<BTreeSet<K>>::take: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::btree_set::<ExtractIf<'_, K, R, F> as Iterator>::next: result, self  # no contents model for trees with loose ordering yet
+std::lang::rust::collections::extremes::ascends!::<$Walk>::max: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::collections::extremes::ascends!::<$Walk>::min: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::collections::hash_map::<HashMap<K, V, S> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::hash_map::<HashMap<K, V, S> as Extend<(&'a K, &'a V), >>::extend: self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S> as Extend<(K, V)>>::extend: self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S> as Index<Q>>::index: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S>>::extract_if: result, self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S>>::from_native: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S>>::get_disjoint_mut: result, self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S>>::hasher: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S>>::into_native: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V, S>>::try_reserve: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_map::<HashMap<K, V> as From<[(K, V); N]>>::from: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<ExtractIf<'_, K, F> as Iterator>::next: result, self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::hash_set::<HashSet<K, S> as Extend<&'a K>>::extend: self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S> as Extend<K>>::extend: self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::extract_if: result, self  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::from_native: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::hasher: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::into_native: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::is_disjoint: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::is_subset: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::is_superset: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K, S>>::try_reserve: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::hash_set::<HashSet<K> as From<[K; N]>>::from: result  # not yet related to the underlying table with user equality and hashing
+std::lang::rust::collections::queries::LooseBoundedBy::compare_end: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::collections::set_operations::<&BTreeSet<K> as BitAnd<&'b BTreeSet<K>>>::bitand: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&BTreeSet<K> as BitOr<&'b BTreeSet<K>>>::bitor: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&BTreeSet<K> as BitXor<&'b BTreeSet<K>>>::bitxor: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&BTreeSet<K> as Sub<&'b BTreeSet<K>>>::sub: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&HashSet<K, S> as BitAnd<&'b HashSet<K, S>>>::bitand: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&HashSet<K, S> as BitOr<&'b HashSet<K, S>>>::bitor: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&HashSet<K, S> as BitXor<&'b HashSet<K, S>>>::bitxor: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<&HashSet<K, S> as Sub<&'b HashSet<K, S>>>::sub: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<Merged<'_, K> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::set_operations::<Merged<'a, K> as Iterator>::next: result, self  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<Merged<'a, K>>::min: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::<Selected<'_, K, S> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::collections::set_operations::<Selected<'a, K, S> as Iterator>::next: result, self  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::operation!::<BTreeSet<K>>::$method: result  # no relation to both operands under loose equality yet
+std::lang::rust::collections::set_operations::operation!::<HashSet<K, S>>::$method: result  # no relation to both operands under loose equality yet
+std::lang::rust::halves::<VecDeque<T>>::contains: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::lists::<LinkedList<T>>::contains: result  # the Rust dialect gives no laws for the comparison
+std::lang::rust::sync::condvar::<Condvar as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::condvar::Condvar::new: result  # no wait and notification history yet
+std::lang::rust::sync::condvar::Condvar::wait_timeout_ms: result  # no wait and notification history yet
+std::lang::rust::sync::errors::<PoisonError<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::errors::<TryLockError<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mpsc::<&'a Receiver<T> as IntoIterator>::into_iter: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<IntoIter<T> as Iterator>::next: result, self  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Iter<'_, T> as Iterator>::next: result, self  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Receiver<T> as IntoIterator>::into_iter: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Receiver<T>>::iter: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Receiver<T>>::recv: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Receiver<T>>::recv_timeout: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Receiver<T>>::try_iter: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Receiver<T>>::try_recv: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Sender<T> as Clone>::clone: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<Sender<T>>::send: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<SyncSender<T> as Clone>::clone: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<SyncSender<T>>::send: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<SyncSender<T>>::try_send: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::<TryIter<'_, T> as Iterator>::next: result, self  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::channel: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::errors::<RecvTimeoutError as From<RecvError>>::from: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::errors::<SendError<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mpsc::errors::<TryRecvError as From<RecvError>>::from: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::errors::<TrySendError<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mpsc::errors::<TrySendError<T> as From<SendError<T>>>::from: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mpsc::shown_by_name!::<$End<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mpsc::shown_with_receiver!::<$type as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mpsc::sync_channel: result  # no channel history for the dialect endpoint yet
+std::lang::rust::sync::mutex::<Mutex<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mutex::<Mutex<T> as Default>::default: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::<Mutex<T> as From<T>>::from: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::<Mutex<T>>::get_mut: self  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::<Mutex<T>>::new: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::<MutexGuard<'_, T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mutex::<MutexGuard<'_, T> as Deref>::deref: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::<MutexGuard<'_, T> as DerefMut>::deref_mut: result, self  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::object::<MutexGuardDyn<'b, D> as DerefUnsized<'a>>::deref: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::object::<RefMutex<'_, D> as Clone>::clone: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::object::<RefMutex<'_, D> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::mutex::object::<RefMutex<'a, D> as FromSized<&'a Mutex<T>>>::from_sized: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::mutex::object::<RefMutex<'b, D> as DerefUnsized<'a>>::deref: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::<RwLock<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::rw_lock::<RwLock<T> as Default>::default: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::<RwLock<T> as From<T>>::from: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::<RwLock<T>>::get_mut: self  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::<RwLock<T>>::new: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::object::<RefRwLock<'_, D> as Clone>::clone: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::object::<RefRwLock<'_, D> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::sync::rw_lock::object::<RefRwLock<'a, D> as FromSized<&'a RwLock<T>>>::from_sized: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::sync::rw_lock::object::<RefRwLock<'b, D> as DerefUnsized<'a>>::deref: result  # no relation for the shared lock state and its guards yet
+std::lang::rust::thread::<JoinHandle<T> as Debug>::fmt: result, f  # no description of the formatter output yet
+std::lang::rust::thread::<JoinHandle<T>>::is_finished: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::<JoinHandle<T>>::join: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::<JoinHandle<T>>::thread: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::<Scope<'scope, 'env>>::spawn: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::<ScopedJoinHandle<'_, T>>::is_finished: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::<ScopedJoinHandle<'_, T>>::join: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::<ScopedJoinHandle<'_, T>>::thread: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::Builder::name: result  # the thread configuration has no public model yet
+std::lang::rust::thread::Builder::new: result  # the thread configuration has no public model yet
+std::lang::rust::thread::Builder::spawn: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::Builder::spawn_scoped: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::Builder::stack_size: result  # the thread configuration has no public model yet
+std::lang::rust::thread::scope: result  # no spawn and completion trace for dialect threads yet
+std::lang::rust::thread::spawn: result  # no spawn and completion trace for dialect threads yet
 std::net::dns::Resolver::look_up: result
 std::net::dns::message::Name::new: result
 std::net::dns::message::Name::question: result

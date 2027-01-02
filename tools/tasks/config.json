@@ -9,10 +9,7 @@
   "command_window_days": 3,
   "pr_quiet_days": 14,
   "limits": [
-    {"merged": 0, "claims": 1},
-    {"merged": 1, "claims": 2},
-    {"merged": 5, "claims": 3},
-    {"merged": 15, "claims": 5}
+    {"merged": 0, "claims": 5}
   ],
   "member_claims": 10,
   "team_helpers": 4,

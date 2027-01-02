@@ -529,8 +529,8 @@ CONTROLS = [
     (".github/workflows/nightly.yml", "    needs: select\n    if: ${{ !cancelled() && needs.select.result == 'success' }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
      "    needs: select\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
      "test_lanes", "test_the_shards_of_the_night_run_whenever_their_targets_were_selected"),
-    # Only the first level of a stack workspace is left out.
-    (CI + "plan.py", 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto)/)")', 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/[^/]+/proofs/)")',
+    # Only files under the top-level proofs/ of a stack workspace are left out.
+    (CI + "plan.py", 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto|x509)/)")', 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/[^/]+/proofs/)")',
      "test_plan", ("test_every_file_of_a_stack_workspace_that_reach_py_says_reaches_a_proof_is_named_as_left_out",
                    "test_a_change_that_reaches_every_proof_but_selects_no_job_says_so")),
     # The night takes every slot of the plan.
@@ -732,6 +732,19 @@ CONTROLS = [
      "test_lanes", "test_a_report_job_runs_only_for_main"),
     (".github/workflows/platforms.yml", '["success", "failure", "cancelled"]', '["success", "failure"]',
      "test_lanes", "test_a_report_job_runs_when_the_lane_was_cancelled_and_says_what_to_do_then"),
+    # --- platforms.yml: the tests of stack/ and of cargo-rattle on macOS and Windows
+    (".github/workflows/platforms.yml", "          - { name: Windows x86-64, os: windows-latest, stack: 'stack\\test.ps1' }\n", "",
+     "test_lanes", "test_the_tests_of_stack_and_of_cargo_rattle_run_on_both_and_neither_may_fail_unseen"),
+    (".github/workflows/platforms.yml", "        if: ${{ !cancelled() }}\n        run: python -B -m unittest", "        run: python -B -m unittest",
+     "test_lanes", "test_the_tests_of_stack_and_of_cargo_rattle_run_on_both_and_neither_may_fail_unseen"),
+    (".github/workflows/platforms.yml", "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    continue-on-error: true\n",
+     "test_lanes", "test_the_tests_of_stack_and_of_cargo_rattle_run_on_both_and_neither_may_fail_unseen"),
+    (".github/workflows/platforms.yml", "${{ needs.build.result }} ${{ needs.tests.result }}", "${{ needs.build.result }} success",
+     "test_lanes", "test_the_lane_is_green_only_if_the_builds_and_the_tests_are"),
+    (".github/workflows/platforms.yml", 'if [ "$RESULTS" = "success success" ]', 'if [ "${RESULTS% *}" = success ]',
+     "test_lanes", "test_the_lane_is_green_only_if_the_builds_and_the_tests_are"),
+    (".github/workflows/platforms.yml", 'case " $RESULTS " in *" cancelled "*)', 'case "$RESULTS" in "cancelled "*)',
+     "test_lanes", "test_the_lane_is_green_only_if_the_builds_and_the_tests_are"),
     (CI + "workflow_rules.py", r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$"', r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{7,40}$"',
      "test_workflow_rules", "test_an_action_pinned_to_a_short_commit_is_refused"),
     (CI + "workflow_rules.py", 'for forbidden in ("pull_request_target", "workflow_run"):', 'for forbidden in ("workflow_run",):',
@@ -1244,21 +1257,32 @@ CONTROLS = [
     # of a run with the switch, and removes it only after the new compiler is installed at the end of a
     # run without it; release.sh refuses while it is there beside the compiler it takes, whatever the
     # later shell's environment says.
-    ("rattle/bootstrap/release.sh", '[ ! -e "$kept" ] || fail', '[ ! -e "$kept.nothing" ] || fail',
+    ("rattle/bootstrap/release.sh", '[ ! -e "$path.kept-image" ] || fail', '[ ! -e "$path.kept-image.nothing" ] || fail',
      "test_release_sh", ("test_a_kept_image_trace_is_refused_even_without_the_switch",
                          "test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused",
                          "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
                          "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too")),
     # The trace is looked for beside the compiler that is taken, not at a fixed path: with RATTLE naming a
     # compiler of another checkout, the trace lying beside that file is the one that matters.
-    ("rattle/bootstrap/release.sh", 'for kept in "$compiler.kept-image" "$(realpath -m "$compiler").kept-image"; do', 'for kept in build/rattle.kept-image; do',
+    ("rattle/bootstrap/release.sh", 'for path in "$compiler" "$(realpath -m "$compiler")"; do', 'for path in "$here/build/rattle"; do',
      "test_release_sh", ("test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused",
                          "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
-                         "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too")),
-    ("rattle/bootstrap/release.sh", ' "$(realpath -m "$compiler").kept-image"; do', '; do',
-     "test_release_sh", "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names"),
-    ("rattle/bootstrap/release.sh", 'for kept in "$compiler.kept-image" ', 'for kept in ',
-     "test_release_sh", "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too"),
+                         "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too",
+                         "test_a_supplied_antt_trace_beside_another_checkouts_compiler_is_refused",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
+    ("rattle/bootstrap/release.sh", ' "$(realpath -m "$compiler")"; do', '; do',
+     "test_release_sh", ("test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
+    ("rattle/bootstrap/release.sh", 'for path in "$compiler" ', 'for path in ',
+     "test_release_sh", ("test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
+    # Supplied AnTT has the same release guard, both in the environment and beside the compiler.
+    ("rattle/bootstrap/release.sh", '[ -z "${RATTLE_BOOTSTRAP_ANTT:-}" ] || fail', '[ -z "${RATTLE_UNUSED_BOOTSTRAP_ANTT:-}" ] || fail',
+     "test_release_sh", "test_the_supplied_antt_switch_is_refused"),
+    ("rattle/bootstrap/release.sh", '[ ! -e "$path.given-antt" ] || fail', '[ ! -e "$path.given-antt.nothing" ] || fail',
+     "test_release_sh", ("test_a_supplied_antt_trace_is_refused_without_the_switch",
+                         "test_a_supplied_antt_trace_beside_another_checkouts_compiler_is_refused",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
     ("rattle/bootstrap.sh", ": > build/rattle.kept-image", ": > build/rattle.kept-image.nothing",
      "test_bootstrap_image", ("test_bootstrap_leaves_a_trace_when_the_switch_is_on",
                               "test_a_run_with_the_switch_leaves_the_trace_from_the_start")),
@@ -1266,6 +1290,17 @@ CONTROLS = [
     # leaves the build/rattle of the run before, and the trace must still be there for it.
     ("rattle/bootstrap.sh", "rm -f build/rattle.kept-image", "rm -f build/rattle.kept-image.nothing",
      "test_bootstrap_image", "test_bootstrap_leaves_a_trace_when_the_switch_is_on"),
+    # --- an AnTT that is given to bootstrap.sh
+    ("rattle/bootstrap.sh", '[ ! -f "$prepared_antt" ] || ', "", "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", ' || [ ! -x "$prepared_antt" ]', "", "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", 'realpath -- "$RATTLE_BOOTSTRAP_ANTT"', 'realpath "$RATTLE_BOOTSTRAP_ANTT"',
+     "test_bootstrap_antt", "test_a_relative_filename_can_start_with_a_dash"),
+    ("rattle/bootstrap.sh", '  echo "Using AnTT from $prepared_antt"\n', "",
+     "test_bootstrap_antt", "test_the_log_says_which_antt_was_taken"),
+    ("rattle/bootstrap.sh", '  echo "bootstrap.sh: RATTLE_BOOTSTRAP_ANTT must name an executable file" >&2\n', "",
+     "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", "build_antt antt ${given:+", "build_antt antt ${nothing:+",
+     "test_bootstrap_antt", "test_only_a_supplied_compiler_gets_the_lighter_profile"),
     # --- the tests of another package: left out unless `-p` names it, and said
     ("stack/cargo-rattle/cargo-rattle", "        return package is not self.project.package and package.name not in", "        return False and package.name not in",
      "test_prove", ("test_they_are_left_out_and_said", "test_the_json_line_names_them", "test_a_macro_call_is_said_without_a_count",
@@ -1292,6 +1327,24 @@ CONTROLS = [
      "test_import_bazel", "test_program_library_and_proofs_stay_where_they_are"),
     ("stack/cargo-rattle/cargo-rattle", 'os.walk(here / "target", onerror', 'os.walk(here / "target" / "none", onerror',
      "test_import_bazel", "test_a_package_in_a_folder_called_target_is_named"),
+    # --- cargo-rattle: a package that is a Bazel module too, without a `rattle_test`, runs its own tests
+    ("stack/cargo-rattle/cargo-rattle", "bazel_module_root(here) == package and not args.target", "bazel_module_root(here) is None and not args.target",
+     "test_test_command", ("test_a_rattle_test_in_a_comment_after_code_does_not_count",
+                           "test_without_a_rattle_test_the_package_runs_its_own_tests", "test_so_from_a_folder_of_the_package",
+                           "test_a_rattle_test_that_bazel_leaves_out_does_not_count",
+                           "test_a_linked_folder_is_not_followed_and_a_linked_build_file_may_name_one",
+                           "test_offline_and_without_bazel_it_still_runs_them")),
+    ("stack/cargo-rattle/cargo-rattle", "if token.type != tokenize.COMMENT)", "if token.type == tokenize.NAME)",
+     "test_test_command", "test_a_rattle_test_after_a_hash_in_a_string_counts"),
+    ("stack/cargo-rattle/cargo-rattle", "except (tokenize.TokenError, SyntaxError, ValueError):\n        return True",
+     "except (tokenize.TokenError, SyntaxError, ValueError):\n        return False",
+     "test_test_command", "test_a_build_file_that_cannot_be_read_as_starlark_may_name_one"),
+    ("stack/cargo-rattle/cargo-rattle", "if token.type != tokenize.COMMENT)", "if True)",
+     "test_test_command", ("test_a_rattle_test_in_a_comment_after_code_does_not_count",
+                           "test_without_a_rattle_test_the_package_runs_its_own_tests", "test_so_from_a_folder_of_the_package",
+                           "test_a_rattle_test_that_bazel_leaves_out_does_not_count",
+                           "test_a_linked_folder_is_not_followed_and_a_linked_build_file_may_name_one",
+                           "test_offline_and_without_bazel_it_still_runs_them")),
     # --- cargo-rattle: no foreign marker for a program that was saved while it was built
     ("stack/cargo-rattle/cargo-rattle", "                if self.unchanged(order):\n                    self.mark_foreign",
      "                if True:\n                    self.mark_foreign", "test_libc_image",
@@ -1626,9 +1679,11 @@ CONTROLS = [
      'test_starter', 'test_a_command_that_needs_no_network_and_no_archive_imports_nothing_for_them'),
     # --- a beginner's messages: the command for an old Python, and files that are not UTF-8
     ("stack/cargo-rattle/cargo-rattle", "    here = os.path.abspath(sys.argv[0])\n", '    here = "cargo-rattle"\n',
-     'test_python_version', 'test_the_command_works_from_another_folder_and_with_a_space_in_the_path'),
+     'test_python_version', ('test_the_command_works_from_another_folder_and_with_a_space_in_the_path',
+                             'test_the_command_for_an_old_python_is_one_that_a_shell_reads_back_as_the_same_file')),
     ("stack/cargo-rattle/starter.py", "    here = os.path.abspath(sys.argv[0])\n", '    here = "cargo-rattle"\n',
-     'test_python_version', 'test_the_command_works_from_another_folder_and_with_a_space_in_the_path'),
+     'test_python_version', ('test_the_command_works_from_another_folder_and_with_a_space_in_the_path',
+                             'test_the_command_for_an_old_python_is_one_that_a_shell_reads_back_as_the_same_file')),
     ("stack/cargo-rattle/cargo-rattle", '    if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):\n        raise ValueError(_UTF16)\n', "",
      'test_utf16_words', 'test_a_manifest_in_utf16_says_how_it_got_so'),
     ("stack/cargo-rattle/cargo-rattle", '        raise ValueError("it is not UTF-8 text: save it as UTF-8, then run this again") from None\n', "        raise\n",
@@ -2422,8 +2477,17 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "        os.stat(path)\n    except FileNotFoundError:\n", "        os.stat(path)\n    except OSError:\n",
      "test_disk_errors", ("test_a_manifest_that_the_disk_cannot_answer_for_is_not_made_up_from_rattle_toml",
                           "test_a_folder_of_a_crate_that_the_disk_cannot_answer_for_stops_prove")),
-    ("stack/cargo-rattle/cargo-rattle", "    return os.walk(base, onerror=stop)\n", "    return os.walk(base)\n",
+    ("stack/cargo-rattle/cargo-rattle", "in os.walk(base, onerror=stop):\n        folders.sort()\n", "in os.walk(base):\n        folders.sort()\n",
      "test_disk_errors", "test_a_folder_of_a_crate_that_cannot_be_listed_stops_prove"),
+    # --- which file of a crate `prove` refuses depends on the disk
+    ("stack/cargo-rattle/cargo-rattle", "        folders.sort()\n        yield folder, folders, sorted(names)\n", "        yield folder, folders, sorted(names)\n",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
+    ("stack/cargo-rattle/cargo-rattle", "yield folder, folders, sorted(names)\n", "yield folder, folders, names\n",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
+    ("stack/cargo-rattle/cargo-rattle", "        dirs.sort()\n        yield parent, dirs, sorted(name for", "        yield parent, dirs, sorted(name for",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
+    ("stack/cargo-rattle/cargo-rattle", "yield parent, dirs, sorted(name for name in files if not temporary(name))", "yield parent, dirs, [name for name in files if not temporary(name)]",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
     # --- the note on ignored files is lost, or the folder's own settings choose a program that Git starts
     ("stack/cargo-rattle/cargo-rattle", "    if hidden:  # a file with a password", "    if False:  # a file with a password",
      "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started",
@@ -2472,6 +2536,72 @@ CONTROLS = [
     # the summary of a night names the seeds of a difference
     ("tools/ci/free_night.py", "seeds {r['first_seed']} to {int(r['first_seed']) + r['seeds'] - 1}\" for r in rows", "seeds\" for r in rows",
      "test_free_night", "test_a_difference_is_red_names_its_seeds_and_keeps_no_program"),
+    # --- the night that fuzzes stack/: stack_fuzz_night.py and nightly-stack-fuzz.yml
+    # a fuzz folder that cannot run is left out of the night in silence
+    (CI + "stack_fuzz_night.py", 'if not names or not (folder / "run.sh").is_file():',
+     "if not names:", "test_stack_fuzz_night",
+     "test_a_folder_that_cannot_run_is_an_error_and_not_left_out"),
+    # only the first level of stack/ is searched
+    (CI + "stack_fuzz_night.py", 'stack.rglob("fuzz")',
+     'stack.glob("*/fuzz")', "test_stack_fuzz_night",
+     ("test_a_new_target_needs_no_list", "test_each_target_runs_for_its_share_and_keeps_its_corpus")),
+    # a crash with an exit status of 0 is green
+    (CI + "stack_fuzz_night.py", "    if kinds:\n",
+     "    if kinds and code != 0:\n", "test_stack_fuzz_night",
+     "test_a_find_is_red_even_if_the_run_says_that_all_is_well"),
+    # a target that fails in another way is green
+    (CI + "stack_fuzz_night.py", "    elif code != 0:\n",
+     "    elif False:\n", "test_stack_fuzz_night",
+     "test_a_status_without_an_input_is_red_and_shows_nothing"),
+    # a target that ran nothing is green
+    (CI + "stack_fuzz_night.py", "    elif not inputs:\n",
+     "    elif False:\n", "test_stack_fuzz_night",
+     ("test_a_run_without_an_input_is_not_green",
+      "test_no_runs_at_all_are_not_green")),
+    # the log of a target that had an input is shown
+    (CI + "stack_fuzz_night.py", '        wrong = f"failed with status {code}"\n',
+     '        wrong, shown = f"failed with status {code}", said[-4000:].decode("utf-8", "replace")\n', "test_stack_fuzz_night",
+     "test_a_status_without_an_input_is_red_and_shows_nothing"),
+    # a panic writes its input to the public log
+    (CI + "stack_fuzz_night.py", "stderr=subprocess.STDOUT",
+     "stderr=None", "test_stack_fuzz_night",
+     "test_each_kind_of_find_is_named_and_its_input_is_not_shown"),
+    # what the corpus gained beside a find goes into the public cache
+    (CI + "stack_fuzz_night.py", "file.name not in before or ",
+     "", "test_stack_fuzz_night",
+     "test_each_kind_of_find_is_named_and_its_input_is_not_shown"),
+    # an input of an earlier night that fails now stays in the public cache
+    (CI + "stack_fuzz_night.py", " or file.read_bytes() in failed:\n",
+     ":\n", "test_stack_fuzz_night",
+     "test_an_input_of_an_earlier_night_that_fails_now_is_not_kept"),
+    # what a target started outlives it
+    (CI + "stack_fuzz_night.py", "os.killpg(child.pid, signal.SIGKILL)",
+     "child.kill()", "test_stack_fuzz_night",
+     "test_a_target_that_never_ends_is_stopped_with_what_it_started"),
+    # a red target leaves the night green
+    (CI + "stack_fuzz_night.py", "return 1 if any(result[2]",
+     "return 0 if any(result[2]", "test_stack_fuzz_night",
+     ("test_a_find_is_red_even_if_the_run_says_that_all_is_well",
+      "test_a_run_without_an_input_is_not_green",
+      "test_a_status_without_an_input_is_red_and_shows_nothing",
+      "test_a_target_that_does_not_build_shows_why",
+      "test_an_input_of_an_earlier_night_that_fails_now_is_not_kept",
+      "test_each_kind_of_find_is_named_and_its_input_is_not_shown",
+      "test_no_runs_at_all_are_not_green",
+      "test_one_failure_does_not_stop_the_others_and_makes_the_night_red",
+      "test_two_finds_of_one_target_are_both_named")),
+    # the cache takes the whole folder, with the inputs that failed
+    (".github/workflows/nightly-stack-fuzz.yml", "          path: ${{ runner.temp }}/fuzz/*/*/corpus\n          key: stack-fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}\n          restore-keys",
+     "          path: ${{ runner.temp }}/fuzz\n          key: stack-fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}\n          restore-keys", "test_stack_fuzz_night",
+     "test_it_holds_no_secret_and_no_cache"),
+    # a red night keeps no corpus
+    (".github/workflows/nightly-stack-fuzz.yml", "        if: ${{ !cancelled() }}\n",
+     "", "test_stack_fuzz_night",
+     "test_the_corpus_goes_from_one_night_to_the_next_also_after_a_red_one"),
+    # tee hides what the night answers
+    (".github/workflows/nightly-stack-fuzz.yml", "        shell: bash    # with pipefail: what the script answers is not hidden by tee\n        run: |\n          rustc",
+     "        run: |\n          rustc", "test_stack_fuzz_night",
+     "test_what_the_script_answers_is_not_hidden_by_tee"),
     # the program of a difference stays on the runner
     (".github/workflows/nightly-fuzz.yml", "        if-no-files-found: ignore\n\n  # The summary of the night",
      "        if-no-files-found: ignore\n      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: fuzz-found-${{ matrix.index }}\n          path: ${{ runner.temp }}/out/found\n\n  # The summary of the night",
@@ -2953,6 +3083,36 @@ def apply(base, rel, old, new):
         raise SystemExit(f"ci-controls: the text of a control on {rel} occurs {text.count(old)} times, not once; repair the control")
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
+
+# The advice after a call with a `&mut` argument reads signatures from code alone.
+_CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
+CONTROLS += [
+    (_CARGO_RATTLE, "sources = [_blank(text, antt=True) for _, text in _package_sources(folder)]", "sources = [text for _, text in _package_sources(folder)]",
+     "test_advice_after_call.Advice", ("test_a_signature_in_a_line_comment_is_not_read",
+                                       "test_a_signature_in_a_nested_block_comment_is_not_read",
+                                       "test_a_signature_in_a_string_is_not_read")),
+    # A call in a nested comment is read as code.
+    (_CARGO_RATTLE, "        code = _blank(text, antt=True)\n        for pattern in",
+     "        code = re.sub(r'/\\*.*?\\*/', '', text, flags=re.S)\n        for pattern in",
+     "test_advice_literal_order.Advice", ("test_a_call_in_a_nested_block_comment_gets_no_line",
+                                              "test_a_suffix_a_name_or_a_users_own_min_gets_no_line")),
+    # A function of another module is taken for the dialect's.
+    (_CARGO_RATTLE, r'(?:(?<![\w.:])|(?<=\.\.))(?<!fn )', r'(?:(?<![\w.])|(?<=\.\.))(?<!fn )',
+     "test_advice_literal_order.Advice", "test_a_suffix_a_name_or_a_users_own_min_gets_no_line"),
+    # The end of a range is taken for a field.
+    (_CARGO_RATTLE, r'(?:(?<![\w.])|(?<=\.\.))(?:%s', r'(?<![\w.])(?:%s',
+     "test_advice_literal_order.Advice", "test_max_clamp_and_the_free_functions"),
+    # The first name wins where the functions disagree.
+    (_CARGO_RATTLE, "        if len(found) == 1:\n            arguments = next(iter(found))", "        if found:\n            arguments = min(found)",
+     "test_advice_after_call.Advice", "test_two_functions_that_name_the_argument_differently_give_no_name"),
+    # Two functions that agree count as two that don't.
+    (_CARGO_RATTLE, "found = set().union(*(_mut_arguments(code, name) for code in sources))",
+     "found = [a for code in sources for a in _mut_arguments(code, name)]",
+     "test_advice_after_call.Advice", "test_two_functions_that_agree_give_the_name"),
+    # A bracket inside the parameter list ends it.
+    (_CARGO_RATTLE, '            if not depth:\n                break', '            if c == ")":\n                break',
+     "test_advice_after_call.Advice", "test_an_argument_after_a_type_in_brackets_is_found"),
+]
 
 # Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
 FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release",

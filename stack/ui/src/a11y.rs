@@ -4,8 +4,8 @@
 //! Accessible output: the accessibility tree a screen reader sees, the
 //! keyboard focus order, and a development check for unnamed controls.
 //!
-//! Owns: `Role`, `States`, `A11yNode`, `tree`, `focus_order`, `next_focus`
-//! and `check`, all computed from the element tree alone, so every
+//! Owns: `Role`, `States`, `A11yNode`, `tree`, `checked_state`, `focus_order`,
+//! `next_focus` and `check`, all computed from the element tree alone, so every
 //! renderer reports the same roles, names and states: the web renderer's
 //! DOM already carries them, and a native renderer hands this tree to its
 //! platform's accessibility API. Never absorbs: moving focus, which is
@@ -170,7 +170,8 @@ pub struct States {
     pub disabled: bool,
     pub required: bool,
     pub invalid: bool,
-    pub checked: Option<Checked>,
+    /// A mixed checkbox is not checked here; [`checked_state`] tells it apart.
+    pub checked: Option<bool>,
     pub expanded: Option<bool>,
     pub selected: Option<bool>,
 }
@@ -213,9 +214,12 @@ fn hidden(node: &Node) -> bool {
 
 /// The role an element has, or `None` for one with no meaning of its own.
 pub fn role(node: &Node) -> Option<Role> {
-    if let Some(explicit) = attr(node, "role") {
-        let first = explicit.split_whitespace().next().unwrap_or("");
-        return Role::from_attribute(first);
+    // (an empty `role` names none: the tag decides)
+    if let Some(first) = attr(node, "role").and_then(|explicit| explicit.split_whitespace().next()) {
+        // What the keyboard or a script can reach has to say what it is, so such an element keeps its own role.
+        if !(matches!(first, "none" | "presentation") && focus_index(node).is_some()) {
+            return Role::from_attribute(first);
+        }
     }
     Some(match node.tag() {
         "button" => Role::Button,
@@ -389,8 +393,14 @@ fn name(node: &Node, role: &Role, index: &Index<'_>, label: Option<&str>) -> Str
     host
 }
 
-fn states(node: &Node, role: &Role) -> States {
-    let checked = match role {
+/// The state of a checkbox, radio button or switch, with "mixed" apart from unchecked: what a screen reader says. `None`
+/// for an element that has no such state.
+pub fn checked_state(node: &Node) -> Option<Checked> {
+    checked_of(node, &role(node)?)
+}
+
+fn checked_of(node: &Node, role: &Role) -> Option<Checked> {
+    match role {
         Role::CheckBox | Role::Radio | Role::Switch => Some(match attr(node, "aria-checked") {
             // Only a checkbox has a third state: on a radio button and a switch, ARIA reads "mixed" as false.
             Some("mixed") if *role == Role::CheckBox => Checked::Mixed,
@@ -399,7 +409,11 @@ fn states(node: &Node, role: &Role) -> States {
             _ => Checked::False,
         }),
         _ => None,
-    };
+    }
+}
+
+fn states(node: &Node, role: &Role) -> States {
+    let checked = checked_of(node, role).map(|state| state == Checked::True);
     let selected = match role {
         Role::Option | Role::Tab => Some(aria_bool(node, "aria-selected").unwrap_or_else(|| flag(node, "selected"))),
         _ => None,
@@ -472,6 +486,11 @@ fn build(element: &Element, index: &Index<'_>, path: &mut Path, label: Option<&s
 
 /// Whether the keyboard reaches an element, and its `tabindex`.
 fn tab_stop(node: &Node) -> Option<i32> {
+    focus_index(node).filter(|index| *index >= 0)
+}
+
+/// Whether an element can have the focus, and its `tabindex`: below zero, only a script or the mouse gives it.
+fn focus_index(node: &Node) -> Option<i32> {
     if flag(node, "disabled") {
         return None;
     }
@@ -482,7 +501,7 @@ fn tab_stop(node: &Node) -> Option<i32> {
     // If tabindex does not parse, use the element's default focusability.
     let index = attr(node, "tabindex").and_then(|value| value.trim().parse().ok());
     if index.is_some() {
-        return index.filter(|index: &i32| *index >= 0);
+        return index;
     }
     let native = match node.tag() {
         "a" => flag(node, "href"),

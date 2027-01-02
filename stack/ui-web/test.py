@@ -103,6 +103,7 @@ try {{
     const wasm = new WebAssembly.Module(client);
     hydrate_and_click(plain, wasm);
     hydrate_joined_text(joined, wasm);
+    a_server_form_with_fields_of_dom_names_hydrates();
     initial_edits_follow_input_rules();
     const dial = Uint8Array.from(atob("{dial_wasm}"), c => c.charCodeAt(0));
     await custom_elements_in_and_out(new WebAssembly.Module(dial));

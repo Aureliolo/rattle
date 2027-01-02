@@ -556,7 +556,14 @@ class WatchTests(Case):
         def renamed():
             tmp = self.main.with_name("main.rt.tmp")
             tmp.write_bytes(b"fn main() {\n    BAD\n}\n")
-            os.replace(tmp, self.main)
+            self.until(lambda: moved(tmp))
+
+        def moved(tmp):
+            try:
+                os.replace(tmp, self.main)
+            except PermissionError:  # Windows refuses it while the watch reads the file for the state of the proofs
+                return False
+            return True
         w, shown, _ = self.watch([renamed])
         self.assertIn("check  1 error", shown)
 

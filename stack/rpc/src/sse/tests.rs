@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The rules of the event stream format, on bytes, whatever the split.
 
 use super::{Event, Parser, TooLarge, MAX_DATA, MAX_IDS, MAX_LINE};
@@ -45,6 +48,9 @@ fn the_parser_keeps_the_specification_rules() {
     assert_eq!(parser.retry(), Some(25));
     parser.feed(b"retry: 3x\nretry: -1\nretry:\n\n").unwrap();
     assert_eq!(parser.retry(), Some(25));
+    // A number too large to hold asks for the longest wait, not for none.
+    parser.feed(b"retry: 99999999999999999999\n").unwrap();
+    assert_eq!(parser.retry(), Some(u64::MAX));
     // An unfinished event is never given.
     assert_eq!(parse(b"data: half", 1).unwrap(), vec![]);
 }
@@ -115,4 +121,22 @@ fn the_ids_that_small_events_inherit_are_bounded_for_each_feed() {
         assert_eq!(parser.feed("data\n\n".repeat(fit).as_bytes()).map(|events| events.len()), Ok(fit));
     }
     assert_eq!(parser.feed("data\n\n".repeat(fit + 1).as_bytes()), Err(TooLarge::Ids));
+}
+
+#[test]
+fn an_id_counts_from_the_blank_line_after_it() {
+    let mut parser = Parser::new();
+    assert_eq!(parser.feed(b"id: 4\ndata: a\n\nid: 5\ndata: b\n").unwrap().len(), 1);
+    assert_eq!(parser.last_id(), Some("4")); // where to go on if the stream is cut here
+    assert_eq!(parser.feed(b"\n").unwrap()[0].id.as_deref(), Some("5"));
+    assert_eq!(parser.last_id(), Some("5"));
+    // An event without an id keeps the last one, and an id without data sets it.
+    assert_eq!(parser.feed(b"data: c\n\n").unwrap()[0].id.as_deref(), Some("5"));
+    parser.feed(b"id: 6\n\n").unwrap();
+    assert_eq!(parser.last_id(), Some("6"));
+    // An empty id clears it, also only then.
+    parser.feed(b"id\n").unwrap();
+    assert_eq!(parser.last_id(), Some("6"));
+    parser.feed(b"\n").unwrap();
+    assert_eq!(parser.last_id(), Some(""));
 }

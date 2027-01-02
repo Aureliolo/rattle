@@ -1,0 +1,710 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! How often the loops of `src/head.rt` turn and its functions call themselves. This is a twin of that file, and no
+//! program uses it: the same text, with a `tick` in each loop and in each function that calls itself, and with other
+//! clauses. `cost.py` checks both. README.md says what the bounds mean.
+
+ghost { from native.List use length };
+ghost { from Rattle.cost.specs use AllIn, LineIn, values };
+use std::algebra::Half;
+use std::marker::Model;
+use std::mem;
+
+/// A count that is only in the proofs. It has no bytes, and `tick` does nothing.
+#[derive(Drop)]
+pub struct Turns {
+    state: Half,
+}
+
+impl Model for Turns {
+    ghost Value = { ℕ };
+    ghost Turns = { λ state. specs.count state };
+    ghost any = { 0 };
+}
+
+impl Turns {
+    #[total]
+    pub fn new() -> Turns
+        ensures { result ≡ 0 }
+    {
+        Turns { state: Half::new() }
+    }
+
+    #[inline]
+    #[total]
+    pub fn tick(&mut self)
+        ensures { self.new ≡ self.old + 1 }
+    {
+        let before = mem::replace(self, Turns::new());
+        *self = before.next();
+    }
+
+    #[inline]
+    #[total]
+    fn next(self) -> Turns
+        ensures { result ≡ self + 1 }
+    {
+        let Turns { state: _ } = self;
+        Turns { state: Half::new() }
+    }
+}
+
+// ---- From here on, the text of src/head.rt
+
+/// A field line: its name is `start..name_end`, its value (without the blanks around it) `value_start..value_end`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub start: usize,
+    pub name_end: usize,
+    pub value_start: usize,
+    pub value_end: usize,
+}
+
+/// What `read` finds: the method is `0..method_end`, the target `target_start..target_end`, then the version and the
+/// field lines. The body is chunked, or `length` bytes long (0 when it is chunked). `used` is the length of the head,
+/// its blank line included.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Read {
+    pub method_end: usize,
+    pub target_start: usize,
+    pub target_end: usize,
+    pub major: u8,
+    pub minor: u8,
+    pub fields: Vec<Line>,
+    pub chunked: bool,
+    pub length: u64,
+    pub used: usize,
+}
+
+const CR: u8 = b'\r';
+const LF: u8 = b'\n';
+const SPACE: u8 = b' ';
+const COLON: u8 = b':';
+
+/// RFC 5234 `DIGIT`.
+#[total]
+fn is_digit(b: u8) -> bool
+    ensures { result ≡ true → 48 ≤ b × b ≤ 57 }
+{
+    (b >= b'0') & (b <= b'9')
+}
+
+/// RFC 5234 `VCHAR`.
+#[total]
+fn is_vchar(b: u8) -> bool
+{
+    (b >= 0x21) & (b <= 0x7e)
+}
+
+/// SP and HTAB (RFC 9110 section 5.6.3).
+#[total]
+fn is_blank(b: u8) -> bool
+{
+    (b == b' ') | (b == b'\t')
+}
+
+/// RFC 9110 section 5.5: `field-vchar`, or a blank.
+#[total]
+fn is_field_byte(b: u8) -> bool
+{
+    is_vchar(b) | (b >= 0x80) | is_blank(b)
+}
+
+/// RFC 9110 section 5.6.2, a `tchar`.
+#[total]
+fn is_tchar(b: u8) -> bool
+{
+    let alpha = ((b >= b'A') & (b <= b'Z')) | ((b >= b'a') & (b <= b'z'));
+    let mark = (b == b'!') | (b == b'#') | (b == b'$') | (b == b'%') | (b == b'&') | (b == b'\'') | (b == b'*')
+        | (b == b'+') | (b == b'-') | (b == b'.') | (b == b'^') | (b == b'_') | (b == b'`') | (b == b'|')
+        | (b == b'~');
+    is_digit(b) | alpha | mark
+}
+
+/// A byte of a host name: letters, digits and `- . _ ~`.
+#[total]
+fn is_name_byte(b: u8) -> bool
+{
+    let alpha = ((b >= b'A') & (b <= b'Z')) | ((b >= b'a') & (b <= b'z'));
+    is_digit(b) | alpha | (b == b'-') | (b == b'.') | (b == b'_') | (b == b'~')
+}
+
+/// A byte inside the brackets of an IP-literal: hex digits, `:` and `.`.
+#[total]
+fn is_address_byte(b: u8) -> bool
+{
+    is_digit(b) | ((b >= b'A') & (b <= b'F')) | ((b >= b'a') & (b <= b'f')) | (b == COLON) | (b == b'.')
+}
+
+/// Where the run of `tchar`s that starts at `start` ends.
+#[total]
+fn tchar_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_tchar(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Where the run of visible characters that starts at `start` ends.
+#[total]
+fn vchar_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_vchar(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Where the run of bytes of a field value (or blanks) that starts at `start` ends.
+#[total]
+fn field_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_field_byte(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Where the run of blanks that starts at `start` ends.
+#[total]
+fn blank_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_blank(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Where the run of bytes of a host name that starts at `start` ends.
+#[total]
+fn name_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_name_byte(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Where the run of bytes of an address that starts at `start` ends.
+#[total]
+fn address_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_address_byte(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Where the run of digits that starts at `start` ends.
+#[total]
+fn digits_end(text: &[u8], start: usize, t: &mut Turns) -> usize
+    requires { start ≤ length text.now }
+    ensures inside { start ≤ result × result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (result - start) }
+{
+    let mut i = start;
+    while i < text.len() && is_digit(text[i]) {
+        t.tick();
+        i += 1;
+    }
+    i
+}
+
+/// Whether the byte at `at` is `want`.
+#[total]
+fn byte_at(text: &[u8], at: usize, want: u8) -> bool
+    ensures { result ≡ true → at < length text.now }
+{
+    at < text.len() && text[at] == want
+}
+
+/// Whether CR LF is at `at`.
+#[total]
+fn crlf_at(text: &[u8], at: usize) -> bool
+    ensures { result ≡ true → at + 2 ≤ length text.now }
+{
+    byte_at(text, at, CR) && byte_at(text, at + 1, LF)
+}
+
+/// Whether `HTTP/` is at `at`.
+#[total]
+fn http_at(text: &[u8], at: usize) -> bool
+    ensures { result ≡ true → at + 5 ≤ length text.now }
+{
+    if !byte_at(text, at, b'H') {
+        return false;
+    }
+    if !byte_at(text, at + 1, b'T') {
+        return false;
+    }
+    if !byte_at(text, at + 2, b'T') {
+        return false;
+    }
+    if !byte_at(text, at + 3, b'P') {
+        return false;
+    }
+    byte_at(text, at + 4, b'/')
+}
+
+/// A digit at `at`, as its number.
+#[total]
+fn digit_at(text: &[u8], at: usize) -> Option<u8>
+    ensures { (d : _) → result ≡ Some d → at < length text.now }
+{
+    if at < text.len() && is_digit(text[at]) { Some(text[at] - b'0') } else { None }
+}
+
+/// `HTTP/` and two digits with a dot between them, at `at`.
+#[total]
+fn version_at(text: &[u8], at: usize) -> Option<(u8, u8)>
+    ensures { (p : _) → result ≡ Some p → at + 8 ≤ length text.now }
+{
+    if !http_at(text, at) {
+        return None;
+    }
+    let Some(major) = digit_at(text, at + 5) else { return None };
+    if !byte_at(text, at + 6, b'.') {
+        return None;
+    }
+    let Some(minor) = digit_at(text, at + 7) else { return None };
+    Some((major, minor))
+}
+
+/// Where the blanks at the end of `text` begin.
+#[total]
+fn blank_start(text: &[u8], t: &mut Turns) -> usize
+    ensures inside { result ≤ length text.now }
+    ensures cost { t.new ≡ t.old + (length text.now - result) }
+{
+    let mut end = text.len();
+    while end > 0 && is_blank(text[end - 1]) {
+        t.tick();
+        end -= 1;
+    }
+    end
+}
+
+/// Where a field value, with no blanks around it, is in `line`.
+#[total]
+fn trim(line: &[u8], t: &mut Turns) -> (usize, usize)
+    ensures inside { result.0 ≤ result.1 × result.1 ≤ length line.now }
+    ensures cost { t.new ≤ t.old + length line.now }
+{
+    let start = blank_end(line, 0, t);
+    let end = start + blank_start(&line[start..], t);
+    (start, end)
+}
+
+/// A field line at `at`, and where the next begins.
+#[total]
+fn field_line(text: &[u8], at: usize, t: &mut Turns) -> Option<(Line, usize)>
+    requires { at ≤ length text.now }
+    ensures inside { (p : _) → result ≡ Some p → LineIn text.now p.0 × at < p.1 × p.1 ≤ length text.now × (p.0.value_end - p.0.value_start ≤ p.1 - at) }
+    ensures cost { t.new ≤ t.old + 2 * (length text.now - at) }
+    ensures cost_of_one { (p : _) → result ≡ Some p → t.new ≤ t.old + 2 * (p.1 - at) }
+{
+    let name_end = tchar_end(text, at, t);
+    if name_end == at || !byte_at(text, name_end, COLON) {
+        return None;
+    }
+    let body = name_end + 1;
+    let end = field_end(text, body, t);
+    if !crlf_at(text, end) {
+        return None;
+    }
+    let (first, last) = trim(&text[body..end], t);
+    Some((Line { start: at, name_end, value_start: body + first, value_end: body + last }, end + 2))
+}
+
+/// The field lines from `at`, and the blank line after them, if there are at most `most` of them and `limit` in all.
+/// It pushes each to `fields` and gives the position after the blank line.
+#[total]
+fn field_lines(text: &[u8], at: usize, most: usize, limit: usize, fields: &mut Vec<Line>, t: &mut Turns) -> Option<usize>
+    requires { at ≤ length text.now }
+    requires limit { length fields.old ≤ limit }
+    requires fits { AllIn text.now fields.old }
+    ensures fits { AllIn text.now fields.new }
+    ensures few { length fields.new ≤ limit }
+    ensures values { values fields.new ≤ values fields.old + (length text.now - at) }
+    ensures cost { t.new ≤ t.old + 3 * (length text.now - at) + 1 }
+{
+    t.tick();
+    if crlf_at(text, at) {
+        return Some(at + 2);
+    }
+    if most == 0 || fields.len() >= limit {
+        return None;
+    }
+    let Some((line, next)) = field_line(text, at, t) else { return None };
+    fields.push(line);
+    field_lines(text, next, most - 1, limit, fields, t)
+}
+
+/// `[ ":" port ]` at `at`: whether what follows is nothing, or a colon and digits alone.
+#[total]
+fn is_port_part(value: &[u8], at: usize, t: &mut Turns) -> bool
+    requires { at ≤ length value.now }
+    ensures cost { t.new ≤ t.old + (length value.now - at) }
+{
+    if at == value.len() {
+        return true;
+    }
+    if !byte_at(value, at, COLON) {
+        return false;
+    }
+    digits_end(value, at + 1, t) == value.len()
+}
+
+/// `Host = uri-host [ ":" port ]` (RFC 9110 section 7.2), with the host as `Host.antt` has it.
+#[total]
+fn is_host_value(value: &[u8], t: &mut Turns) -> bool
+    ensures cost { t.new ≤ t.old + length value.now }
+{
+    if value.is_empty() {
+        return true;
+    }
+    if value[0] == b'[' {
+        let end = address_end(value, 1, t);
+        return end > 1 && byte_at(value, end, b']') && is_port_part(value, end + 1, t);
+    }
+    is_port_part(value, name_end(value, 0, t), t)
+}
+
+/// A byte, in lower case if it is a letter of ASCII.
+#[total]
+fn lower_byte(b: u8) -> u8
+{
+    if b >= b'A' && b <= b'Z' { b + 32 } else { b }
+}
+
+/// Whether a field is named `Host`, in any case.
+#[total]
+fn is_host_name(text: &[u8], line: &Line) -> bool
+    requires { LineIn text.now line.now }
+{
+    if line.name_end - line.start != 4 {
+        return false;
+    }
+    (lower_byte(text[line.start]) == b'h')
+        & (lower_byte(text[line.start + 1]) == b'o')
+        & (lower_byte(text[line.start + 2]) == b's')
+        & (lower_byte(text[line.start + 3]) == b't')
+}
+
+/// Whether none of `fields` is named `Host`.
+#[total]
+fn no_host(text: &[u8], fields: &[Line], t: &mut Turns) -> bool
+    requires fits { AllIn text.now fields.now }
+    ensures cost { t.new ≤ t.old + length fields.now + 1 }
+{
+    t.tick();
+    if fields.is_empty() {
+        return true;
+    }
+    if is_host_name(text, &fields[0]) {
+        return false;
+    }
+    no_host(text, &fields[1..], t)
+}
+
+/// The rule for `Host` of RFC 9112 section 3.2: an HTTP/1.1 request has one, any request has at most one, and its value is
+/// a host and perhaps a port.
+#[total]
+fn host_rule(text: &[u8], major: u8, minor: u8, fields: &[Line], t: &mut Turns) -> bool
+    requires fits { AllIn text.now fields.now }
+    ensures cost { t.new ≤ t.old + length text.now + length fields.now + 1 }
+{
+    t.tick();
+    if fields.is_empty() {
+        return !((major == 1) & (minor == 1));
+    }
+    let line = fields[0];
+    if is_host_name(text, &line) {
+        return is_host_value(&text[line.value_start..line.value_end], t) && no_host(text, &fields[1..], t);
+    }
+    host_rule(text, major, minor, &fields[1..], t)
+}
+
+/// Whether `text[at..end]` is `lit[k..]` when its letters are in lower case.
+#[total]
+fn ci_eq(text: &[u8], at: usize, end: usize, lit: &[u8], k: usize, t: &mut Turns) -> bool
+    requires { at ≤ end × end ≤ length text.now × k ≤ length lit.now }
+    ensures cost { t.new ≤ t.old + (length lit.now - k) + 1 }
+{
+    t.tick();
+    if at == end {
+        return k == lit.len();
+    }
+    if k == lit.len() {
+        return false;
+    }
+    if lower_byte(text[at]) != lit[k] {
+        return false;
+    }
+    ci_eq(text, at + 1, end, lit, k + 1, t)
+}
+
+/// Whether a field is named `Transfer-Encoding`, in any case.
+#[total]
+fn is_coding_name(text: &[u8], line: &Line, t: &mut Turns) -> bool
+    requires { LineIn text.now line.now }
+    ensures cost { t.new ≤ t.old + 18 }
+{
+    ci_eq(text, line.start, line.name_end, b"transfer-encoding", 0, t)
+}
+
+/// Whether a field is named `Content-Length`, in any case.
+#[total]
+fn is_length_name(text: &[u8], line: &Line, t: &mut Turns) -> bool
+    requires { LineIn text.now line.now }
+    ensures cost { t.new ≤ t.old + 15 }
+{
+    ci_eq(text, line.start, line.name_end, b"content-length", 0, t)
+}
+
+/// Whether the value of a field is `chunked`, in any case.
+#[total]
+fn is_chunked_value(text: &[u8], line: &Line, t: &mut Turns) -> bool
+    requires { LineIn text.now line.now }
+    ensures cost { t.new ≤ t.old + 8 }
+{
+    ci_eq(text, line.value_start, line.value_end, b"chunked", 0, t)
+}
+
+/// The number that the digits of `text[at..end]` write after `acc`, if they are digits and it fits in 64 bits.
+#[total]
+fn number_from(text: &[u8], at: usize, end: usize, acc: u64, t: &mut Turns) -> Option<u64>
+    requires { at ≤ end × end ≤ length text.now }
+    ensures cost { t.new ≤ t.old + (end - at) }
+{
+    let mut i = at;
+    let mut n = acc;
+    while i < end {
+        t.tick();
+        let b = text[i];
+        if !is_digit(b) {
+            return None;
+        }
+        let d = (b - b'0') as u64;
+        if n > (18446744073709551615 - d) / 10 {
+            return None;
+        }
+        n = n * 10 + d;
+        i += 1;
+    }
+    Some(n)
+}
+
+/// The value of a field as a number: one digit or more, and it fits in 64 bits.
+#[total]
+fn field_number(text: &[u8], line: &Line, t: &mut Turns) -> Option<u64>
+    requires { LineIn text.now line.now }
+    ensures cost { t.new ≤ t.old + (line.now.value_end - line.now.value_start) }
+{
+    if line.value_start == line.value_end {
+        return None;
+    }
+    number_from(text, line.value_start, line.value_end, 0, t)
+}
+
+/// What the `Content-Length` fields say: whether there is one, and the length that all of them give. `None` if one is
+/// not a number, or two give different lengths.
+#[total]
+fn content_length(text: &[u8], fields: &[Line], t: &mut Turns) -> Option<(bool, u64)>
+    requires fits { AllIn text.now fields.now }
+    ensures cost { t.new ≤ t.old + 16 * length fields.now + values fields.now + 1 }
+{
+    t.tick();
+    if fields.is_empty() {
+        return Some((false, 0));
+    }
+    let line = fields[0];
+    let Some(rest) = content_length(text, &fields[1..], t) else { return None };
+    if !is_length_name(text, &line, t) {
+        return Some(rest);
+    }
+    let Some(n) = field_number(text, &line, t) else { return None };
+    if rest.0 && rest.1 != n {
+        return None;
+    }
+    Some((true, n))
+}
+
+/// What the `Transfer-Encoding` fields say: 0 for none, 1 for exactly one that is `chunked`, 2 for anything else.
+#[total]
+fn coding_state(text: &[u8], fields: &[Line], t: &mut Turns) -> u8
+    requires fits { AllIn text.now fields.now }
+    ensures cost { t.new ≤ t.old + 27 * length fields.now + 1 }
+{
+    t.tick();
+    if fields.is_empty() {
+        return 0;
+    }
+    let line = fields[0];
+    let rest = coding_state(text, &fields[1..], t);
+    if !is_coding_name(text, &line, t) {
+        return rest;
+    }
+    if rest != 0 {
+        return 2;
+    }
+    if is_chunked_value(text, &line, t) { 1 } else { 2 }
+}
+
+/// Where the body ends (RFC 9112 section 6.3): chunked, or this many bytes. A request that has two readings of it, or
+/// a `Transfer-Encoding` that is not a lone `chunked` of HTTP/1.1, or a `Content-Length` with it, has none.
+#[total]
+fn framing(text: &[u8], major: u8, minor: u8, fields: &[Line], t: &mut Turns) -> Option<(bool, u64)>
+    requires fits { AllIn text.now fields.now }
+    ensures cost { t.new ≤ t.old + 43 * length fields.now + values fields.now + 2 }
+{
+    let Some(counted) = content_length(text, fields, t) else { return None };
+    let state = coding_state(text, fields, t);
+    if state == 0 {
+        return Some((false, counted.1));
+    }
+    if state == 1 && !counted.0 && major == 1 && minor == 1 {
+        return Some((true, 0));
+    }
+    None
+}
+
+/// Whether `text` begins with CR LF CR LF. They are compared as one word: `from_be_bytes` has a contract.
+#[inline]
+#[total]
+fn blank_first(text: &[u8]) -> bool
+{
+    match text.first_chunk() {
+        Some(&word) => u32::from_be_bytes(word) == u32::from_be_bytes([CR, LF, CR, LF]),
+        None => false,
+    }
+}
+
+/// Where the first CR LF CR LF of `text` that begins at `from` or after it ends.
+///
+/// Four positions are tried each turn, and the last ones one at a time.
+#[inline]
+#[total]
+fn find_end(text: &[u8], from: usize, t: &mut Turns) -> Option<usize>
+    ensures cost { t.new ≤ t.old + (length text.now - from) }
+{
+    let mut rest = text.get(from..)?;
+    while rest.len() >= 7 {
+        t.tick();
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        if blank_first(&rest[1..]) {
+            return Some(text.len() - rest.len() + 5);
+        }
+        if blank_first(&rest[2..]) {
+            return Some(text.len() - rest.len() + 6);
+        }
+        if blank_first(&rest[3..]) {
+            return Some(text.len() - rest.len() + 7);
+        }
+        rest = &rest[4..];
+    }
+    while rest.len() >= 4 {
+        t.tick();
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        rest = &rest[1..];
+    }
+    None
+}
+
+/// What a reader does with the bytes it has, before it looks at what they say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// No blank line yet: read more.
+    Wait,
+    /// The head is longer than the limit.
+    TooLarge,
+    /// The head, blank line included, is this many bytes.
+    End(usize),
+}
+
+/// Where the head at the start of `text` ends, if it has at most `limit` bytes.
+#[total]
+pub fn cut(text: &[u8], limit: usize, t: &mut Turns) -> Cut
+    ensures cost { t.new ≤ t.old + length text.now }
+{
+    match find_end(text, 0, t) {
+        Some(end) => if end > limit { Cut::TooLarge } else { Cut::End(end) },
+        None => if text.len() >= limit { Cut::TooLarge } else { Cut::Wait },
+    }
+}
+
+/// Whether a CR LF CR LF lies in `text` at `from` or after it.
+#[inline]
+#[total]
+pub fn blank_line_from(text: &[u8], from: usize, t: &mut Turns) -> bool
+    ensures cost { t.new ≤ t.old + (length text.now - from) }
+{
+    find_end(text, from, t).is_some()
+}
+
+/// Reads the request head at the start of `text`: it is the grammar's `request`, and stricter (HTTP/1.0 and 1.1 only, a
+/// target that starts with `/`, at most `limit` field lines), with one reading of where the body ends or none.
+#[total]
+pub fn read(text: &[u8], limit: usize, t: &mut Turns) -> Option<Read>
+    ensures cost { t.new ≤ t.old + 5 * length text.now + 44 * limit }
+{
+    let method_end = tchar_end(text, 0, t);
+    if method_end == 0 || !byte_at(text, method_end, SPACE) {
+        return None;
+    }
+    let target_start = method_end + 1;
+    let target_end = vchar_end(text, target_start, t);
+    if target_end == target_start || !byte_at(text, target_end, SPACE) {
+        return None;
+    }
+    let Some((major, minor)) = version_at(text, target_end + 1) else { return None };
+    if !crlf_at(text, target_end + 9) {
+        return None;
+    }
+    let mut fields = Vec::new();
+    let start = target_end + 11;
+    let Some(used) = field_lines(text, start, text.len() - start, limit, &mut fields, t) else { return None };
+    if text[target_start] != b'/' || major != 1 || minor > 1 || !host_rule(text, major, minor, &fields, t) {
+        return None;
+    }
+    let Some((chunked, length)) = framing(text, major, minor, &fields, t) else { return None };
+    Some(Read { method_end, target_start, target_end, major, minor, fields, chunked, length, used })
+}

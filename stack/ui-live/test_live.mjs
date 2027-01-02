@@ -26,13 +26,20 @@ writeFileSync(join(folder, "ui.js"),
     "export const inputValue = (field) => field.value ?? \"\";\n" +
     "export const syncField = (field) => { (globalThis.__synced ??= []).push(field); };\n");
 const realTimers = {set: globalThis.setTimeout, clear: globalThis.clearTimeout};
-const realNode = globalThis.Node;
-globalThis.Node = {ELEMENT_NODE: 1};
+const realNode = globalThis.Node, realElement = globalThis.Element;
+// The browser's own functions, which a fake node answers itself, or its `real` if it has fields called like them.
+const own = (node) => node.real ?? node;
+globalThis.Node = {ELEMENT_NODE: 1, prototype: Object.defineProperties({}, Object.fromEntries(
+    ["parentNode", "parentElement", "childNodes", "nodeType"].map((name) => [name, {get() { return own(this)[name]; }}])))};
+globalThis.Element = {prototype: Object.fromEntries(["getAttribute", "hasAttribute", "closest"].map((name) =>
+    [name, function (...of) { return own(this)[name](...of); }]))};
 after(() => {
     globalThis.setTimeout = realTimers.set;
     globalThis.clearTimeout = realTimers.clear;
     if (realNode === undefined) delete globalThis.Node;
     else globalThis.Node = realNode;
+    if (realElement === undefined) delete globalThis.Element;
+    else globalThis.Element = realElement;
     rmSync(folder, {recursive: true, force: true});
 });
 
@@ -247,9 +254,9 @@ function editing(kind) {
         getRootNode: () => ({activeElement: globalThis.__active ?? null}),
         addEventListener: (type, listener) => listeners.set(type, listener),
         removeEventListener() {},
-        contains: (node) => node?.parentNode?.parentNode === page,
+        contains: (node) => Boolean(node?.parentNode) && own(node.parentNode).parentNode === page,
         get firstChild() { return page.childNodes[0]; },
-        querySelectorAll: () => page.childNodes[0].childNodes,
+        querySelectorAll: () => own(page.childNodes[0]).childNodes,
         replaceChildren(root) {
             for (const old of page.childNodes ?? []) old.parentNode = null;
             page.childNodes = [root];
@@ -386,6 +393,63 @@ test("a draft goes into no other row of a list", () => {
         const field = show(rows(...now), {session: "a", seq: 6});
         assert.equal(field.value, kept ? "two, edited" : now[1], now.join());
         assert.deepEqual(typed(), kept ? ["two, edited"] : [], now.join());
+        stop();
+    }
+});
+
+test("a form with fields called like the browser's own names holds up nothing", () => {
+    // `form.getAttribute` is then the field of that name, which can't be called.
+    const shadowed = (value) => {
+        const view = form("name", value), {root, field} = view, names = ["getAttribute", "hasAttribute", "nodeType", "closest"];
+        field.formId = "f";
+        root.real = {nodeType: 1, hasAttribute: () => false, childNodes: root.childNodes, get parentNode() { return root.parentNode; }};
+        field.form = {real: {getAttribute: () => "f"}};
+        for (const name of names) root[name] = field.form[name] = {localName: "input", name};
+        return view;
+    };
+    const {show, input, stop} = editing();
+    drop();
+    const old = show(shadowed("A"), {session: "a", seq: 5});
+    drop();
+    old.value = "Ada";
+    input(old);
+    const field = show(shadowed("A"), {session: "a", seq: 5});
+    assert.equal(field.value, "Ada");
+    assert.deepEqual(typed(), ["Ada"]);
+    FakeSocket.instances.at(-1).onmessage({data: JSON.stringify({seq: 6, patches: []})});
+    field.value = "Ada L";
+    input(field);
+    assert.deepEqual(typed(), ["Ada", "Ada L"], "the next edit is sent as well");
+    stop();
+});
+
+// A view whose form has a field called like each name that live.js asks a node by, so `form.parentNode` is
+// that field. The form listens for an edit too, and `row` is the handler around it.
+function named(row) {
+    const view = form("name", "A"), {root, field} = view;
+    let above = null;
+    root.real = {nodeType: 1, hasAttribute: (attribute) => attribute === "data-on-input", getAttribute: () => "form",
+        closest: () => root, parentElement: within(row), childNodes: [field], get parentNode() { return above; }};
+    for (const name of ["getAttribute", "hasAttribute", "closest", "nodeType", "parentElement", "parentNode", "childNodes"]) {
+        const called = {localName: "input", name, closest: () => null};
+        // The page still says where the form is: that is `above`.
+        Object.defineProperty(root, name, {get: () => called, set: (to) => { above = to; }});
+    }
+    field.parentElement = root;
+    return view;
+}
+
+test("a draft finds its field in a form with fields called like the browser's names, in its row alone", () => {
+    for (const [row, kept] of [["row:1", true], ["row:2", false]]) {
+        const {show, input, stop} = editing();
+        drop();
+        const old = show(named("row:1"), {session: "a", seq: 5});
+        drop();
+        old.value = "Ada";
+        input(old);
+        const field = show(named(row), {session: "a", seq: 5});
+        assert.equal(field.value, kept ? "Ada" : "A", row);
+        assert.deepEqual(typed(), kept ? ["Ada"] : [], row);
         stop();
     }
 });

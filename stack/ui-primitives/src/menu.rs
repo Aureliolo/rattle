@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! A menu button: a button that opens a list of actions. Down, Enter or
 //! Space open it on the first item and Up on the last; the arrows go round
 //! the items, Home and End jump, a letter moves to the next item starting
@@ -7,9 +10,12 @@
 //! whose items are all disabled still opens, so they are announced, but
 //! focus stays on the button; Escape and Tab close it as ever, and Enter
 //! or Space press the button again, which closes it too.
+//! The list is marked `data-ui-keep-focus`, so that in `ui-web` a click on an
+//! item leaves the focus on the button: an app that closes the menu when the
+//! button loses it (send `Escape`) would else close it before the click.
 
 use crate::part::{bool_text, open_text, Part};
-use crate::roving::{first, last, step, typeahead, Orientation};
+use crate::roving::{step_by, typeahead_by, Orientation};
 use crate::{Key, Reply, Target};
 use ui::element::{BuildError, Element};
 
@@ -19,6 +25,7 @@ pub struct Menu {
     labels: Vec<String>,
     disabled: Vec<bool>,
     open: bool,
+    focus_disabled: bool,
     active: Option<usize>,
 }
 
@@ -30,8 +37,21 @@ impl Menu {
             labels: items.iter().map(|(label, _)| label.to_string()).collect(),
             disabled: items.iter().map(|(_, disabled)| *disabled).collect(),
             open: false,
+            focus_disabled: false,
             active: None,
         }
+    }
+
+    /// Menubar items may receive focus even when they cannot be chosen.
+    pub(crate) fn for_bar(id: &str, items: &[(&str, bool)]) -> Menu {
+        let mut menu = Menu::new(id, items);
+        menu.focus_disabled = true;
+        menu
+    }
+
+    /// The ID of the control that opens this list.
+    pub(crate) fn button_id(&self) -> String {
+        format!("{}-button", self.id)
     }
 
     pub fn is_open(&self) -> bool {
@@ -49,18 +69,50 @@ impl Menu {
         at.map_or_else(Reply::default, |at| Reply::focus(Target::Item(at)))
     }
 
-    fn close(&mut self) {
+    /// Opens on the first focusable item, if there is one.
+    pub(crate) fn open_first(&mut self) -> Reply {
+        self.open_at(self.step(0, Key::Home))
+    }
+
+    /// Opens on the last focusable item, if there is one.
+    pub(crate) fn open_last(&mut self) -> Reply {
+        self.open_at(self.step(0, Key::End))
+    }
+
+    /// The renderer reports focus on an item in the open list.
+    pub(crate) fn focus_item(&mut self, item: usize) -> bool {
+        if self.open && item < self.labels.len() && !self.skips(item) {
+            self.active = Some(item);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether keyboard movement passes over an item.
+    fn skips(&self, item: usize) -> bool {
+        !self.focus_disabled && self.disabled[item]
+    }
+
+    /// Move through the items using this menu's disabled-focus rule.
+    fn step(&self, active: usize, key: Key) -> Option<usize> {
+        step_by(self.labels.len(), active, key, Orientation::Vertical, true, |at| self.skips(at))
+    }
+
+    pub(crate) fn close(&mut self) {
         self.open = false;
         self.active = None;
     }
 
-    /// The button was clicked.
+    /// The button was clicked. Not every browser gives it the focus then, so the reply
+    /// names it when no item can take the focus.
     pub fn toggle(&mut self) -> Reply {
         if self.open {
             self.close();
             Reply::focus(Target::Trigger)
         } else {
-            self.open_at(first(&self.disabled))
+            let reply = self.open_first();
+            Reply { focus: reply.focus.or(Some(Target::Trigger)), ..reply }
         }
     }
 
@@ -76,8 +128,10 @@ impl Menu {
     pub fn key(&mut self, key: Key) -> Reply {
         if !self.open {
             return match key {
-                Key::Down | Key::Enter | Key::Space => self.open_at(first(&self.disabled)),
-                Key::Up => self.open_at(last(&self.disabled)),
+                Key::Down => self.open_first(),
+                // With a focus in the reply, an app keeps the key from the page, where it would press the button once more.
+                Key::Enter | Key::Space => self.toggle(),
+                Key::Up => self.open_last(),
                 _ => Reply::default(),
             };
         }
@@ -97,9 +151,9 @@ impl Menu {
             (_, None) => Reply::default(),
             (Key::Char(c), Some(active)) => {
                 let labels: Vec<&str> = self.labels.iter().map(String::as_str).collect();
-                self.moved(typeahead(&labels, &self.disabled, active, c))
+                self.moved(typeahead_by(&labels, active, c, |at| self.skips(at)))
             }
-            (other, Some(active)) => self.moved(step(&self.disabled, active, other, Orientation::Vertical, true)),
+            (other, Some(active)) => self.moved(self.step(active, other)),
         }
     }
 
@@ -116,7 +170,26 @@ impl Menu {
     /// The button, labelled `label`, and the menu. Only the active item
     /// takes focus (`tabindex="0"`); closed, the menu is `hidden`.
     pub fn view(&self, label: &str) -> Result<Element, BuildError> {
-        let button = format!("{}-button", self.id);
+        let button = self.button_id();
+        Part::new("div", "root")
+            .child(self.trigger(&button, label).build())
+            .child(self.list("aria-labelledby", &button).build())
+            .build()
+    }
+
+    /// The control that opens this list, named by its visible label.
+    pub(crate) fn trigger(&self, id: &str, label: &str) -> Part {
+        Part::new("button", "trigger")
+            .attr("type", "button")
+            .attr("id", id)
+            .attr("aria-haspopup", "menu")
+            .attr("aria-expanded", bool_text(self.open))
+            .attr("aria-controls", &self.id)
+            .text(label)
+    }
+
+    /// The menu itself, named by the attribute `naming`.
+    pub(crate) fn list(&self, naming: &str, name: &str) -> Part {
         let items = self.labels.iter().enumerate().map(|(at, text)| {
             let active = self.active == Some(at);
             Part::new("li", "item")
@@ -128,27 +201,13 @@ impl Menu {
                 .text(text)
                 .build()
         });
-        Part::new("div", "root")
-            .child(
-                Part::new("button", "trigger")
-                    .attr("type", "button")
-                    .attr("id", &button)
-                    .attr("aria-haspopup", "menu")
-                    .attr("aria-expanded", bool_text(self.open))
-                    .attr("aria-controls", &self.id)
-                    .text(label)
-                    .build(),
-            )
-            .child(
-                Part::new("ul", "menu")
-                    .attr("role", "menu")
-                    .attr("id", &self.id)
-                    .attr("aria-labelledby", &button)
-                    .attr("data-state", open_text(self.open))
-                    .attr_if(!self.open, "hidden", "")
-                    .children(items)
-                    .build(),
-            )
-            .build()
+        Part::new("ul", "menu")
+            .attr("role", "menu")
+            .attr("data-ui-keep-focus", "")
+            .attr("id", &self.id)
+            .attr(naming, name)
+            .attr("data-state", open_text(self.open))
+            .attr_if(!self.open, "hidden", "")
+            .children(items)
     }
 }

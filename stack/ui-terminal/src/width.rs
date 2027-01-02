@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! How many cells text takes in a terminal.
 //!
 //! Owns: the width of a character (`table`), the clusters drawn as one, and
@@ -8,9 +11,11 @@
 mod table;
 
 use std::cmp::Ordering;
-use table::{WIDE, ZERO};
+use table::{EMOJI, TONED, WIDE, ZERO};
 
 const JOINER: char = '\u{200d}';
+/// After a character that can be drawn as text or as an emoji, it asks for the emoji.
+const COLORED: char = '\u{fe0f}';
 
 fn within(ranges: &[(u32, u32)], c: char) -> bool {
     let c = c as u32;
@@ -59,12 +64,18 @@ pub fn clusters(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Returns the first cluster's UTF-8 byte length, or `None` for empty text.
 fn first_cluster(text: &str) -> Option<usize> {
     let flag = |c: char| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
     let tone = |c: char| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c);
+    // Some of them are narrow alone: a heart, a flag, an eye. A letter or a
+    // mathematical symbol is not one, so none is hidden behind it as a mark.
+    let emoji = |c: char| within(EMOJI, c);
     let mut chars = text.char_indices().peekable();
     let (_, first) = chars.next()?;
     let mut last = first;
+    // What a skin tone would color: the last character, but for the selector that asks for its colored form.
+    let mut base = first;
     let mut end = first.len_utf8();
     if drives_terminal(first) {
         return Some(end);
@@ -74,24 +85,27 @@ fn first_cluster(text: &str) -> Option<usize> {
         end += first.len_utf8();
     }
     for (at, c) in chars {
-        let joined = last == JOINER && char_width(c) == 2;
-        let toned = tone(c) && char_width(first) == 2;
+        let joined = last == JOINER && emoji(first) && emoji(c);
+        let toned = tone(c) && within(TONED, base);
         if drives_terminal(c) || !(char_width(c) == 0 || joined || toned) {
             break;
         }
         last = c;
+        if c != COLORED {
+            base = c;
+        }
         end = at + c.len_utf8();
     }
     Some(end)
 }
 
-/// The cells a cluster takes, which its first character decides, but for a
-/// flag, made of two characters that are narrow alone.
+/// The cells a cluster takes: as many as its widest character, but for a flag
+/// and for joined emoji, whose members may all be narrow alone.
 pub fn cluster_width(cluster: &str) -> usize {
-    let mut chars = cluster.chars();
-    let Some(first) = chars.next() else { return 0 };
-    if chars.next().is_some_and(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)) {
+    let flag = cluster.chars().nth(1).is_some_and(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c));
+    let joined = cluster.chars().zip(cluster.chars().skip(1)).any(|(before, c)| before == JOINER && within(EMOJI, c));
+    if flag || joined {
         return 2;
     }
-    char_width(first)
+    cluster.chars().map(char_width).max().unwrap_or(0)
 }

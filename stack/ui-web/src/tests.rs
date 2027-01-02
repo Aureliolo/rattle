@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use super::*;
 use json::Value;
 use ui::element::Node;
@@ -375,7 +378,10 @@ fn malformed_snapshots_do_not_start_an_app() {
 #[cfg(not(target_arch = "wasm32"))]
 mod geo;
 mod js;
+mod media;
 mod notify;
+mod opened;
+mod safe_area;
 mod stream;
 mod typed;
 
@@ -538,4 +544,15 @@ fn the_lazy_browser_test_takes_a_result_with_its_token_only() {
         .unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "403 0\n403 0\n204 1\n");
+}
+
+// Rattle's std can't start a program.
+#[cfg(panic = "unwind")]
+#[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
+fn the_page_is_walked_in_a_form_with_fields_of_any_name() {
+    // This file is ui-web/src/tests.rs.
+    let script = std::path::Path::new(file!()).ancestors().nth(2).unwrap().join("test_dom.mjs");
+    let ran = std::process::Command::new("node").arg(script).output().expect("node runs (the stack tests need Node.js)");
+    assert!(ran.status.success(), "{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
 }

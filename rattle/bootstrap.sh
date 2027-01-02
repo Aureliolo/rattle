@@ -4,7 +4,7 @@
 
 # Builds the compiler, as build/rattle.
 #
-#   Stage 0 is antt, which Cargo builds.
+#   Stage 0 is antt, which Cargo builds unless RATTLE_BOOTSTRAP_ANTT names a trusted executable.
 #   Stage 1 is a slow compiler with no prover, which antt builds with the reference and a proved backend.
 #   Stage 2 is the whole compiler, which stage 1 builds.
 #   Stage 3 is a dev build of the same, which stage 2 builds. It is fast enough to run O3.
@@ -13,10 +13,17 @@
 #
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
 # That compiler is then trusted, and no stage has a theorem.
+#
+# The antt that RATTLE_BOOTSTRAP_ANTT names stays at build/cargo/release/antt, where bootstrap/recheck takes its checker from.
 
 set -euo pipefail
 
 given=${1:+$(realpath "$1")}
+prepared_antt=${RATTLE_BOOTSTRAP_ANTT:+$(realpath -- "$RATTLE_BOOTSTRAP_ANTT")}
+if [ -n "$prepared_antt" ] && { [ ! -f "$prepared_antt" ] || [ ! -x "$prepared_antt" ]; }; then
+  echo "bootstrap.sh: RATTLE_BOOTSTRAP_ANTT must name an executable file" >&2
+  exit 1
+fi
 cd "$(dirname "$0")"
 source bootstrap/steps.sh
 
@@ -30,13 +37,25 @@ mkdir -p build/stage{1..5}
 if [ -n "${RATTLE_IMAGE_CACHE:-}" ]; then
   : > build/rattle.kept-image
 fi
+# A supplied AnTT is trusted instead of built here. Keep its trace across failed runs too, until a
+# run without the switch has installed a new compiler; release.sh refuses either kind of trace.
+if [ -n "$prepared_antt" ]; then
+  : > build/rattle.given-antt
+fi
 
 # antt trusts its cache, and two builds that share one overwrite each other's modules.
 export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
 
 echo "Stage 0"
 # With a compiler given, antt has little to do, so it isn't worth optimizing fully.
-build_antt antt ${given:+--config profile.release.lto=false --config profile.release.codegen-units=16}
+if [ -n "$prepared_antt" ]; then
+  echo "Using AnTT from $prepared_antt"
+  if [ ! "$prepared_antt" -ef build/cargo/release/antt ]; then
+    install -D "$prepared_antt" build/cargo/release/antt
+  fi
+else
+  build_antt antt ${given:+--config profile.release.lto=false --config profile.release.codegen-units=16}
+fi
 generate_sources
 bootstrap/mounts/generate.sh
 
@@ -69,6 +88,9 @@ install build/stage5/rattle build/rattle
 # place; a run with the switch leaves the trace, whatever its end, until a fresh run removes it.
 if [ -z "${RATTLE_IMAGE_CACHE:-}" ]; then
   rm -f build/rattle.kept-image
+fi
+if [ -z "$prepared_antt" ]; then
+  rm -f build/rattle.given-antt
 fi
 echo "Stages 4 and 5 are equal. The compiler is build/rattle, and no theorem covers it."
 sha256sum build/rattle

@@ -17,6 +17,22 @@ from Prim.Native.Nat.Arith use arith
 
 ";
 
+#[test]
+fn the_unary_order_is_named_even_under_an_alias() {
+    let out = check(
+        "unary-order",
+        "from std.Nat use ℕ as N, ◌≤◌ as ◌≤ᵤ◌\n\nt : (n : N) → n ≤ᵤ n\nt n = omega\n",
+    );
+    assert!(out.contains("unary `ℕ` of `std.Nat`"), "{out}");
+    assert!(out.contains("Use induction or a lemma"), "{out}");
+    let out = check(
+        "other-order",
+        "data Order : ℕ → ℕ → Type 0 where\n  le : Order 0 1\n\nt : Order 0 1\nt = omega\n",
+    );
+    assert!(out.contains("the data type `Order`"), "{out}");
+    assert!(!out.contains("unary `ℕ`"), "{out}");
+}
+
 /// `antt check` of a file with `HEAD` and `text`, in a project of its own beside the libraries: what it printed.
 fn check(tag: &str, text: &str) -> String {
     check_beside(tag, None, text)

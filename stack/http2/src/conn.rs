@@ -79,6 +79,9 @@ pub struct Connection {
     peer_max_frame_size: u32,
     /// Set once GOAWAY is sent for a connection error: nothing more is read.
     closed: bool,
+    /// The last stream that the first GOAWAY named. No later one names another, and no stream that the client
+    /// opens after it is handed on (section 6.8).
+    gone: Option<u32>,
     /// The header octets in the events of the `recv` that runs.
     held: usize,
     /// The streams whose request is in those events and that have not been reset. Only for one of them are the
@@ -108,6 +111,7 @@ impl Connection {
             streams: Streams::new(config.max_concurrent_streams, config.initial_window_size),
             peer_max_frame_size: DEFAULT_MAX_FRAME_SIZE,
             closed: false,
+            gone: None,
             held: 0,
             fresh: BTreeSet::new(),
         };
@@ -223,16 +227,21 @@ impl Connection {
             FrameError::Stream(stream, code) => {
                 self.streams.send_reset(stream);
                 self.queue(&Frame::RstStream { stream, code });
-                if !self.forget(stream, events) {
+                // Of a stream above the last one of our GOAWAY the caller has heard nothing.
+                if !self.forget(stream, events) && !self.gone.is_some_and(|last| stream > last) {
                     events.push(Event::Reset { stream, code });
                 }
             }
         }
     }
 
-    fn fail_connection(&mut self, code: ErrorCode) {
-        let last_stream = self.streams.last_peer();
+    fn queue_go_away(&mut self, code: ErrorCode) {
+        let last_stream = *self.gone.get_or_insert(self.streams.last_peer());
         self.queue(&Frame::GoAway { last_stream, code, debug: Vec::new() });
+    }
+
+    fn fail_connection(&mut self, code: ErrorCode) {
+        self.queue_go_away(code);
         self.closed = true;
     }
 
@@ -352,6 +361,9 @@ impl Connection {
             return Ok(());
         }
         let new = self.streams.state(stream) == State::Idle;
+        if new && self.gone.is_some() {
+            return self.refuse(stream, end_stream);
+        }
         self.streams.recv_headers(stream, end_stream)?;
         self.held += list_size(&headers);
         if new {
@@ -362,6 +374,22 @@ impl Connection {
         } else {
             Event::Trailers { stream, headers }
         });
+        Ok(())
+    }
+
+    /// A stream that the client opened after our GOAWAY: refused, so that it may be asked again elsewhere,
+    /// and no event. What else it sends is dropped as on any stream that we reset.
+    fn refuse(&mut self, stream: u32, end_stream: bool) -> Result<(), FrameError> {
+        match self.streams.recv_headers(stream, end_stream) {
+            Ok(()) => self.streams.send_reset(stream),
+            Err(e @ FrameError::Connection(_)) => return Err(e),
+            // One too many as well: `Streams` has remembered it as reset.
+            Err(FrameError::Stream(..)) => {}
+        }
+        self.queue(&Frame::RstStream { stream, code: ErrorCode::REFUSED_STREAM });
+        if end_stream {
+            self.streams.end_reset(stream);
+        }
         Ok(())
     }
 
@@ -453,10 +481,12 @@ impl Connection {
     }
 
     /// Starts a graceful shutdown: tells the client the last stream that will
-    /// be answered.
+    /// be answered. A stream that the client opens from now on gives no event:
+    /// `recv` answers it with RST_STREAM REFUSED_STREAM, and drops its body.
+    /// The streams up to that one go on as before. Every later GOAWAY, one for a
+    /// connection error too, names the same last stream.
     pub fn go_away(&mut self) {
-        let last_stream = self.streams.last_peer();
-        self.queue(&Frame::GoAway { last_stream, code: ErrorCode::NO_ERROR, debug: Vec::new() });
+        self.queue_go_away(ErrorCode::NO_ERROR);
     }
 }
 

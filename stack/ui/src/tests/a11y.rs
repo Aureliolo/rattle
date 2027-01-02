@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::a11y::{check, focus_order, next_focus, tree, A11yNode, Checked, Problem, Role, Warning};
+use crate::a11y::{check, checked_state, focus_order, next_focus, tree, A11yNode, Checked, Problem, Role, Warning};
 use crate::element::{Element, Node};
 
 /// A node from a tag, attributes and children.
@@ -76,7 +76,7 @@ fn every_control_in_a_rendered_form_has_a_role_and_a_name() {
     // States a screen reader announces.
     let find = |path: &[usize]| all(&root).into_iter().find(|node| node.path == path).unwrap().clone();
     assert!(find(&[2]).states.required);
-    assert_eq!(find(&[3, 0]).states.checked, Some(Checked::True));
+    assert_eq!(find(&[3, 0]).states.checked, Some(true));
     assert_eq!(find(&[7]).states.expanded, Some(false));
     let options: Vec<_> = find(&[5]).children.iter().map(|option| (option.name.clone(), option.states.selected)).collect();
     assert_eq!(options, [("Free".to_string(), Some(true)), ("Pro".to_string(), Some(false))]);
@@ -209,7 +209,10 @@ fn tabindex_does_not_make_hidden_inputs_tab_stops() {
 
 #[test]
 fn a_mixed_checkbox_does_not_read_as_unchecked() {
-    let states = |tag: &str, attrs: &[(&str, &str)]| tree(&el(tag, attrs, vec![])).states.checked;
+    let states = |tag: &str, attrs: &[(&str, &str)]| match el(tag, attrs, vec![]) {
+        Element::Node(node) => checked_state(&node),
+        Element::Text(_) => None,
+    };
     let mixed = states("input", &[("type", "checkbox"), ("aria-checked", "mixed")]);
     assert_ne!(mixed, states("input", &[("type", "checkbox")]));
     assert_ne!(mixed, states("input", &[("type", "checkbox"), ("checked", "")]));
@@ -217,6 +220,10 @@ fn a_mixed_checkbox_does_not_read_as_unchecked() {
     // A radio button and a switch have no third state.
     assert_eq!(states("input", &[("type", "radio"), ("aria-checked", "mixed")]), Some(Checked::False));
     assert_eq!(states("div", &[("role", "switch"), ("aria-checked", "mixed")]), Some(Checked::False));
+    assert_eq!(states("button", &[("aria-checked", "true")]), None);
+    // In the tree a mixed box is not checked, also with the `checked` attribute beside it.
+    let both = el("input", &[("type", "checkbox"), ("aria-checked", "mixed"), ("checked", "")], vec![]);
+    assert_eq!(tree(&both).states.checked, Some(false));
 }
 
 #[test]
@@ -250,4 +257,18 @@ fn an_unparseable_tabindex_keeps_default_focusability() {
     let order = focus_order(&root);
     assert_eq!(order, [vec![4], vec![0], vec![1], vec![6]]);
     assert_eq!(next_focus(&order, Some(&vec![4]), false), Some(vec![0]));
+}
+
+#[test]
+fn an_empty_role_leaves_an_element_its_own() {
+    assert_eq!(tree(&el("button", &[("role", " ")], vec![])).role, Role::Button);
+}
+
+#[test]
+fn what_can_have_the_focus_keeps_its_role_under_presentation() {
+    for name in ["none", "presentation"] {
+        assert_eq!(tree(&el("button", &[("role", name)], vec![])).role, Role::Button, "{name}");
+        assert_eq!(tree(&el("h1", &[("role", name), ("tabindex", "-1")], vec![])).role, Role::Heading(1), "{name}");
+        assert_eq!(tree(&el("button", &[("role", name), ("disabled", "")], vec![])).role, Role::Group, "{name}");
+    }
 }

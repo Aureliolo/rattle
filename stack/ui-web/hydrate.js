@@ -3,14 +3,20 @@ function warn(path, why) {
     console.warn("ui-web: " + why, path);
 }
 
+// A form answers with its field of a name before its own member, so the
+// page's nodes are read through the prototypes, as in `ui.js`.
+const real = (node, name) => Reflect.get(Element.prototype, name, node);
+const ask = (node, name, ...given) => real(node, name).apply(node, given);
+
 export function hydrate(host, app, {frame, build, childSpace, syncAttrs, release, report = warn}) {
     // Look one sibling ahead so a missing or extra child need not displace
     // the following nodes. An id can distinguish siblings with the same tag.
     function matches(node, tree) {
         if (!node || tree === undefined) return false;
-        if (typeof tree === "string") return node.nodeType === Node.TEXT_NODE && node.data === tree;
+        if (typeof tree === "string") return real(node, "nodeType") === Node.TEXT_NODE && node.data === tree;
         const [tag, attrs] = tree;
-        if (node.localName !== tag || node.getAttribute("id") !== (attrs.id ?? null)) return false;
+        if (real(node, "nodeType") !== Node.ELEMENT_NODE || real(node, "localName") !== tag ||
+            ask(node, "getAttribute", "id") !== (attrs.id ?? null)) return false;
         if (tag !== "input" && tag !== "textarea" && tag !== "select") return true;
         const controlled = Object.hasOwn(attrs, "data-ui-field");
         if (controlled !== node.hasAttribute("data-ui-field")) return false;
@@ -29,34 +35,36 @@ export function hydrate(host, app, {frame, build, childSpace, syncAttrs, release
             const here = path === null ? [] : path.concat(i);
             const tree = children[i];
             const text = typeof tree === "string";
-            const node = parent.childNodes[i];
+            const node = real(parent, "childNodes")[i];
 
             // The HTML parser drops empty text and joins adjacent text nodes.
             // Restore the indices the runtime will use without changing the text.
             if (tree === "" && !matches(node, tree)) {
-                parent.insertBefore(parent.ownerDocument.createTextNode(""), node ?? null);
+                ask(parent, "insertBefore", real(parent, "ownerDocument").createTextNode(""), node ?? null);
                 continue;
             }
-            if (text && node?.nodeType === Node.TEXT_NODE && node.data.startsWith(tree) &&
+            if (text && node && real(node, "nodeType") === Node.TEXT_NODE && node.data.startsWith(tree) &&
                 node.data !== tree && typeof children[i + 1] === "string") {
                 node.splitText(tree.length);
             }
 
             if (!matches(node, tree)) {
-                if (matches(node?.nextSibling, tree)) {
+                if (matches(node && real(node, "nextSibling"), tree)) {
                     report(here, "extra child");
-                    node.remove();
+                    ask(parent, "removeChild", node);
                     i--;
                     continue;
                 }
                 if (!node || matches(node, children[i + 1])) {
                     report(here, "missing child");
-                    parent.insertBefore(build(parent.ownerDocument, tree, childSpace(parent)), node ?? null);
+                    const built = build(real(parent, "ownerDocument"), tree, childSpace(parent));
+                    ask(parent, "insertBefore", built, node ?? null);
                     continue;
                 }
-                if (!text || node.nodeType !== Node.TEXT_NODE) {
+                if (!text || real(node, "nodeType") !== Node.TEXT_NODE) {
                     report(here, "different node");
-                    node.replaceWith(build(parent.ownerDocument, tree, childSpace(parent)));
+                    const built = build(real(parent, "ownerDocument"), tree, childSpace(parent));
+                    ask(parent, "replaceChild", built, node);
                     continue;
                 }
             }
@@ -71,13 +79,13 @@ export function hydrate(host, app, {frame, build, childSpace, syncAttrs, release
                 reconcile(node, tree[2], here);
             }
         }
-        while (parent.childNodes.length > children.length) {
+        while (real(parent, "childNodes").length > children.length) {
             report(path === null ? [] : path.concat(children.length), "extra child");
-            parent.childNodes[children.length].remove();
+            ask(parent, "removeChild", real(parent, "childNodes")[children.length]);
         }
     }
 
-    const data = host.getAttribute("data-ui-state");
+    const data = ask(host, "getAttribute", "data-ui-state");
     if (data === null) throw new Error("ui-web: missing server state");
     const seed = new TextEncoder().encode(data);
     const address = app.ui_seed(seed.length);
@@ -104,14 +112,14 @@ export function hydrate(host, app, {frame, build, childSpace, syncAttrs, release
 // within its own control, falling back to the new model's default.
 function restoreChoice(host, {field, value, name, form, listener}) {
     if (field.localName === "select") {
-        if (!host.contains(field)) return;
+        if (!ask(host, "contains", field)) return;
         const options = Array.from(field.options);
         const match = options.findIndex(option => option.value === value);
         const next = match >= 0 ? match : options.findIndex(option => option.defaultSelected);
         if (field.selectedIndex !== next) field.selectedIndex = next;
         return;
     }
-    const radios = host.querySelectorAll('input[type="radio"][data-ui-field]');
+    const radios = ask(host, "querySelectorAll", 'input[type="radio"][data-ui-field]');
     const group = Array.from(radios).filter(node => node.form === form && node.name === name);
     const next = group.find(node => node.value === value && node.getAttribute("data-on-input") === listener)
         ?? group.find(node => node.defaultChecked);
@@ -123,7 +131,7 @@ function restoreChoice(host, {field, value, name, form, listener}) {
 function editedFields(host) {
     // Ancestors may own the input handler. Compare with the value the
     // browser exposes, including its normalization of line endings.
-    return Array.from(host.querySelectorAll("input, textarea, select[data-ui-field]")).filter(field => {
+    return Array.from(ask(host, "querySelectorAll", "input, textarea, select[data-ui-field]")).filter(field => {
         if (field.hasAttribute("data-ui-field")) {
             if (field.type === "checkbox") return field.checked !== field.defaultChecked;
             // Only the newly selected radio carries the group's edit.

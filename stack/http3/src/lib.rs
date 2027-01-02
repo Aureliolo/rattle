@@ -1,7 +1,7 @@
 //! `http3`: HTTP/3 for the Rattle back end.
 //!
 //! QUIC version 1 packets and loss recovery (`quic`, RFCs 9000, 9001 and
-//! 9002), a server connection through the first ClientHello (`conn`) and
+//! 9002), a server connection for Initial packets (`conn`) and
 //! what HTTP/3 puts on streams. That includes frames and stream types
 //! (`frame`), `settings`, compressed fields (`qpack`, RFC 9204) and the
 //! rules on requests and responses (`message`, RFC 9114). Completing the

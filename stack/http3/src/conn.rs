@@ -1,14 +1,16 @@
-//! Server side of the Initial packet number space, through the first ClientHello.
+//! Server side of the Initial packet number space. Read one ClientHello and
+//! send the caller's CRYPTO bytes until acknowledged.
 //! The caller supplies datagrams from one address and monotone times in microseconds.
-//! There is no address validation, TLS flight, key change or application data yet.
+//! There is no address validation, key change or application data yet.
 
 use crate::quic::error::{Discard, ErrorCode, TransportError};
 use crate::quic::frame::{self, Frame};
 use crate::quic::header::{self, Header, Kind, Packet, TAG_LEN};
 use crate::quic::params::{self, Params};
 use crate::quic::protect::{self, Keys, OpenError};
+use crate::quic::recovery::{Content, INITIAL_RTT, Recovery, Sent, Space, Timeout};
 use crate::quic::{MAX_CONNECTION_ID, Side};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use tls::AlertDescription;
 use tls::handshake::{HEADER_LEN, Message, MessageReader};
 
@@ -17,6 +19,9 @@ mod tests;
 
 // One ClientHello, including its header. At most one fragment of this size goes to TLS.
 const MAX_CRYPTO: usize = 16 * 1024;
+// Even two 20-byte IDs, an 8-byte offset and the tag leave this much room.
+const PIECE: usize = 1100;
+const DATAGRAM: u64 = 1200;
 const QUIC_TRANSPORT_PARAMETERS: u16 = 0x39;
 // Initial packets use AES-128-GCM. RFC 9001 section 6.6 counts seals per key and
 // failed authentications over the whole connection, even across a key change.
@@ -54,10 +59,20 @@ pub struct ServerConnection {
     client: Keys,
     server: Keys,
     received: BTreeSet<u64>,
+    // Seals with the Initial key (RFC 9001 section 6.6). Recovery numbers the packets.
     sent: u64,
     failed: u64,
     credit: u64,
     crypto: Crypto,
+    recovery: Recovery,
+    offset: u64,
+    kept: BTreeMap<u64, Vec<u8>>,
+    due: BTreeSet<u64>,
+    // Packet number to offset, including the last 64 losses for late ACKs.
+    carried: BTreeMap<u64, u64>,
+    lost: VecDeque<u64>,
+    // Kept apart from due so a new ACK can cancel just the probes. None means PING.
+    probes: VecDeque<Option<u64>>,
     deadline: u64,
     end: Option<End>,
 }
@@ -85,6 +100,13 @@ impl ServerConnection {
             failed: 0,
             credit: 0,
             crypto: Crypto::new(),
+            recovery: Recovery::new(Side::Server, DATAGRAM, INITIAL_RTT),
+            offset: 0,
+            kept: BTreeMap::new(),
+            due: BTreeSet::new(),
+            carried: BTreeMap::new(),
+            lost: VecDeque::new(),
+            probes: VecDeque::new(),
             deadline,
             end: None,
         })
@@ -92,7 +114,11 @@ impl ServerConnection {
 
     /// The next time to call on_timeout. None once this connection has ended.
     pub fn timer(&self) -> Option<u64> {
-        self.end.is_none().then_some(self.deadline)
+        // A probe is already due. Sending it will restart the recovery timer.
+        if !self.probes.is_empty() {
+            return self.end.is_none().then_some(self.deadline);
+        }
+        self.end.is_none().then_some(self.recovery.timer().unwrap_or(self.deadline).min(self.deadline))
     }
 
     pub fn end(&self) -> Option<End> {
@@ -100,9 +126,88 @@ impl ServerConnection {
     }
 
     pub fn on_timeout(&mut self, now: u64) {
-        if self.end.is_none() && now >= self.deadline {
-            self.end = Some(End::Timeout);
+        if self.end.is_some() {
+            return;
         }
+        if now >= self.deadline {
+            self.end = Some(End::Timeout);
+            return;
+        }
+        // A late wakeup can find both a loss and a probe due. Back off only
+        // once until transmit sends the probe and starts its next timer.
+        while self.probes.is_empty() {
+            match self.recovery.on_timeout(now) {
+                Timeout::Nothing => break,
+                Timeout::Lost(_, lost) => self.on_lost(lost),
+                Timeout::Probe(_) => self.probe(),
+            }
+        }
+    }
+
+    /// Probe with the one or two oldest pieces, or with a PING if none is left.
+    fn probe(&mut self) {
+        self.probes = self.kept.keys().take(2).copied().map(Some).collect();
+        if self.probes.is_empty() {
+            self.probes.push_back(None);
+        }
+    }
+
+    fn on_lost(&mut self, lost: Vec<Sent>) {
+        for packet in lost {
+            if let Some(&offset) = self.carried.get(&packet.number) {
+                if self.kept.contains_key(&offset) {
+                    self.due.insert(offset);
+                }
+                // RFC 9000 section 13.3 allows a memory limit on this history.
+                self.lost.push_back(packet.number);
+                if self.lost.len() > 64 {
+                    self.carried.remove(&self.lost.pop_front().unwrap());
+                }
+            }
+        }
+    }
+
+    /// Queue handshake bytes at the Initial level, after those of earlier calls.
+    /// Keep each piece until the peer acknowledges a packet carrying it. There is
+    /// no limit here: the caller decides how much is kept.
+    pub fn send_crypto(&mut self, bytes: &[u8]) {
+        if self.end.is_some() {
+            return;
+        }
+        for piece in bytes.chunks(PIECE) {
+            self.kept.insert(self.offset, piece.to_vec());
+            self.due.insert(self.offset);
+            self.offset += piece.len() as u64;
+        }
+    }
+
+    /// The next datagram with CRYPTO or a probe. Call until None after
+    /// send_crypto, receive and on_timeout.
+    pub fn transmit(&mut self, now: u64) -> Option<Vec<u8>> {
+        self.on_timeout(now);
+        if self.end.is_some() || self.peer.is_none() {
+            return None;
+        }
+        let packet = self.transmit_one(now);
+        let limited = self.due.is_empty() || self.credit < DATAGRAM;
+        self.recovery.congestion.set_app_limited(limited);
+        packet
+    }
+
+    fn transmit_one(&mut self, now: u64) -> Option<Vec<u8>> {
+        let offset = match self.probes.pop_front() {
+            Some(offset) => offset,
+            None if self.recovery.congestion.may_send(DATAGRAM) => Some(*self.due.first()?),
+            None => return None,
+        };
+        let frame = match offset {
+            Some(offset) => Frame::Crypto { offset, data: self.kept[&offset].clone() },
+            None => Frame::Ping,
+        };
+        self.send(frame, now).unwrap_or_else(|e| {
+            self.end = Some(End::Local(e));
+            None
+        })
     }
 
     /// Process one UDP payload, including any coalesced Initial packets. Hand a
@@ -113,7 +218,7 @@ impl ServerConnection {
         if self.end.is_some() || !(1200..=65_527).contains(&datagram.len()) {
             return Output::default();
         }
-        let (frame, hello) = match self.process(datagram) {
+        let (frame, hello) = match self.process(datagram, now) {
             Ok((false, _)) => return Output::default(),
             Ok((true, hello)) => (self.ack(), hello),
             Err(e) => {
@@ -124,7 +229,7 @@ impl ServerConnection {
                 (Frame::Close { code: e.code, frame_type: e.frame_type, reason: Vec::new() }, None)
             }
         };
-        match self.send(frame) {
+        match self.send(frame, now) {
             Ok(datagram) => Output { datagram, hello },
             Err(e) => {
                 self.end = Some(End::Local(e));
@@ -133,7 +238,7 @@ impl ServerConnection {
         }
     }
 
-    fn process(&mut self, datagram: &[u8]) -> Result<(bool, Option<Hello>), TransportError> {
+    fn process(&mut self, datagram: &[u8], now: u64) -> Result<(bool, Option<Hello>), TransportError> {
         let mut counted = false;
         let mut ack = false;
         for (packet, range) in header::split(datagram, self.local.len()) {
@@ -147,6 +252,7 @@ impl ServerConnection {
             // Count an attributed datagram once, including any coalesced packets (section 8.1).
             if !counted {
                 self.credit = self.credit.saturating_add(3 * datagram.len() as u64);
+                self.recovery.set_blocked(false, now);
                 counted = true;
             }
             let bytes = &datagram[range];
@@ -179,10 +285,25 @@ impl ServerConnection {
                 match frame {
                     Frame::Crypto { offset, data } => self.crypto.insert(offset, &data)?,
                     Frame::Ack { ref ranges, .. } => {
-                        // Only ACKs have gone out. No data waits for recovery.
-                        if ranges.iter().any(|&(_, high)| high >= self.sent) {
-                            return Err(error(ErrorCode::PROTOCOL_VIOLATION, frame.kind()));
+                        // Ignore the delay at this level (RFC 9002 section 5.3).
+                        let outcome = self.recovery.on_ack(Space::Initial, ranges, 0, None, now)
+                            .map_err(|e| error(e.code, frame.kind()))?;
+                        if !outcome.acked.is_empty() {
+                            self.probes.clear();
                         }
+                        // A late ACK can settle a piece even after recovery declared it lost.
+                        for &(low, high) in ranges {
+                            while let Some((&number, &offset)) = self.carried.range(low..=high).next() {
+                                self.carried.remove(&number);
+                                self.kept.remove(&offset);
+                                self.due.remove(&offset);
+                            }
+                        }
+                        // A probe that is still due can't carry a piece settled just now.
+                        if !self.probes.is_empty() {
+                            self.probe();
+                        }
+                        self.on_lost(outcome.lost);
                     }
                     Frame::Close { code, .. } => {
                         self.end = Some(End::Peer(code));
@@ -214,7 +335,7 @@ impl ServerConnection {
         Frame::Ack { ranges, delay: 0, ecn: None }
     }
 
-    fn send(&mut self, frame: Frame) -> Result<Option<Vec<u8>>, TransportError> {
+    fn send(&mut self, frame: Frame, now: u64) -> Result<Option<Vec<u8>>, TransportError> {
         if self.sent >= MAX_SEALED {
             return Err(error(ErrorCode::AEAD_LIMIT_REACHED, 0));
         }
@@ -223,16 +344,29 @@ impl ServerConnection {
         frame.encode(&mut payload).map_err(|_| internal)?;
         let header =
             Header::Initial { dcid: self.peer.clone().ok_or(internal)?, scid: self.local.clone(), token: Vec::new() };
+        let number = self.recovery.next_number(Space::Initial);
+        let content = Content::of(std::slice::from_ref(&frame));
+        if content == Content::AckEliciting {
+            // RFC 9000 section 14.1. The padded Length always takes two bytes.
+            let overhead = header.write(number, 4, DATAGRAM as usize).map_err(|_| internal)?.len() + TAG_LEN;
+            payload.resize(DATAGRAM as usize - overhead, 0);
+        }
         // Include the header and tag in the budget. Do not seal until the packet can go.
         let sealed_len = payload.len() + TAG_LEN;
-        let plain = header.write(self.sent, 4, sealed_len).map_err(|_| internal)?;
+        let plain = header.write(number, 4, sealed_len).map_err(|_| internal)?;
         let size = (plain.len() + sealed_len) as u64;
         if size > self.credit {
             return Ok(None);
         }
-        let packet = self.server.seal_after(plain, self.sent, 4, &payload).map_err(|_| internal)?;
+        let packet = self.server.seal_after(plain, number, 4, &payload).map_err(|_| internal)?;
         self.credit -= size;
         self.sent += 1;
+        self.recovery.on_sent(Space::Initial, size, content, now);
+        self.recovery.set_blocked(self.credit < DATAGRAM, now);
+        if let Frame::Crypto { offset, .. } = frame {
+            self.due.remove(&offset);
+            self.carried.insert(number, offset);
+        }
         Ok(Some(packet))
     }
 }

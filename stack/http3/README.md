@@ -1,6 +1,6 @@
 # http3
 
-HTTP/3 for the Rattle back end. This crate reads and writes QUIC version 1 packets ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001)), handles loss recovery ([RFC 9002](https://www.rfc-editor.org/rfc/rfc9002)) and describes what HTTP/3 puts on streams ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114), [RFC 9204](https://www.rfc-editor.org/rfc/rfc9204)). The server connection reaches the first ClientHello. It cannot serve requests yet. See [#1143](https://github.com/rattle-foundation/rattle/issues/1143).
+HTTP/3 for the Rattle back end. This crate reads and writes QUIC version 1 packets ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001)), handles loss recovery ([RFC 9002](https://www.rfc-editor.org/rfc/rfc9002)) and describes what HTTP/3 puts on streams ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114), [RFC 9204](https://www.rfc-editor.org/rfc/rfc9204)). The server connection exchanges Initial packets. It cannot serve requests yet. See [#1143](https://github.com/rattle-foundation/rattle/issues/1143).
 
 The crate uses no sockets, clocks, threads or `unsafe`. It calls [`crypto`](../crypto/README.md), the handshake readers of [`tls`](../tls/README.md), the Huffman code of [`http2`](../http2/README.md) and [`http`](../http/README.md). It has tests. Proofs in AnTT are future work.
 
@@ -11,6 +11,10 @@ The crate uses no sockets, clocks, threads or `unsafe`. It calls [`crypto`](../c
 The connection opens Initial packets and tracks the 64 highest packet numbers. Once it has 64, it drops any packet below them. It sends an immediate ACK for every other new packet that asks for one. It counts a datagram once, including coalesced packets. Before address validation each byte received allows three bytes out, including the header and tag ([RFC 9000 §8.1](https://www.rfc-editor.org/rfc/rfc9000.html#section-8.1)). Initial keys stop at 2²³ packets sealed or after more than 2⁵² failed authentications ([RFC 9001 §6.6](https://www.rfc-editor.org/rfc/rfc9001.html#section-6.6)).
 
 QUIC reassembles up to 16 KiB of Initial CRYPTO data and passes only contiguous bytes to the TLS handshake reader. Overlaps must agree. `Output::hello` supplies the exact ClientHello once, without TLS records. Bytes left at this level, even beyond a gap, are an error and cannot cross a key change ([RFC 9001 §4.1.3](https://www.rfc-editor.org/rfc/rfc9001.html#section-4.1.3)). The client's transport parameters must identify its source ID. They remain `unconfirmed_params` until TLS has checked the client's Finished. Nothing here applies them.
+
+Call `send_crypto(bytes)` to append handshake bytes supplied by the caller. After `send_crypto`, `receive` or `on_timeout`, call `transmit(now)` until it returns `None`. Send each returned datagram in order, starting with any immediate reply in `Output::datagram`. Check `timer()` again. A new datagram can make an overdue timer fire.
+
+Each 1200-byte datagram from `transmit` carries one piece of up to 1100 bytes, or a PING. A lost piece goes out again under a new packet number. An ACK for either copy settles it. The connection remembers the last 64 lost CRYPTO packets for late ACKs. A probe may exceed the congestion window. It still needs 1200 bytes of credit.
 
 ## Current scope: packets
 
@@ -32,7 +36,9 @@ QUIC reassembles up to 16 KiB of Initial CRYPTO data and passes only contiguous 
 
 The caller gives each call the time, sets one timer to `timer()`, and asks `congestion.may_send` before it sends. In one place this does more than the RFC's pseudocode: a client whose only waiting packets are 0-RTT still gets a timer, as section 6.2.2.1 asks, so that it can't wait forever for a server that waits for it.
 
-Left to the caller: what to send again, sending the probes, pacing (`pace` tells the time between two packets), and whether the ECN counts are believable. The packet and time thresholds don't adapt to a path that reorders much.
+The server connection handles repeats and probes for Initial packets. Pacing (`pace` tells the time between two packets) and checking ECN counts are still to come, so only the window and the credit bound a burst. The packet and time thresholds don't adapt to a path that reorders much.
+
+Each space remembers at most the last 64 packets that hold only an ACK, because nobody has to acknowledge them. So an acknowledgment gives no round-trip time if its largest number is a forgotten one: for example, one packet that asks for an ACK goes out, then 65 with only an ACK, and the peer acknowledges the first two. An Initial exchange hardly gets there. A server that receives an upload does, so this has to be solved before 1-RTT packets use `recovery`.
 
 ## Current scope: HTTP/3 on streams
 
@@ -47,7 +53,7 @@ Left to the caller: what to send again, sending the probes, pacing (`pace` tells
 
 | Part | What it needs |
 |---|---|
-| The rest of the connection | TLS flights, key changes, address validation, Retry, loss recovery for sent data, streams, flow control, connection ID changes, idle timeout and draining. The Initial deadline above is fixed |
+| The rest of the connection | Generating TLS flights, Handshake and 1-RTT packets, key changes, address validation, Retry, streams, flow control, connection ID changes, idle timeout and draining. The Initial deadline above is fixed |
 | A UDP socket in `server` | A connection. On Windows its loop goes on after a reset: there `recv_from` gives `ConnectionReset` once when an earlier datagram found nobody, in Rattle as in Rust, and the next call waits as usual |
 | AES-256-GCM packets | HKDF with SHA-384 in `crypto` |
 
@@ -59,6 +65,8 @@ python3 stack/controls.py http3
 ```
 
 A scripted client splits the ClientHello of RFC 9001 Appendix A.2, loses a packet and reorders and repeats fragments. It opens the ACKs and closes. Tests also cut the message at every byte and check both sides of the byte budget and key limits.
+
+The client also opens server CRYPTO packets and probes. Tests lose each piece in turn and check late ACKs, probe times and the window. In 200 simulated exchanges the path delays, repeats and drops up to 70% of packets in each direction. The client must get every byte and the server must stay within its credit.
 
 They check the examples of both RFCs byte for byte: the integers and packet numbers of RFC 9000 Appendix A, and from RFC 9001 Appendix A the client's and the server's Initial packets, the Retry packet, the ChaCha20-Poly1305 packet and the secret after a key update. Every frame type is compared with its bytes, read back, and refused when cut anywhere. Each limit is tested on both sides of its border, each frame in each kind of packet, and a packet with any one bit changed must not open. Random and damaged input must not make a reader panic.
 
@@ -81,7 +89,7 @@ libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no c
 | `frame` | any bytes as the frames of a stream | a stream cut into any pieces gives the same frames and the same end |
 | `qpack` | any bytes as QPACK; fields made from them | what is written with the dynamic table reads back |
 | `packet` | any bytes as QUIC frames | each frame written and read again is the same |
-| `conn` | any bytes as the payloads of a client's Initial packets, sealed and coalesced | the ClientHello comes out at most once, nothing after the end, and each reply is one ACK or close that opens |
+| `conn` | sealed and coalesced client packets, with delays and a server flight after the ClientHello | one ClientHello at most, each reply opens, packet sizes, CRYPTO bytes at each offset, the byte budget, timers and silence after the end |
 
 On Linux (2 vCPUs of an Intel Xeon at 2.20 GHz, rustc 1.90.0, clang 18.1.3), each target but `conn` ran 5 minutes under libFuzzer (`frame` 4.8 million inputs, `qpack` 0.39 million, `packet` 5.8 million), and nothing was found.
 rustc 1.100.1 crashes with the coverage flags of

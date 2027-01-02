@@ -105,7 +105,7 @@ fn send_from_script(url: &str) -> String {
 
 #[test]
 #[cfg(panic = "unwind")]
-fn a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script() {
+fn a_form_reaches_the_function_without_a_script() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     SAVED.lock().unwrap().clear();
     let said = "Zoë \"Z\" & co=1+1 with 2 tags and 263 bytes".to_string();
@@ -126,15 +126,26 @@ fn a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script() {
         let reply = t.post_with(&path, "application/x-www-form-urlencoded", urlencoded.into(), &page).unwrap();
         assert_eq!(reply.status, 303);
 
-        // A script: form.js posts the same form and gets the answer.
-        assert_eq!(send_from_script(&format!("{origin}{path}")), json::encode(&json::Value::Object(vec![("ok".to_string(), json::Value::String(said.clone()))])));
-
         // And from Rust, as a script would.
         assert_eq!(save_profile::submit(t, &profile()), Ok(said.clone()));
     });
     let saved = SAVED.lock().unwrap().clone();
     let fields_only = Form { files: Vec::new(), ..profile() };
-    assert_eq!(saved, vec![profile(), fields_only, profile(), profile()]);
+    assert_eq!(saved, vec![profile(), fields_only, profile()]);
+}
+
+#[test]
+#[cfg(panic = "unwind")]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
+fn a_file_from_form_js_reaches_the_function() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    SAVED.lock().unwrap().clear();
+    let said = "Zoë \"Z\" & co=1+1 with 2 tags and 263 bytes".to_string();
+    with_server(|_, host| {
+        let url = format!("http://{host}{}", save_profile::action());
+        assert_eq!(send_from_script(&url), json::encode(&json::Value::Object(vec![("ok".to_string(), json::Value::String(said))])));
+    });
+    assert_eq!(*SAVED.lock().unwrap(), vec![profile()]);
 }
 
 /// Answers one post to `save_profile` with these headers and no socket.

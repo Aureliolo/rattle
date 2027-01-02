@@ -1,7 +1,11 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The properties the module docs claim, checked here until they are
 //! contracts: signals against a plain model over generated runs, and the
 //! runtime on small apps.
 
+mod app_links;
 mod action;
 mod after_suspense;
 mod boundary;

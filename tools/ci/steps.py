@@ -127,6 +127,8 @@ def script_steps():
     add("tests-fuzz", "scripts", "unit tests of the random program fuzzer", PY + ["-m", "unittest", "discover", "-s", "tools/fuzz", "-p", "test_*.py"])
     add("tests-contracts", "scripts", "unit tests of the list of library contracts",
         PY + ["-m", "unittest", "discover", "-s", "tools/contracts", "-p", "test_*.py"])
+    add("tests-http-cost", "scripts", "the twin of the HTTP head reader that counts its turns has the same text",
+        PY + ["-m", "unittest", "discover", "-s", "stack/http", "-p", "test_*.py"])
     add("tests-bisect", "scripts", "unit tests of the search for a faulty pass", PY + ["-m", "unittest", "discover", "-s", "tools/bisect", "-p", "test_*.py"])
     add("tests-unicode", "scripts", "unit tests of the script that writes the tables of Unicode",
         PY + ["-m", "unittest", "discover", "-s", "tools/unicode", "-p", "test_*.py"])
@@ -205,6 +207,7 @@ BY_HAND = {
     "rattle/bootstrap/release": "a published release, and up to 4 GB of disk for it",
     "rattle/examples/ptx": "an NVIDIA GPU",
     "rattle/examples/pytorch": "PyTorch and NumPy",
+    "stack/ui-primitives": "Chrome, and rustc with its wasm target",
     "stack/ui-web": "Chrome, and rustc with its wasm target",
 }
 

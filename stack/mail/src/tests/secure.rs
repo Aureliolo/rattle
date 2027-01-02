@@ -111,14 +111,14 @@ fn certificate(
 }
 
 /// A root (key 1) and a server certificate (key 9) from it.
-struct Pki {
+pub(super) struct Pki {
     root: Vec<u8>,
     chain: Vec<Vec<u8>>,
 }
 
 impl Pki {
     /// For `mail.example.test` and `127.0.0.1`.
-    fn new() -> Pki {
+    pub(super) fn new() -> Pki {
         Pki::with(&[dns("mail.example.test"), address(&[127, 0, 0, 1])], (FROM, TO), 1)
     }
 
@@ -128,7 +128,7 @@ impl Pki {
         Pki { root, chain: vec![leaf] }
     }
 
-    fn roots(&self) -> Arc<Roots> {
+    pub(super) fn roots(&self) -> Arc<Roots> {
         Arc::new(Roots::from_der([self.root.as_slice()]).unwrap())
     }
 }
@@ -146,13 +146,13 @@ fn server_config(pki: &Pki) -> Arc<ServerConfig> {
 }
 
 /// TLS on the server's side of a socket.
-struct Secure {
+pub(super) struct Secure {
     tcp: TcpStream,
     conn: ServerConnection,
 }
 
 impl Secure {
-    fn new(tcp: TcpStream, pki: &Pki) -> Secure {
+    pub(super) fn new(tcp: TcpStream, pki: &Pki) -> Secure {
         Secure { tcp, conn: ServerConnection::new(server_config(pki), Box::new(SystemRandom)) }
     }
 
@@ -180,7 +180,7 @@ impl Secure {
     }
 
     /// Runs the handshake; an error if the client leaves or refuses.
-    fn handshake(&mut self) -> io::Result<()> {
+    pub(super) fn handshake(&mut self) -> io::Result<()> {
         // (`Closing`: the client's `Finished` and its `close_notify` came in one read)
         while !matches!(self.conn.status(), Status::Connected { .. } | Status::Closing) {
             if self.step()? == 0 {
@@ -222,12 +222,12 @@ impl Write for Secure {
     }
 }
 
-fn say(peer: &mut impl Write, lines: &str) {
+pub(super) fn say(peer: &mut impl Write, lines: &str) {
     peer.write_all(format!("{lines}\r\n").as_bytes()).unwrap();
 }
 
 /// One line of the client's, without its CRLF.
-fn line(peer: &mut impl Read) -> String {
+pub(super) fn line(peer: &mut impl Read) -> String {
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     while !line.ends_with(b"\r\n") {
@@ -239,26 +239,26 @@ fn line(peer: &mut impl Read) -> String {
 }
 
 /// The client has to say `wanted` next, and gets `reply`.
-fn step(peer: &mut (impl Read + Write), wanted: &str, reply: &str) {
+pub(super) fn step(peer: &mut (impl Read + Write), wanted: &str, reply: &str) {
     assert_eq!(line(peer), wanted);
     say(peer, reply);
 }
 
 /// The client leaves without another byte.
-fn nothing_more(tcp: &mut TcpStream) {
+pub(super) fn nothing_more(tcp: &mut TcpStream) {
     let mut rest = Vec::new();
     let _ = tcp.read_to_end(&mut rest);
     assert!(rest.is_empty(), "the client sent {:?}", String::from_utf8_lossy(&rest));
 }
 
-struct Fake {
+pub(super) struct Fake {
     port: u16,
     thread: JoinHandle<()>,
 }
 
 impl Fake {
     /// The script gets the socket as it is.
-    fn raw(script: impl FnOnce(TcpStream) + Send + 'static) -> Fake {
+    pub(super) fn raw(script: impl FnOnce(TcpStream) + Send + 'static) -> Fake {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let thread = std::thread::spawn(move || {
@@ -271,7 +271,7 @@ impl Fake {
 
     /// A server that greets, lists `extensions` (the lines after the first one of its answer to `EHLO`), answers
     /// `STARTTLS` with `answer` and gives the script the socket, still plain.
-    fn upgrading(extensions: &'static str, answer: &'static [u8], script: impl FnOnce(TcpStream) + Send + 'static) -> Fake {
+    pub(super) fn upgrading(extensions: &'static str, answer: &'static [u8], script: impl FnOnce(TcpStream) + Send + 'static) -> Fake {
         Fake::raw(move |mut tcp| {
             say(&mut tcp, "220 mail.example.test ESMTP");
             step(&mut tcp, EHLO, extensions);
@@ -283,7 +283,7 @@ impl Fake {
 
     /// A server that goes into TLS the way `mode` says and gives the script the secured connection. In both modes
     /// the client's `EHLO` is what comes next, after the greeting of a server that had none yet.
-    fn secured(mode: TlsMode, pki: Pki, script: impl FnOnce(&mut Secure) + Send + 'static) -> Fake {
+    pub(super) fn secured(mode: TlsMode, pki: Pki, script: impl FnOnce(&mut Secure) + Send + 'static) -> Fake {
         let inside = move |tcp: TcpStream| {
             let mut secure = Secure::new(tcp, &pki);
             secure.handshake().expect("the TLS handshake");
@@ -311,25 +311,29 @@ impl Fake {
         }
     }
 
-    fn connect(&self, options: Options) -> Result<Client, Error> {
+    pub(super) fn connect(&self, options: Options) -> Result<Client, Error> {
         Client::connect("127.0.0.1", self.port, options)
     }
 
+    pub(super) fn connect_with_token(&self, user: &str, token: &str, options: Options) -> Result<Client, Error> {
+        Client::connect_with_token("127.0.0.1", self.port, user, token, options)
+    }
+
     /// Waits for the script, so that its assertions count.
-    fn finish(self) {
+    pub(super) fn finish(self) {
         self.thread.join().expect("the script of the fake server failed");
     }
 }
 
-const EHLO: &str = "EHLO rattle.mail";
+pub(super) const EHLO: &str = "EHLO rattle.mail";
 const LISTED: &str = "250-mail.example.test\r\n250 STARTTLS";
-const GO: &[u8] = b"220 go ahead\r\n";
+pub(super) const GO: &[u8] = b"220 go ahead\r\n";
 /// base64 of `\0user\0hunter2`.
 const AUTH: &str = "AUTH PLAIN AHVzZXIAaHVudGVyMg==";
-const MODES: [TlsMode; 2] = [TlsMode::Implicit, TlsMode::StartTls];
+pub(super) const MODES: [TlsMode; 2] = [TlsMode::Implicit, TlsMode::StartTls];
 
 /// With a password, and with leave to send it in clear text: a client that fell back to plain text would.
-fn options(tls: Tls) -> Options {
+pub(super) fn options(tls: Tls) -> Options {
     Options {
         timeout: Duration::from_secs(10),
         auth: Some(("user".to_string(), "hunter2".to_string())),
@@ -338,7 +342,7 @@ fn options(tls: Tls) -> Options {
     }
 }
 
-fn tls(mode: TlsMode, roots: Arc<Roots>) -> Tls {
+pub(super) fn tls(mode: TlsMode, roots: Arc<Roots>) -> Tls {
     match mode {
         TlsMode::Implicit => Tls::implicit(roots),
         TlsMode::StartTls => Tls::starttls(roots),
@@ -680,12 +684,12 @@ fn what_the_server_listed_before_the_handshake_decides_nothing_after_it() {
 // ---- when a password may be sent ----
 
 /// The conversation over a loopback socket, with a client that takes its peer for one on the network.
-fn begin_as_remote(fake: &Fake, options: Options) -> Result<Client, Error> {
+pub(super) fn begin_as_remote(fake: &Fake, options: Options, token: Option<&str>) -> Result<Client, Error> {
     let remote: SocketAddr = "192.0.2.1:587".parse().unwrap();
     assert!(!cleartext_auth_allowed(remote.ip(), false));
     let secure = options.tls.as_ref().map(|tls| (tls.mode, client_config("127.0.0.1", tls).unwrap()));
     let stream = TcpStream::connect(("127.0.0.1", fake.port)).unwrap();
-    Client::begin(stream, remote, options, secure, Instant::now() + Duration::from_secs(10))
+    Client::begin(stream, remote, options, token, secure, Instant::now() + Duration::from_secs(10))
 }
 
 #[test]
@@ -698,7 +702,7 @@ fn a_password_goes_over_the_network_inside_tls_only_or_with_the_opt_in() {
             step(p, EHLO, "250 mail.example.test");
             step(p, AUTH, "235 signed in");
         });
-        begin_as_remote(&fake, Options { allow_cleartext_auth: false, ..options(tls(mode, roots)) }).unwrap();
+        begin_as_remote(&fake, Options { allow_cleartext_auth: false, ..options(tls(mode, roots)) }, None).unwrap();
         fake.finish();
     }
 
@@ -713,7 +717,7 @@ fn a_password_goes_over_the_network_inside_tls_only_or_with_the_opt_in() {
             nothing_more(&mut tcp);
         });
         let plain = Options { tls: None, allow_cleartext_auth: allowed, ..options(Tls::starttls(Pki::new().roots())) };
-        let error = begin_as_remote(&fake, plain).err();
+        let error = begin_as_remote(&fake, plain, None).err();
         assert_eq!(error, if allowed { None } else { Some(Error::AuthNotAllowed) });
         fake.finish();
     }

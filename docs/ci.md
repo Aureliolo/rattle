@@ -449,10 +449,10 @@ maintainers. Signing the zip, and a release page that takes its Windows file fro
 `nightly.yml` runs on `main` once a night, only if `main` changed since its last green run: the compiler built from the tree
 (and stored in the cache), every test of Rattle in shards of about 90 minutes, and every Lean model. The proofs run too, a
 package at a time (below). `platforms.yml`
-(AnTT on Linux arm64, macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
+(AnTT on Linux arm64, macOS and Windows, and the tests of `stack/` and of `cargo-rattle` on macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
 a pull request only if it changes their own files. A red lane that counts opens or updates one issue, titled `CI lane red: NAME`,
-with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The Windows lanes of `platforms.yml` are
-experimental and open no issue. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
+with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The builds of AnTT on Windows are
+experimental and open no issue; the tests of `stack/` and `cargo-rattle` there do. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
 
 The job `variants` runs the groups of the library's variants that `rattle/tests/programs/variants.sh` does not run by
 itself, a few to a shard. A new group needs a shard: the repo check `variant-edits` (`tools/ci/variant_edits.py`) says so,
@@ -552,7 +552,7 @@ kind) hold everything.
 
 `not_run` in the plan, printed by the summary and by `ci-ok`, names what a change reaches and no job runs: Rattle's proofs when no
 compiler is pinned, everything of Rattle and the Lean models in the merge queue, and the proofs that a change to `antt/` or
-`x86-model/` reaches (`tools/proofs/reach.py` says every proof) or that a change to any file of `stack/http` or `stack/crypto`
+`x86-model/` reaches (`tools/proofs/reach.py` says every proof) or that a change to any file of `stack/http`, `stack/crypto` or `stack/x509`
 reaches (the proofs of that workspace: every file belongs to one of its Bazel packages). A run of all of them is the nightly run's.
 A night that was started for a commit and ran no job of Rattle's while a compiler is pinned is red, and so is its run.
 The `stack/` jobs build with the `rustc` that the runner image carries, not with a pinned release: `stack/` has no toolchain file,
@@ -603,13 +603,16 @@ A job may run 6 hours. An organization on the Team plan may run 60 jobs at once,
 | Workflow | When | Jobs | What |
 |---|---|---|---|
 | `nightly-fuzz.yml` | every night, 01:23 UTC (02:23 in Berlin in winter, 03:23 in summer), and by hand | 12 on Linux, 3 on Windows, 50 minutes of work each | `tools/fuzz` against rustc with the newest published release; plain and -O3 builds, one program in eight also -O3 --whole-program |
+| `nightly-stack-fuzz.yml` | every night, 02:11 UTC, and by hand | 1 on Linux, 50 minutes of work | the fuzz targets of `stack/` (its `fuzz` folders) with rustc and libFuzzer, without our compiler |
 | `nightly-packages.yml` | Sunday 00:41 UTC, and by hand | 1 to fetch, 20 to check, build and prove, 1 to report | every newest package of the public index |
 
 **Fuzz.** The date picks the programs: shard `i` of a night starts at seed `(days since 2026-01-01 * 15 + i) * 100000`, so no night and no shard repeats another's programs, and the same date and shard give the same programs (`python3 tools/ci/free_night.py seeds --date YYYY-MM-DD` lists the first seed of each; a hand start takes a `date` to repeat a night). A shard builds chunks of 8 seeds with `tools/fuzz/run.py`, every fourth with `-O3`, until 50 minutes are used, and writes how many it compared. A difference or a compiler crash makes the shard and the run red and is named in the summary with the range of its seeds. The program is not kept as an artifact and the log does not show it: a difference in a build with proofs may be a fault of the proof checker, and those are handled privately first (`SECURITY.md`); whoever maintains the night makes the program again at home from the seed. A program that rustc itself refuses is a fault of the generator: it is listed with its seed in the summary and is not red. The summary of the run says how many programs and builds were compared.
 
+**Fuzz of the stack.** `tools/ci/stack_fuzz_night.py` runs every target below `stack/`, four at once, for an equal share of the 50 minutes. It finds them by itself (`--list` names them): a new file with `LLVMFuzzerTestOneInput` in a `fuzz` folder is in the next night, and a folder that cannot run is an error. A crash, a hang, too much memory or a target that ran no input makes the run red, and the summary names the target. The input and what the target printed are not shown, since they may be a security hole (`SECURITY.md`): look for the input at home with the command that the summary gives. The corpus goes from night to night in a cache. Whoever can open a pull request can read a cache, so an input that libFuzzer names as failing isn't saved in it, nor is what that target's corpus gained in the same night. An input that passed before and fails after a change of the parser can still be in the cache of an earlier night.
+
 **Packages.** One job fetches `search.json` and each package file and archive once, with a pause of a second between requests and the client name `rattle-crater/1` (`tools/packages/crater.py fetch`), and hands the archives on as plain files. Twenty jobs each take every twentieth package by name, put the newest release's compiler into a Docker volume (checked against the release's `SHA256SUMS`), and run `cargo-rattle check`, `build` and `prove` for each package in a container with no network, no capability, no new privileges, 2 CPUs, 6 GB and 15 minutes. The jobs that run these packages have `permissions: {}`, no token, no secret and no cache; nothing from an earlier run or another workflow is executed, only the archives of this run, which the container unpacks with Python and which are checked against the index's sum first. The last job joins the rows and compares with the last run that left its numbers (`packages-merged`, 90 days). It lists what passed then and does not now for the same package version. A failure listed there may well be ours, and the text says so. Where the package changed version, it lists both versions and their results separately.
 
-**Giving way.** Both start by counting the runs of other workflows that wait for a runner. At 4 or more they stop with a note in the summary and are green (`tools/ci/free_night.py queue`); the fuzz asks again after every 40 programs. Each has a concurrency group of its own. A pull request starts neither: when its own files change, only `selftest` runs (one job, 5 minutes). On a Sunday they overlap for a while and use about 40 of the 60 jobs; the nightly Rattle run (`nightly.yml`, 02:23 UTC) takes up to 14 more, and a pull request's own plan has up to 20.
+**Giving way.** Each starts by counting the runs of other workflows that wait for a runner. At 4 or more it stops with a note in the summary and is green (`tools/ci/free_night.py queue`); `nightly-fuzz.yml` asks again after every 40 programs. Each has a concurrency group of its own. A pull request starts none of them: when their own files change, only `selftest` runs (one job, 5 minutes). On a Sunday they overlap for a while and use about 40 of the 60 jobs; the nightly Rattle run (`nightly.yml`, 02:23 UTC) takes up to 14 more, and a pull request's own plan has up to 20.
 
 The package report needs exactly one row per selected name and version. A missing, duplicate or unexpected row makes the run red. The summary still shows the other packages, but the run cannot become the next baseline. For a local `crater.py run --resume`, use a fresh `--out` if the versions in the manifest have changed.
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! A select: a box showing the chosen option that opens a list of them.
 //! Closed, Down, Up, Enter or Space open the list on the chosen option (or
 //! the first) and a letter opens it on the next match. Open, Up and Down
@@ -5,8 +8,11 @@
 //! match, Enter or Space choose and close, Tab chooses and lets focus go
 //! on, and Escape closes without changing the choice. Focus stays on the
 //! box; the active option is announced through `aria-activedescendant`.
+//! The list is marked `data-ui-keep-focus`, so that in `ui-web` a click on an
+//! option leaves the focus on the box: an app that closes the list when the
+//! box loses it (send `Escape`) would else close it before the click.
 
-use crate::part::{bool_text, open_text, Part};
+use crate::part::{self, bool_text, open_text, Part};
 use crate::roving::{first, step, typeahead, Orientation};
 use crate::{Key, Reply, Target};
 use ui::element::{BuildError, Element};
@@ -108,8 +114,8 @@ impl Select {
     /// the list. Closed, the list is `hidden`.
     pub fn view(&self, label: &str, placeholder: &str) -> Result<Element, BuildError> {
         let label_id = format!("{}-label", self.id);
-        let list_id = format!("{}-list", self.id);
-        let option_id = |at: usize| format!("{}-option-{at}", self.id);
+        let list_id = part::list_id(&self.id);
+        let option_id = |at| part::option_id(&self.id, at);
         let shown = self.chosen.and_then(|at| self.labels.get(at)).map_or(placeholder, String::as_str);
         let options = self.labels.iter().enumerate().map(|(at, text)| {
             Part::new("li", "option")
@@ -139,6 +145,7 @@ impl Select {
             .child(
                 Part::new("ul", "list")
                     .attr("role", "listbox")
+                    .attr("data-ui-keep-focus", "")
                     .attr("id", &list_id)
                     .attr("aria-labelledby", &label_id)
                     .attr_if(!self.open, "hidden", "")

@@ -4,6 +4,16 @@ Seventeen functions here are proved to return the `f32` nearest to the real valu
 
 Core's methods round a number that is within a part in 2^52 of the value. So they can miss only where the value is that near a tie, and they do at 31 arguments in this range. [`src/lib.rt`](src/lib.rt) mends those. The work is to prove that there are no others, and AnTT does it by searching as it checks the proof. No list of hard cases is trusted.
 
+## Prove the library
+
+With the compiler package and proof kit from the same release, run this in a copy of `rattle/examples/rounding`:
+
+```sh
+cargo rattle prove  # or cargo-rattle prove without Cargo
+```
+
+This checks the library, not the separate programs in `tests/`. The search can take a few minutes.
+
 ## The search
 
 A float and a tie both have at most 25 digits. So one search, for the points of 25 digits that lie near a curve, serves a function and its inverse.

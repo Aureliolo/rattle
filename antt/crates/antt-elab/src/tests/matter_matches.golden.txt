@@ -3560,6 +3560,7 @@ match-not-structural
       }
     },
     "of_a_sibling": false,
+    "only_variables": false,
     "parted": null,
     "passed": [],
     "path_constructor": null,

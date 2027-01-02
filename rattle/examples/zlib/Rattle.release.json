@@ -1,0 +1,19 @@
+{
+  "name": "zlib",
+  "version": "0.1.0",
+  "crates": {
+    "format": {"path": "format", "deps": ["std"]},
+    "lemmas": {"path": "lemmas", "deps": ["format", "std"]},
+    "bytes": {"path": "bytes", "deps": ["format", "lemmas", "std"]},
+    "common": {"path": "common", "deps": ["bytes", "format", "lemmas", "std"]},
+    "blocks": {"path": "blocks", "deps": ["bytes", "common", "format", "lemmas", "std"]},
+    "deflate": {"path": "deflate", "deps": ["blocks", "bytes", "common", "lemmas", "std"]},
+    "inflate": {"path": "inflate", "deps": ["bytes", "common", "format", "lemmas", "std"]},
+    "codec": {"path": "variants/faster", "deps": ["common", "deflate", "inflate", "std"]},
+    "checksum": {"path": "checksum", "deps": ["format", "lemmas", "std"]},
+    "zip": {"path": "zip", "deps": ["codec", "bytes", "common", "format", "lemmas", "std", "checksum"]},
+    "cli": {"path": "cli", "deps": ["std"]},
+    "compress": {"path": "compress", "deps": ["cli", "format", "zip", "std"]},
+    "decompress": {"path": "decompress", "deps": ["cli", "format", "lemmas", "zip", "std"]}
+  }
+}

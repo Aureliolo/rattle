@@ -2,7 +2,7 @@
 
 A blocking PostgreSQL client for the Rattle back end, on `std::net`. It connects, signs in with SCRAM-SHA-256, runs statements through the extended query protocol, copies data in and out in text format, listens on channels and delivers their notifications (`LISTEN`/`NOTIFY`), and ends the session in order. Every decision lives in pure modules with no I/O (`message`, `frontend`, `scram`, `login`, `exchange`, `copy`, `row`, `param`, `value`, `reuse`, `upgrade`, `notify`), so they can be proved; what remains in `lib.rs` is a small amount of trusted I/O (the socket, the deadlines, the system's random bytes on Unix).
 
-**TLS is on only when you ask for it** (`Config::tls`, below). Without it everything, the password proof included, crosses the network readable, so use that on a private network, never across the internet. A server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent.
+**TLS is on only when you ask for it** (`Config::tls`, below). Without it everything, the password proof included, crosses the network readable, so use that on a private network, never across the internet. A server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent. The one thing sent as it is is a short-lived [sign-in token](#sign-in-tokens) of a managed database, inside TLS.
 
 ```rust
 use postgres::{Config, Connection, Options};
@@ -30,12 +30,14 @@ db.close()?;
 | `ToParam` | Strings, `bool`, the integer types, `f64`, `Bytea`, `Date`, `TimestampTz`, `Vec<T>` (a one-dimensional array), `&T` and `Option<T>` (`None` is NULL). A bare NULL has no type for the server to guess: write `$1::int` |
 | `Rows`, `Row` | Columns (name and type OID), rows, the command tag. `Row::get` gives `Option<&[u8]>` (`None` is NULL), `get_text`, `get_i32`, `get_i64` and `get_bool` read it and say `BadValue` when it does not fit; `value` adds `get_f64`, `get_bytea`, `get_date`, `get_timestamptz` and `get_array` |
 | `transaction` | `BEGIN`, and a guard that `ROLLBACK`s when dropped. `commit` says `RolledBack` when the transaction had failed and the server rolled it back instead. One inside another is refused |
+| `run_transaction` | Runs a function in a transaction and commits, and runs it again when the server ended the transaction because it met another one. See [below](#transactions-that-run-again) |
 | `Config::tls`, `Tls` | TLS 1.3 with the certificate checked. See "TLS" below |
+| `Connection::connect_with_token`, `Pool::with_token` | Sign in with a [sign-in token](#sign-in-tokens) that your function makes, in place of a password |
 | `copy_from_stdin`, `copy_to_stdout` | `COPY ... FROM STDIN` and `COPY ... TO STDOUT` in text format (chapter 55 of the protocol docs; see [COPY](#copy)) |
 | `CopyIn` | The guard of a `COPY FROM STDIN`: `write` sends `CopyData`, `finish` sends `CopyDone` and gives the count from the `COPY n` tag, `fail` aborts with `CopyFail`. Dropping it without either aborts it too |
 | `CopyOut` | The data of a `COPY TO STDOUT` and its command tag; `rows_affected` reads the count |
 | `listen`, `unlisten`, `notify` | `LISTEN "channel"`, `UNLISTEN "channel"`, `NOTIFY "channel", E'payload'`. Channel names are quoted as identifiers (`"` doubled), payloads as escape string literals (`E'...'` with each `\` and each `'` doubled), so the payload is delivered exactly whether or not standard conforming strings are on; a NUL, an empty name or a name over 63 bytes is refused. `listen` and `unlisten` are refused with `BadRequest` while a transaction is open, because PostgreSQL applies them at commit and a rollback could make the record of what the session listens on wrong; a server error on `listen` means the channel is not recorded as listened |
-| `next_notification` | Waits at most the given `Duration` for the next notification, oldest first; queued ones are returned without reading the socket. Says `Ok(None)` when the time is up between two messages — the connection stays usable, and the decoder keeps the bytes of a message that has only partly arrived. After a non-fatal server error the connection is read on to `ReadyForQuery` before the error is returned; a timeout during that read leaves the connection unusable |
+| `next_notification` | Waits at most the given `Duration` for the next notification, oldest first; queued ones are returned without reading the socket. One that comes during a statement or a COPY is queued. Says `Ok(None)` when the time is up between two messages — the connection stays usable, and the decoder keeps the bytes of a message that has only partly arrived. After a non-fatal server error the connection is read on to `ReadyForQuery` before the error is returned; a timeout during that read leaves the connection unusable |
 | `is_listening`, `pending_notifications` | Whether the session has an active `LISTEN` channel, and how many notifications are waiting |
 | `migrate` | Schema migrations: an ordered list of (version, name, SQL) from the caller, a `schema_migrations` table recording each applied one with the SHA-256 of its SQL, one transaction per migration and its record, and an advisory lock so two processes do not migrate at once (see below) |
 | `close` | `Terminate`; a dropped connection sends it too |
@@ -103,6 +105,7 @@ let n = copy.finish()?;                 // 2, from the `COPY 2` tag
 - Only text format: a `CopyInResponse` or `CopyOutResponse` whose format codes are not all text is refused, and so is `COPY BOTH` (streaming replication). COPY statements take no parameters yet. `write` sends the bytes as they are, so **escaping is the caller's job**: a tab or a line feed left in a value would add a column or a row. `copy::text_row` writes one row with its values escaped and `None` as `\N`.
 - Limits: each `CopyData` from the server is bounded by `max_message` as every message is; the whole `COPY TO STDOUT` is bounded by `max_result_bytes` and by `max_rows` (rows are counted by newline). A `CopyData` we send is framed with an Int32 length like every message to the server.
 - An error in the middle of a copy — the server refusing a row in `FROM STDIN`, or failing while sending in `TO STDOUT` — is read on to `ReadyForQuery`, so the connection is usable again (a failed transaction stays failed until it is rolled back). `fail` aborts a `FROM STDIN` copy with `CopyFail`, and the connection stays usable too. Before each `write` of a `FROM STDIN` copy, what the server has already sent is read (a bounded amount), so an error in the middle stops the writes; the client then sends `CopyDone` to end copy-in mode (a server in copy-in mode discards further `CopyData` until `CopyDone` or `CopyFail` and only then sends `ReadyForQuery`, chapter 55).
+- On a connection that listens, a copy queues the notifications it meets. A trigger that notifies for each row can fill that queue by itself: then `finish` says `TooLarge` though the rows are in the table, so look there before you copy them again, or raise `max_notifications` and `max_notification_bytes`.
 - A COPY that arrives where this client does not expect one — started through `query` or `execute`, or in the wrong direction (`copy_from_stdin` on a `TO STDOUT` statement, and the reverse) — is refused and the connection becomes unusable: the server is mid-copy in a direction this client cannot finish.
 
 ## Text conversions
@@ -214,7 +217,7 @@ let applied = migrate(&mut db, &migrations)?;   // the versions it applied, in o
 - The list is a version, a name and one statement of SQL each. Versions must be strictly increasing; an empty name or SQL, or a duplicated or out-of-order version, is refused before anything is sent.
 - Each applied migration is recorded in a `schema_migrations` table (created if needed) together with the SHA-256 of its SQL text (`crypto::sha256`, as lower-case hex, with `\r\n` read as `\n`). The migration and its record run in one `READ COMMITTED` transaction, whatever the database's default: if either fails, both are rolled back.
 - An advisory lock (`pg_advisory_lock`) keeps two processes from migrating at once. It is released explicitly when the connection is usable, and by the session ending otherwise.
-- The `schema_migrations` table counts only if it is a plain table of this connection's role, of the owner of the database or of a superuser, with no trigger that can run another role's function. It is looked at before it is read, and again, locked, before a record is written. A role that may create tables in the schema could otherwise make the table first, and so say what has run or have its own code run by whoever migrates. A table of any other role is refused, also when the connection's role is a member of that one, since its other members could do the same. The way out, after a look at what the table holds: migrate as the owner (`SET ROLE app_owner` before `migrate`, or once and for all `ALTER ROLE deployer SET role TO app_owner`), or give the table to the role that migrates (`ALTER TABLE schema_migrations OWNER TO deployer`). Rows are not judged, so grant nobody else `INSERT` on it. The two functions are public for a program with a table of the same kind: `trusted_table` and `lock_trusted_table` (the latter only inside a `READ COMMITTED` transaction: under a stricter level it would not see a trigger made since the transaction began, and is refused; where the server's default is stricter, run `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` as the transaction's first statement).
+- The `schema_migrations` table counts only if it is a plain table of this connection's role, of the owner of the database or of a superuser, with no trigger that can run another role's function. It is looked at and locked before it is read, and again before a record is written, so nobody can put another in its place in between, as long as you trust the owner of the schema that the table is in: the statements find it by its name, and an owner who may also create schemas can rename this one and put another in its place. A role that may create tables in the schema could otherwise make the table first, and so say what has run or have its own code run by whoever migrates. A table of any other role is refused, also when the connection's role is a member of that one, since its other members could do the same. The way out, after a look at what the table holds: log in as the owner to migrate, or, after a look at its triggers too, give the table to the role that migrates (`ALTER TABLE schema_migrations OWNER TO deployer`). `SET ROLE app_owner` is no way out: a trigger function of the owner can run `SET ROLE NONE` and has the rights of the role that logged in. Rows are not judged, so grant nobody else `INSERT` on it. Three functions are public for a program with a table of the same kind: `trusted_table`, `lock_trusted_table`, before a write, and `lock_trusted_table_to_read`, before a read (the two that lock only inside a `READ COMMITTED` transaction: under a stricter level it would not see a trigger made since the transaction began, and is refused; where the server's default is stricter, run `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` as the transaction's first statement).
 - It refuses to run when the connection is already inside a transaction, when an applied migration's SQL text changed (the stored hash no longer matches), when the database has a version the list lacks, or when a version that was not applied is older than one that was. Migrations already applied with an unchanged text are skipped.
 - The migration SQL runs as written, with no values bound to it; the record's values travel in `Bind`, never inside the SQL.
 
@@ -229,6 +232,23 @@ SCRAM-SHA-256 as in RFC 5802 with the details of RFC 7677 and the PostgreSQL doc
 - when a password was given and there is no TLS, a server that says `AuthenticationOk` at once and never starts SCRAM is an error too (`Error::Auth`): nothing else shows that it is the server that was meant. With TLS the certificate has shown it, and with no password given a server that trusts the connection is as good as before.
 
 Not done: SASLprep (RFC 4013/7613). The password is used as its UTF-8 bytes. For an ASCII password that is identical. For one with characters that SASLprep would change (such as a no-break space or a compatibility form), the proof differs from the server's and sign-in fails with `28P01`; it never succeeds wrongly. The user name is sent empty in the SCRAM message, as libpq does: PostgreSQL takes it from the start-up message. Channel binding (`SCRAM-SHA-256-PLUS`) is not done: the client never asks for it, so it sends `n,,` as before. With TLS and a checked certificate the server is already known; binding would also tie the password proof to this TLS connection.
+
+## Sign-in tokens
+
+Managed databases also take a short-lived token in place of a password, and ask for it in clear text. `Connection::connect_with_token` and `Pool::with_token` take the function that makes one:
+
+```rust
+let config = Config::new(host, 5432, "app").tls(roots);
+let make = move || fresh_token().map_err(|_| "no token");
+let mut db = Connection::connect_with_token(&config, &Options::default(), make)?;
+```
+
+- A token needs TLS. Both refuse a `Config` without `Config::tls` or with a password, before they connect.
+- It is made after the certificate has been checked and only when the server asks for clear text. A server that asks for SCRAM or MD5 doesn't get it.
+- Every new connection asks for a new one, those of a `Pool` too, so a token that has run out is never used again. The function runs on the thread that connects: the connect deadline can't stop it, but the time it takes counts.
+- A password is still never sent in clear text, inside TLS either.
+
+[`db-token`](../db-token/README.md) makes the tokens of AWS. **Nobody has run this against a managed database yet.**
 
 ## Base64 for SCRAM
 
@@ -248,6 +268,15 @@ fn main() {
     assert_eq!(decode("Zh=="), None);  // non-zero spare bits
 }
 ```
+
+## Transactions that run again
+
+A database may end a transaction because it met another one: SQLSTATE `40001` (at the isolation levels `REPEATABLE READ` and `SERIALIZABLE`, and always possible with Aurora DSQL and Spanner) or `40P01` (a deadlock). Nothing of it was kept, and the answer is to run it again from the start. `run_transaction(attempts, work)` does that:
+
+- It sends `BEGIN`, calls `work`, and sends `COMMIT`. If a statement that `work` gives back the error of, or the `COMMIT`, fails with one of those two codes, it rolls back, waits, and starts over on the same connection, `attempts` times in all. Then it returns the server's error.
+- The wait is up to 10 ms after the first attempt and doubles up to 1 s. Half of it is random, so that two transactions don't keep meeting.
+- Any other error rolls back and is returned at once. So is a connection that breaks or runs out of time during `COMMIT`: the server may have kept the transaction, and running it again could do it twice.
+- `work` may run several times. Keep out of it what must happen once, such as sending an e-mail, and read again inside it whatever it decides on.
 
 ## After an error
 

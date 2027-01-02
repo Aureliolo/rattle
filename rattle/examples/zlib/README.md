@@ -7,6 +7,28 @@ bazel build //examples/zlib:programs --define=variant=faster  # or lean-zip, or 
 echo hello | bazel-bin/examples/zlib/compress/compress | bazel-bin/examples/zlib/decompress/decompress
 ```
 
+## With a release
+
+Use a full checkout on x86-64 Linux with the compiler and proof kit from the same release
+(tested with Preview 4 and 0.1.0). Run from the repository root. The default `faster` codec is selected.
+If Cargo is not installed, use `cargo-rattle` in place of `cargo rattle`.
+Some files are links into `third_party`, outside the package. Copy their contents, including the
+Adler-32 crate, to a fresh folder. The release manifest is for this copy, not the checkout.
+
+```sh
+work=$(mktemp -d)
+cp -RL rattle/examples/zlib/. "$work/"
+cp -RL rattle/third_party/adler2/checksum "$work/"
+cd "$work"
+cp Rattle.release.json Rattle.json
+cargo rattle build
+echo hello | target/debug/compress | target/debug/decompress
+cargo rattle prove
+```
+
+The proof command checks both programs and writes them under `target/prove/bin/`. The debug
+binaries above are not those outputs. Use Bazel for the other codecs and for its optimization settings.
+
 ## The Top-Level Theorem
 
 We define the correctness of the encoder and decoder by implementing a compact and slow reference decoder, which is about 500 lines of ordinary Rattle code that follows the RFCs. Contracts refer to it through `twin`, a copy in AnTT that we discuss at the end. The decoder starts in [`format/src/zlib.rt`](format/src/zlib.rt).

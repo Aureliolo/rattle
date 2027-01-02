@@ -1,0 +1,34 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#[unsafe(no_mangle)]
+pub extern "C" fn clamp_f32(values: &mut [f32], lo: f32, hi: f32) -> usize {
+    if !(lo <= hi) {
+        return 0;
+    }
+    let mut changed: usize = 0;
+    let mut i: usize = 0;
+    while i < values.len() {
+        let v = values[i];
+        if v < lo {
+            values[i] = lo;
+            changed = changed + 1;
+        } else if v > hi {
+            values[i] = hi;
+            changed = changed + 1;
+        }
+        i = i + 1;
+    }
+    changed
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sum_u64(values: &[u64]) -> u64 {
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    while i < values.len() {
+        acc = acc.wrapping_add(values[i]);
+        i = i + 1;
+    }
+    acc
+}

@@ -51,6 +51,7 @@ impl<T, A: Allocator> Vec<T, A> {
         A: 'a,
         ensures value { result.old ≡ value }
         ensures writes_back { self.new ≡ take index self.old ++ result.new ∷ drop index self.old }
+        ensures fits { index ≤ length self.old }
         panics_only_if {
             length self.old < index
             ⊎ specs.vec.InSomeCall A-Allocator.allocate-allows A-Allocator.deallocate-allows

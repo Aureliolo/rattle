@@ -106,4 +106,4 @@ See [the overview](docs/overview.md) for a more detailed description of the trus
 [^2]: That said, AnTT does support interactive editing via holes, as one would expect from Agda.
 [^3]: For simplicity, `Bag` is not set-truncated here, so it is not quite the type of finite multisets one would expect.
 [^4]: Stable would probably work too, since we don't use any nightly features, but we tested AnTT on nightly.
-[^5]: For the slow kernel, we have proven that the axiom-free definitions that its rules accept, as translated to Lean, have a model, so that they include no proof of false. The proof does not cover the code around those rules. See [this page](docs/kernel/proved.md) for an exact statement. We have not published the proof itself.
+[^5]: For the slow kernel, we have proven that the axiom-free definitions that its rules accept, as translated to Lean, have a model, so that they include no proof of false. The theorem is about the code at commit `3237c1496b` of this repository; later changes are not covered. The proof does not cover the code around those rules. See [this page](docs/kernel/proved.md) for an exact statement. We have not published the proof itself.

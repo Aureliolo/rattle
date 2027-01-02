@@ -209,6 +209,8 @@ at `src` for `init`, and at the archive's own name for `pack`. A package's `test
 doc tests are built in a temporary folder, and a package that is downloaded for them goes into the
 `packages` of the target folder. A Bazel `test` and `install` use Bazel's output tree.
 
+**A Python extension module.** `cargo rattle pyext` compiles a library crate and links a generated CPython 3.11+ stable ABI (`abi3`) C file directly into the library's own shared image (`rattle imports`, `cc -shared -fPIC -Wl,-Bsymbolic -Wl,-z,nodelete`, then `rattle link --unproved --image`), writing one `_NAME.abi3.so` file together with `__init__.py` and positional-only `__init__.pyi` stubs under `target/debug/pyext/NAME/` (`target/release` with `--release`). It supports scalars and `&[T]` / `&mut [T]` numeric slices (passed as two C parameters), checks buffer format, contiguity, alignment, mutable aliasing, integer ranges (including `__index__` integers such as NumPy scalars), and float environment, and refuses `unsafe fn`, `requires` preconditions, raw pointers, and reserved Python or C names. It needs a C compiler, CPython headers (`Python.h`), and Linux. No verdict covers the extension, and the build says so. See [`rattle/examples/python_clamp`](../../rattle/examples/python_clamp/README.md).
+
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
 do under Bazel: `imports`, the C compiler with `-shared -fPIC -Wl,-z,nodelete` and `-lc`, then `link --unproved --image`.
@@ -530,8 +532,11 @@ lines is printed with `--message-format json`. A program that starts another pro
 refused by `prove`, and below the compiler's own lines `prove` adds that `run` and `build` work for it.
 
 A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
-`lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that
-is too weak and a hole (`?goal`) are each refused, with the compiler's own message, and the exit status is 101:
+`lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. In another folder, such as `spec/`, an `.antt`
+file is not read. Before the first step, `warning: unchecked .antt files at` names the folder or a loose file beside
+`Rattle.json`. A folder can also hold another crate whose proofs are checked. The verdict can still be yes.
+
+A wrong body, a loop invariant that is too weak and a hole (`?goal`) are each refused, with the compiler's own message, and the exit status is 101:
 
 ```console
 $ cargo rattle prove
@@ -719,8 +724,9 @@ again in smaller portions.
 
 When trying concrete inputs and outcomes, `strength` tries small integers and numbers from the function's
 own clauses. For instance, `requires { status ≡ Some 73 }` suggests trying `Some(73)` even if another
-function lists a dozen other numbers first. The search is bounded; finding no such input isn't a proof
-that the preconditions are impossible.
+function lists a dozen other numbers first. For a tuple, `requires { p.0 ≡ 73 }` and `requires { p.1 ≡ 91 }`
+put `(73, 91)` in the search before it limits the combinations of fields. The search is bounded; finding
+no such input isn't a proof that the preconditions are impossible.
 
 **Examples.** For an integer result, `--examples` looks for up to three allowed answers and one that the
 contract rules out, all on the same input. For example, `x ≤ result` and `result ≤ 7` allow 5, 6 and 7 at
@@ -1590,6 +1596,13 @@ finds the `rattle_test` targets of the Bazel module that you are in (it looks fo
 leaving out those tagged `manual`) and runs `bazel test` on them. It proves and runs
 nothing itself. Install Bazelisk as `bazel`, or name the program in `$BAZEL`.
 
+A package can be a Bazel module for its proofs alone, with its tests left to `Rattle.json`.
+So when the folder of a `Rattle.json` that lists `crates` is also the module's root, and no
+`BUILD`, `BUILD.bazel` or `.bzl` file of the module names `rattle_test`, `test` runs the
+package's own tests, as without the `MODULE.bazel`, and needs no Bazel. `--target` and
+arguments after `--` still mean Bazel, and so does a package in a folder below the module's
+root: there the module says how its parts are built.
+
 It behaves like `cargo test` where Rattle lets it:
 
 - **FILTER** keeps the test targets whose label contains it. This is not Cargo's rule:
@@ -1898,11 +1911,11 @@ $ cargo rattle fmt --stdin         # text in on standard input, formatted text o
   and the exit status is 1. Make its line ends alike, and it is formatted.
 - **A file is never cut short.** The new text is written beside the file and moved over it, with the file's mode, so a file is the old
   one or the new one. A file that was changed by someone else while it was formatted is left alone, and named.
-- **A file that does not parse** is left byte for byte, and the message names the file and the line (`error: src/main.rt: line 3:
-  syntax error (...)`). The other files are still formatted, and the exit status is 1.
+- **A file that does not parse** is left byte for byte. The message gives the file, line and column and says what went wrong:
+  `error: src/main.rt: line 3, column 13: expected an expression`. The other files are still formatted, and the exit status is 1.
 - **`--check`** lists, one on each line on standard output, the files that would change, and exits with 1 if there is one (or if a
   file cannot be formatted). **`--stdin`** takes no file: it prints the formatted text and nothing else; if the text cannot be
-  formatted it prints nothing, names `<stdin>` and the line, and exits with 1; with `--check` it prints nothing and exits with 1
+  formatted it prints nothing, names `<stdin>` and the position, and exits with 1; with `--check` it prints nothing and exits with 1
   if the text would change.
 - The formatter is not proved to keep a program's meaning on every input as the compiler's own checks are, see
   [its README](../../rattle/tools/format/README.md#big-ideas) for what is proved and what is only tested.

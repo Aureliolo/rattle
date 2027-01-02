@@ -198,10 +198,13 @@ impl Health {
     }
 
     pub fn ready(&self) -> Report {
+        let stopping = || Report { ok: false, checks: vec![("shutdown".to_string(), Err("shutting down".to_string()))] };
         if self.shutdown.has_begun() {
-            return Report { ok: false, checks: vec![("shutdown".to_string(), Err("shutting down".to_string()))] };
+            return stopping();
         }
-        self.run(&self.ready)
+        let report = self.run(&self.ready);
+        // Shutdown may have begun while we waited for the checks.
+        if !self.shutdown.has_begun() { report } else { stopping() }
     }
 
     /// Adds `GET /livez` and `GET /readyz`.

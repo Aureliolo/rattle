@@ -26,6 +26,7 @@ impl<T> VecDeque<T> {
     pub fn insert_mut(&mut self, index: usize, value: T) -> &mut T
         ensures value { result.old ≡ value }
         ensures writes_back { self.new ≡ take index self.old ++ result.new ∷ drop index self.old }
+        ensures fits { index ≤ length self.old }
         panics_only_if { length self.old < index }
     {
         if index > self.len() {

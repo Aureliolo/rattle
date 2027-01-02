@@ -1,4 +1,4 @@
-//! `toml`: a TOML 1.0 reader for configuration files, pure with no I/O.
+//! `toml`: a TOML 1.1 reader for configuration files, pure with no I/O.
 //!
 //! Owns: `parse` (the reader in `reader.rs`), the validation of date-time
 //! text (`datetime.rs`) and the typed getters by dotted path. Never
@@ -11,7 +11,7 @@
 //! arrays of tables, inline tables, arrays, all four string forms,
 //! integers in the four bases with underscores, floats with `inf` and
 //! `nan`, booleans and date-times kept as their text after validation; it
-//! refuses with a 1-based line and column everything TOML 1.0 forbids —
+//! refuses with a 1-based line and column everything TOML 1.1 forbids —
 //! above all a key or table defined twice, extending an inline table or a
 //! static array, and a bad escape; an input beyond `MAX_SIZE` bytes or
 //! `MAX_DEPTH` levels of nesting is refused instead of overflowing the
@@ -19,6 +19,36 @@
 
 mod datetime;
 mod reader;
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refused { line, column, why } => write!(f, "line {line}, column {column}: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// What `Document::get_strings` found instead of a list of strings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotStrings {
+    /// The path that was asked for.
+    pub key: String,
+    /// Which item of the list is not a string, from 0; `None` when it is no list.
+    pub item: Option<usize>,
+}
+
+impl std::fmt::Display for NotStrings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.item {
+            None => write!(f, "`{}` is not a list of strings", self.key),
+            Some(at) => write!(f, "`{}`: item {} is not a string", self.key, at + 1),
+        }
+    }
+}
+
+impl std::error::Error for NotStrings {}
 
 #[cfg(test)]
 mod tests;
@@ -167,6 +197,18 @@ impl Document {
         self.get(path)?.as_str()
     }
 
+    /// The list of strings at `path`, `None` when there is nothing at `path`.
+    /// What is there but is not a list of strings is an error, not `None`: a
+    /// program that skipped what it could not read would go on without it.
+    pub fn get_strings(&self, path: &str) -> Result<Option<Vec<&str>>, NotStrings> {
+        let not = |item| NotStrings { key: path.to_string(), item };
+        match self.get(path) {
+            None => Ok(None),
+            Some(Value::Array(items)) => items.iter().enumerate().map(|(at, v)| v.as_str().ok_or_else(|| not(Some(at)))).collect::<Result<_, _>>().map(Some),
+            Some(_) => Err(not(None)),
+        }
+    }
+
     /// The integer at `path`, if it is one.
     pub fn get_integer(&self, path: &str) -> Option<i64> {
         self.get(path)?.as_integer()
@@ -216,7 +258,7 @@ fn first_key(path: &str) -> Option<(Cow<'_, str>, Option<&str>)> {
     Some((Cow::Owned(key), rest))
 }
 
-/// Read `text` as a TOML 1.0 document, refusing with a 1-based line and
+/// Read `text` as a TOML 1.1 document, refusing with a 1-based line and
 /// column everything the specification forbids.
 pub fn parse(text: &str) -> Result<Document, Refused> {
     reader::read(text)

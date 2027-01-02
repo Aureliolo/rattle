@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The properties the module docs claim: the pure parts on bytes, then the
 //! whole client over loopback sockets against a scripted fake server, which
 //! also plays the servers that misbehave.
@@ -610,6 +613,46 @@ fn a_clear_text_or_md5_password_request_is_refused_and_says_why() {
     }
     assert!(matches!(login(Some("pw")).on_message(Backend::AuthOther(7)), Err(Error::Unsupported(_))));
     assert!(matches!(login(Some("pw")).on_message(Backend::AuthSasl(vec!["SCRAM-SHA-256-PLUS".into()])), Err(Error::Unsupported(_))));
+}
+
+fn token_login(make: fn() -> Result<String, &'static str>) -> Login {
+    Login::with_token(std::sync::Arc::new(make), fixed_nonce, 10_000)
+}
+
+#[test]
+fn a_token_is_sent_only_when_the_server_asks_for_clear_text() {
+    let mut l = token_login(|| Ok("tok/?en".into()));
+    assert_eq!(l.on_message(Backend::AuthCleartext), Ok(Step::Send(frame(b'p', b"tok/?en\0"))));
+    // Asked twice is a protocol error: the token goes out once.
+    assert!(matches!(l.on_message(Backend::AuthCleartext), Err(Error::Protocol(_))));
+
+    let mut l = token_login(|| Ok("tok".into()));
+    l.on_message(Backend::AuthCleartext).unwrap();
+    assert_eq!(l.on_message(Backend::AuthOk), Ok(Step::Continue));
+
+    let never = || panic!("no token was wanted");
+    assert!(matches!(token_login(never).on_message(sasl_offer()), Err(Error::Auth(why)) if why.contains("not a sign-in token")));
+    assert!(matches!(token_login(never).on_message(Backend::AuthMd5), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn a_token_that_cannot_be_made_or_sent_ends_the_sign_in() {
+    assert_eq!(token_login(|| Err("no keys")).on_message(Backend::AuthCleartext), Err(Error::Auth("no keys")));
+    assert!(matches!(token_login(|| Ok(String::new())).on_message(Backend::AuthCleartext), Err(Error::Auth(_))));
+    assert!(matches!(token_login(|| Ok("a\0b".into())).on_message(Backend::AuthCleartext), Err(Error::BadRequest(_))));
+}
+
+#[test]
+fn a_token_without_tls_or_next_to_a_password_is_refused_before_connecting() {
+    // Nothing listens on port 1: a refused call must not even try.
+    let never = || panic!("no token was wanted");
+    let config = Config::new("127.0.0.1", 1, "alice");
+    let pool = crate::PoolOptions::default();
+    assert!(matches!(Connection::connect_with_token(&config, &options(), never), Err(Error::BadRequest(why)) if why.contains("TLS")));
+    assert!(matches!(crate::Pool::with_token(&config, &options(), &pool, never), Err(Error::BadRequest(why)) if why.contains("TLS")));
+    let both = config.password("pencil").tls(std::sync::Arc::new(crate::Roots::new()));
+    assert!(matches!(Connection::connect_with_token(&both, &options(), never), Err(Error::BadRequest(why)) if why.contains("password")));
+    assert!(matches!(crate::Pool::with_token(&both, &options(), &pool, never), Err(Error::BadRequest(why)) if why.contains("password")));
 }
 
 #[test]
@@ -2359,3 +2402,7 @@ fn one_real(db: &mut Connection) {
 // ---- COPY: the tests live beside the fake server they use ----
 
 mod copy_tests;
+
+// ---- transactions that run again ----
+
+mod retry_tests;

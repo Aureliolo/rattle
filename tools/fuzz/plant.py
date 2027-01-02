@@ -129,6 +129,17 @@ def early_release(text):
     return text.replace("    drop(held);\n", "").replace("let _local = Ticket(2);", "drop(held); let _local = Ticket(2);")
 
 
+def lost_child_write(text):
+    """The suspended child writes to a copy instead of the parent's borrowed state."""
+    return text.replace("update(&mut *state, Ticket(3)).await;",
+                        "let mut copy = *state; update(&mut copy, Ticket(3)).await;")
+
+
+def early_child_drop(text):
+    """Lose the lifetime of the inner local across the child's suspension."""
+    return text.replace("let _inner = Ticket(4);", "drop(Ticket(4));")
+
+
 def forgotten_guard(text):
     """A failed guard loses its write when control goes to the next arm."""
     return text.replace("*log = *log * 10 + arm;", "*log = arm;")
@@ -212,6 +223,7 @@ PLANTS = {"shift_at_the_width": ("shifts", shift_at_the_width), "cast_that_wraps
           "ungrouped_macro_argument": ("macros", ungrouped_macro_argument),
           "leaked_operand": ("cleanup", leaked_operand), "reversed_operands": ("cleanup", reversed_operands),
           "lost_resume_write": ("async", lost_resume_write), "early_release": ("async", early_release),
+          "lost_child_write": ("async", lost_child_write), "early_child_drop": ("async", early_child_drop),
           "forgotten_guard": ("guards", forgotten_guard),
           "repeated_endpoint": ("ends", repeated_endpoint), "skipped_backwards": ("ends", skipped_backwards),
           "early_place": ("places", early_place), "late_generic_place": ("places", late_generic_place),

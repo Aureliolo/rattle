@@ -110,7 +110,11 @@ pub fn inner() -> u8 { 1 }
 """,
     "intrinsics.rt": "pub fn add(x: u8) -> u8;",
     "lang.rt": "pub mod rust;",
-    "lang/rust.rt": "pub fn loose() -> bool { true }",
+    "lang/rust.rt": "pub mod nested; pub fn loose() -> bool { true }",
+    "lang/rust/nested.rt": """
+pub fn shrink(xs: &mut u8) {}
+pub fn keep(xs: &mut u8) ensures { xs.new ≡ xs.old } {}
+""",
     "macros.rt": """
 macro_rules! numbers {
     ($($T:ident, $most:literal;)*) => {$(
@@ -256,8 +260,13 @@ pub fn both(p: (&mut u8, &mut u8)) ensures { (specs.pair p).0 } {}
         out = {"inside", "own", "of_a_private_type", "not_shown", "lost", "a_test", "in_tests", "in_a_comment", "in_a_string", "in_a_body"}
         self.assertEqual(names & out, set())
 
-    def test_intrinsics_and_loose_comparisons_are_left_out(self):
-        self.assertEqual({row.name for row in self.rows} & {"add", "loose"}, set())
+    def test_rust_dialect_modules_count_even_when_comparisons_have_no_laws(self):
+        self.assertNotIn("add", {row.name for row in self.rows})
+        self.assertEqual(self.lacks["core::lang::rust::loose"], ["result"])
+        self.assertEqual(self.lacks["core::lang::rust::nested::shrink"], ["xs"])
+        self.assertEqual(self.lacks["core::lang::rust::nested::keep"], [])
+        changes, _ = library.compare(self.rows, ["core::lang::rust::loose: result  # no comparison law"])
+        self.assertTrue(any("core::lang::rust::nested::shrink" in error for error in changes))
 
     def test_what_a_macro_writes_is_listed_once(self):
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::most"], ["result"])

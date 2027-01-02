@@ -63,7 +63,7 @@ A claim is refused when: the issue is closed, a tracking issue or already split,
 
 ## Limits
 
-You hold 1 task until your first pull request is merged, then 2, 3 after 5 merged and 5 after 15. Members hold 10. The numbers and the days are in [tools/tasks/config.json](../tools/tasks/config.json).
+You hold up to 5 tasks at a time, from your first day. Members hold 10. The numbers and the days are in [tools/tasks/config.json](../tools/tasks/config.json).
 
 ## Splitting
 

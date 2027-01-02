@@ -1,10 +1,29 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use super::{attr, role_attr, with_role};
 use crate::select::Select;
 use crate::{Key, Reply, Target};
 use ui::a11y::Role;
+use ui::element::Element;
 
 fn select() -> Select {
     Select::new("size", &[("Small", false), ("Medium", true), ("Large", false), ("Huge", false)])
+}
+
+#[test]
+fn the_list_does_not_take_the_focus_from_the_box() {
+    fn keeping(element: &Element, parts: &mut Vec<String>) {
+        let Element::Node(node) = element else { return };
+        let value = |name| node.attrs().iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+        if value("data-ui-keep-focus").is_some() {
+            parts.extend(value("data-part"));
+        }
+        node.children().iter().for_each(|child| keeping(child, parts));
+    }
+    let mut parts = Vec::new();
+    keeping(&select().view("Size", "Any size").unwrap(), &mut parts);
+    assert_eq!(parts, ["list"]);
 }
 
 #[test]
@@ -54,10 +73,13 @@ fn the_tree_has_a_named_combobox_and_its_options() {
     select.key(Key::Down);
     let open = select.view("Size", "Pick one").unwrap();
     assert_eq!(with_role(&open, Role::ComboBox)[0].states.expanded, Some(true));
+    assert_eq!(role_attr(&open, Role::ListBox, "id").as_deref(), Some("size-list"));
+    assert_eq!(role_attr(&open, Role::ComboBox, "aria-controls").as_deref(), Some("size-list"));
     let options = with_role(&open, Role::Option);
     let selected: Vec<_> = options.iter().map(|option| option.states.selected).collect();
     assert_eq!(selected, [Some(false), Some(false), Some(true), Some(false)]);
     assert!(options[1].states.disabled);
+    assert_eq!(attr(&open, &options[3].path, "id").as_deref(), Some("size-option-3"));
     assert_eq!(
         role_attr(&open, Role::ComboBox, "aria-activedescendant"),
         attr(&open, &options[3].path, "id"),

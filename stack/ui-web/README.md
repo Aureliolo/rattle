@@ -1,5 +1,7 @@
 # ui-web
 
+<!-- Parts of this file: Copyright 2026 Open Rattle contributors, Apache-2.0. -->
+
 Shows a [`ui-state`](../ui-state/README.md) app in a web browser, as WebAssembly. It is the browser renderer of [RFC 0058](../../rfcs/0058-front-end.md).
 The [counter](examples/counter.rs) is an ordinary [ui-state app](../ui-state/README.md).
 The same Rust code that builds the native tests runs in the browser through
@@ -48,6 +50,103 @@ choice wherever its radios are: the whole tree is searched, and a radio
 counts when it has the same form owner and name, so one in another
 fieldset and one that a `form` attribute attaches from outside the form
 are both restored. Ordinary inputs keep their existing behavior.
+
+## Notches and the on-screen keyboard
+
+```rust
+use ui_web::safe_area::{self, CLEAR, Covered};
+
+let screen = Node::new("main")?.attr("style", CLEAR)?;
+safe_area::watch("covered")?;
+```
+
+`watch` lets the page reach the screen's edges (`viewport-fit=cover`, unless
+the page chose for itself) and measures what covers them. It sets `--ui-top`,
+`--ui-right`, `--ui-bottom`, `--ui-left` and `--ui-keyboard` on the page's
+root, in pixels, for `CLEAR` and for your own CSS, and keeps them right as the
+phone turns and the keyboard comes and goes. `CLEAR` is the padding of an
+element that fills the screen, such as a column with a bar at its end: the
+bar then stays above the keyboard. `Covered::read` gives the same five sizes
+to the app. The keyboard's is measured from the screen's edge, so keep clear
+of the larger of `bottom` and `keyboard`, not of the sum.
+
+A browser tells of its keyboard only by showing less of the page. One that
+shrinks the page itself needs nothing more, and `keyboard` stays 0.
+[The safe area example](examples/safe_area.rs) has such a bar.
+
+## Links that open the app
+
+```rust
+use ui_state::app_links::AppLinks;
+use ui_web::opened;
+
+const LINKS: AppLinks<'static> = AppLinks::new(&["notes.example.org"], &["web+notes"]);
+
+opened::listen("opened")?; // once, as the app starts
+// ... and on each custom event "opened":
+if let Some(address) = opened::read(detail) {
+    history.open(&LINKS, &address)?; // or why it was refused
+}
+```
+
+The first address is the one the page was opened with, so the app starts at
+the page a link names; the server answers every page path with the app's HTML.
+An installed app hears of each later link too, in a browser that has
+`launchQueue`. Set `one_window` in its
+[`Links`](../ui-pwa/README.md) so that such a link goes to the open window,
+and `schemes` so that a `web+notes:` link opens the app at all.
+[`AppLinks`](../ui-state/README.md#links-that-open-the-app) decides which
+address is the app's, and refuses the rest. The address bar stays as it is.
+[The opened example](examples/opened.rs) shows where each link leads.
+
+## Camera and microphone
+
+[`media`](src/media.rs) opens the devices for one element of the app, given by
+its `id`. A `<video>` shows the picture, without the sound, so that nobody
+hears themselves:
+
+```rust
+use ui_web::media::{self, Camera, Devices};
+
+let mut booth = Devices::new("view");
+booth.camera = Some(Camera::Front);
+booth.microphone = true;
+media::open("booth", &booth)?;
+```
+
+The browser asks the person at that moment and not before. Listen with
+`data-on-booth` and read each detail with `media::Update::read(detail)`:
+
+| Call | Updates on the channel |
+|---|---|
+| `media::open(channel, &devices)` | `Open { camera, microphone }`, or `Denied`, `NoDevice`, `Busy`, `Unsupported` or `Failed(reason)` |
+| `media::photo(channel)` | `Photo(photo)`: a JPEG as a `data:` address, with its size |
+| `media::record(channel, most_ms)` | `Recording(url)` after `finish`, after `most_ms`, or when the devices stop |
+| `media::finish(channel)` | Ends the recording |
+| `media::close(channel)` | `Closed` |
+
+`TakenBack` comes when the person takes the permission back or unplugs a device
+while it runs. If one of the two ends, both stop; the app can open the other one
+again. `NotNow` answers a photo or a recording that is not possible, such as a
+photo without a camera, or one that the browser refuses.
+
+The devices stop when their element leaves the page, also if the browser was
+still asking, and when its `id` changes, since the renderer can reuse an element
+for another component. They stop with the app too, and when the channel is used
+for something else. A recording stays in memory until it is given to the app as
+one text, so this is for short ones. Browsers open the devices only on HTTPS or
+loopback pages.
+
+[The camera example](examples/camera.rs) has a button for each call.
+`python3 -B stack/ui-web/test_media.py` drives it in headless Chrome with its
+test devices.
+
+## Keep the focus on a click
+
+An element marked `data-ui-keep-focus` does not take the focus when the mouse
+goes down on it or on anything inside it; the click still arrives. The
+[combobox](../ui-primitives/README.md) marks its list and button so, or a box
+that closes on leaving would close before the click on an option.
 
 ## Where the work happens
 

@@ -8,6 +8,23 @@ echo '1 2 add 7 mul neg' | bazel-bin/examples/exprc/cli/cli > program
 chmod +x program && ./program  # prints -21
 ```
 
+## With a release
+
+With Preview 4 or 0.1.0, run this from a checkout of the repository on x86-64 Linux.
+If Cargo is not installed, use `cargo-rattle` in place of `cargo rattle`.
+
+```sh
+cd rattle/examples/exprc
+cargo rattle build --bin cli
+echo '1 2 add 7 mul neg' | target/debug/cli > program
+chmod +x program && ./program  # prints -21
+```
+
+This builds a compiler; it does **not** check the theorem below. `cargo rattle prove --bin cli`
+stops at ``error: module `X86`: not found``. The release kit does not mount the x86 model
+or the local thread semantics that [`with_x86`](BUILD.bazel) adds to the logic. Use the Bazel
+command above for the proof. Removing these imports would change the specification.
+
 ## The Top-Level Theorem
 
 Defining correctness of a compiler requires defining what a source program means. We define the semantics of the language with an interpreter, which is ordinary Rattle code in `src/expr.rt` and `src/lib.rt`.

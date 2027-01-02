@@ -271,11 +271,43 @@ class Workflows(unittest.TestCase):
 
 
 
+class Platforms(unittest.TestCase):
+    """platforms.yml runs the tests of stack/ and of cargo-rattle on macOS and Windows, and a red one is reported."""
+    PATH = Path(__file__).resolve().parents[2] / ".github/workflows/platforms.yml"
+
+    def setUp(self):
+        if not self.PATH.is_file():
+            self.skipTest("this tree has no platforms.yml")
+        self.text = self.PATH.read_text(encoding="utf-8")
+
+    def test_the_tests_of_stack_and_of_cargo_rattle_run_on_both_and_neither_may_fail_unseen(self):
+        job = self.text[self.text.index("\n  tests:\n"):self.text.index("\n  report:\n")]
+        self.assertIn("os: macos-latest, stack: stack/test.sh }", job)
+        self.assertIn("os: windows-latest, stack: 'stack\\test.ps1' }", job)
+        self.assertIn("          ${{ matrix.stack }}\n", job)
+        self.assertIn('''        if: ${{ !cancelled() }}
+        run: python -B -m unittest discover -s stack/cargo-rattle/tests -p "test_*.py"
+''', job)
+        self.assertNotIn("continue-on-error", job)
+
+    def test_the_lane_is_green_only_if_the_builds_and_the_tests_are(self):
+        self.assertIn("    needs: [changed, build, tests]\n", self.text)
+        self.assertIn("RESULTS: ${{ needs.build.result }} ${{ needs.tests.result }}\n", self.text)
+        report = NoCompiler("report").report
+        for results, event, state in (("success success", "schedule", "green"), ("success failure", "schedule", "red"),
+                                      ("failure success", "schedule", "red"), ("success cancelled", "schedule", "red"),
+                                      ("success skipped", "schedule", "red"), ("success failure", "workflow_dispatch", "red"),
+                                      ("success cancelled", "workflow_dispatch", None), ("cancelled success", "workflow_dispatch", None)):
+            with self.subTest(results=results, event=event):
+                status, told, said = report("platforms.yml", "true", "true", results, event)
+                self.assertEqual((status, told), (0, state), said)
+
+
 class NoCompiler(unittest.TestCase):
     """The real report step of each lane that needs a pinned compiler, run with bash and a stand-in for `python3`."""
     ROOT = Path(__file__).resolve().parents[2]
 
-    def report(self, workflow, ours, pinned, results):
+    def report(self, workflow, ours, pinned, results, event="schedule"):
         """-> (exit status, the state that lanes.py was told or None, what was printed)."""
         if os.name == "nt" or not shutil.which("bash"):
             self.skipTest("bash is not installed")
@@ -284,7 +316,8 @@ class NoCompiler(unittest.TestCase):
             self.skipTest(f"this tree has no {workflow}")
         text = path.read_text(encoding="utf-8")
         job = text[text.index("\n  report:\n"):]
-        self.assertIn("OURS: ${{ github.repository == 'rattle-foundation/rattle' }}\n", job)
+        if workflow.startswith("nightly"):
+            self.assertIn("OURS: ${{ github.repository == 'rattle-foundation/rattle' }}\n", job)
         script = textwrap.dedent(re.search(r"        run: \|\n((?:          .*\n|\n)+)", job).group(1))
         with tempfile.TemporaryDirectory() as tmp:
             told = Path(tmp, "told")
@@ -292,7 +325,7 @@ class NoCompiler(unittest.TestCase):
             stub.write_text('#!/usr/bin/env bash\necho "$*" > "$TOLD"\n', encoding="utf-8")
             stub.chmod(0o755)
             env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "TOLD": str(told), "OURS": ours, "PINNED": pinned,
-                   "RESULTS": results, "EVENT": "schedule", "REPO": "o/r", "SHA": "0" * 40, "URL": "u"}
+                   "RESULTS": results, "EVENT": event, "REPO": "o/r", "SHA": "0" * 40, "URL": "u"}
             done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True, timeout=60)
             state = re.search(r"--state (\w+)", told.read_text(encoding="utf-8")).group(1) if told.exists() else None
             return done.returncode, state, done.stdout + done.stderr

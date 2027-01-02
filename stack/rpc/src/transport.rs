@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! How a call reaches the server.
 //!
 //! Owns: the `Transport` trait and `HttpTransport`, which sends a call with
@@ -61,7 +64,7 @@ pub trait Transport {
 /// Calls over HTTP/1.1 to `base`, such as `http://127.0.0.1:8080`.
 /// Request paths start with `/` and are appended to the base.
 pub struct HttpTransport {
-    base: String,
+    pub(crate) base: String,
     pub options: Options,
     jar: Mutex<Vec<(String, String)>>,
 }

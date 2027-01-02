@@ -179,12 +179,19 @@ class Generate(unittest.TestCase):
         expected = []
         for n in range(first + second + 2):
             ready = n > first + second
-            value = initial + (7 if ready else 3 if n > first else 1 if n else 0)
-            order = [1] if not n else [2, 1] if n <= first else [1, 2]
-            expected.extend(f"release {ticket}" for ticket in order)
+            value = initial + (31 if ready else 11 if n > first else 1 if n else 0)
+            expected.extend(["pending"] * min(n, first))
+            if n > first:
+                expected.append("release 1")
+                expected.extend(["pending"] * min(n - first, second))
+                expected.extend(["release 4", "release 3", "release 2"])
+            elif n:
+                expected.extend(["release 2", "release 1"])
+            else:
+                expected.append("release 1")
             answer = f"Some({value})" if ready else "None"
             expected.append(f"stopped {n} {value} {answer}")
-        self.assertEqual([line for line in lines if line.startswith(("release ", "stopped "))], expected)
+        self.assertEqual([line for line in lines if line.startswith(("pending", "release ", "stopped "))], expected)
 
     @unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
     def test_compound_assignment_selects_the_place_once_in_the_right_order(self):

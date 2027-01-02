@@ -11,7 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
-def build(app, output, *, native=False, server=False):
+def build(app, output, *, native=False, server=False, extra=()):
     with tempfile.TemporaryDirectory() as work:
         flags = ["rustc", "--edition=2024", "-Dwarnings", "-L", work]
         if not native:
@@ -21,6 +21,7 @@ def build(app, output, *, native=False, server=False):
         folders = ["ui", "ui-state", "json", "ui-web"]
         if native and server:
             folders.extend(["http", "http2", "runtime", "datetime", "server"])
+        folders.extend(extra)
         for folder in folders:
             name = folder.replace("-", "_")
             target = Path(work) / f"lib{name}.rlib"

@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Tests for notifications: pure quoting and queue limits, then the whole
 //! client against scripted loopback servers.
 
@@ -745,4 +748,16 @@ fn a_pooled_connection_does_not_hand_on_notifications() {
     }
     pool.close();
     fake.finish();
+}
+
+#[test]
+fn an_empty_statement_or_a_vertical_tab_does_not_hide_the_keyword() {
+    // PostgreSQL skips empty statements and takes a vertical tab as a space,
+    // so each of these runs a LISTEN or an UNLISTEN.
+    assert!(is_listen_statement(";LISTEN \"chan\""));
+    assert!(is_listen_statement(" ; ; UNLISTEN \"chan\""));
+    assert!(is_listen_statement("/* c */;LISTEN \"chan\""));
+    assert!(is_listen_statement("\u{b}LISTEN \"chan\""));
+    assert!(!is_listen_statement(";"));
+    assert!(!is_listen_statement("; SELECT 1"));
 }

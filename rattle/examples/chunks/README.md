@@ -4,6 +4,16 @@
 
 It is safe code over `thread::join`, whose contract has both closures' postconditions. [`specs/Lib.antt`](specs/Lib.antt) says what a chunk is, and [`proofs/Halves.antt`](proofs/Halves.antt) that a list's chunks are those of its two halves.
 
+## Prove the library
+
+With the compiler package and proof kit from the same release, run this in a copy of `rattle/examples/chunks`:
+
+```sh
+cargo rattle prove  # or cargo-rattle prove without Cargo
+```
+
+This checks the library, not the separate programs in `tests/`.
+
 ## The proofs
 
 | In | What it does |

@@ -153,18 +153,22 @@ fn written_anything(source: &lex::Source, wanted: &dyn Fn(&str) -> bool) -> bool
 }
 
 pub fn generate(options: &Options) -> Result<write::Written, String> {
-    let compiler = compiler();
+    generate_with(&compiler(), options)
+}
+
+pub(crate) fn generate_with(compiler: &str, options: &Options) -> Result<write::Written, String> {
     if !Path::new(&options.header).is_file() {
         return Err(format!("{}: no such file", options.header));
     }
     let mut arguments: Vec<&str> = options.compiler.iter().map(String::as_str).collect();
     arguments.extend(["-E", "-dD", "-x", "c", options.header.as_str()]);
-    let read = bounded(&compiler, &arguments, None, TIME, MOST).map_err(|error| format!("{compiler}: {error}"))?;
+    let read = bounded(compiler, &arguments, None, TIME, MOST).map_err(|error| format!("{compiler}: {error}"))?;
     if !read.status.success() {
         return Err(format!("{compiler} can't read the header:\n{}", said(&read.stderr)));
     }
     let text = String::from_utf8_lossy(&read.stdout).to_string();
     let source = lex::read(&text);
+    let tagged = has_tagged_members(compiler, options)?;
     let wanted = |file: &str| file == options.header || options.allowlist.iter().any(|end| ends_with(file, end));
     for end in &options.allowlist {
         if !source.files.iter().any(|file| ends_with(file, end)) {
@@ -179,8 +183,8 @@ pub fn generate(options: &Options) -> Result<write::Written, String> {
         ));
     }
     let title = Path::new(&options.header).file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-    let written = write::module(&source, &wanted, &title);
-    check(&compiler, options, &written.check)?;
+    let written = write::module_with_tagged_members(&source, &wanted, &title, tagged);
+    check(compiler, options, &written.check)?;
     Ok(written)
 }
 
@@ -195,6 +199,22 @@ fn scratch() -> Result<PathBuf, String> {
         }
     }
     Err(last)
+}
+
+/// Whether `struct tag;` in a struct is a member without a name. Several words ask for that, and some targets have it
+/// without any (`-fms-extensions`, `-fplan9-extensions`, Clang's `-fms-compatibility`), so the compiler is asked.
+fn has_tagged_members(compiler: &str, options: &Options) -> Result<bool, String> {
+    let folder = scratch()?;
+    let file = folder.join("probe.c");
+    let probe = "struct t { int x; };\nstruct s { struct t; int y; };\n_Static_assert(sizeof(struct s) == 2 * sizeof(int), \"\");\n";
+    let done = std::fs::write(&file, probe).map_err(|error| format!("{}: {error}", file.display())).and_then(|()| {
+        let file = file.to_str().ok_or_else(|| format!("{}: not a name in plain text", file.display()))?;
+        let mut arguments: Vec<&str> = options.compiler.iter().map(String::as_str).collect();
+        arguments.extend(["-w", "-fsyntax-only", "-x", "c", file]);
+        bounded(compiler, &arguments, None, TIME, MOST).map_err(|error| format!("{compiler}: {error}"))
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(done?.status.success())
 }
 
 /// Asks the C compiler whether each size, offset and constant is the one written.

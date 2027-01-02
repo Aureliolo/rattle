@@ -4,6 +4,9 @@
 
 //! Types for `extern "C"` and `extern "Rust"`, as Windows has them: this is `ffi.rt`, but a C `long` has 32 bits.
 
+// These names are C's, as in Rust's `core::ffi`.
+#![allow(non_camel_case_types)]
+
 mod function;
 
 use crate::ptr::NonNull;

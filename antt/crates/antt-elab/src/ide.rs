@@ -12,6 +12,7 @@
 //! under its own resolver, plug-ins and options ([`Surface::with_resolver`], [`Surface::under`]). Not yet: which candidate an overloaded
 //! constructor name means (every candidate is offered until then).
 
+mod completion;
 mod helper;
 mod normal;
 mod recovery;
@@ -383,6 +384,14 @@ impl FrontEnd for Surface {
         let how = (self.enablers.as_ref(), self.keeps, at);
         let opts = self.options.clone();
         Box::new(analyze_in(path.as_ref(), text, opts, resolver, how))
+    }
+    fn complete(
+        &self,
+        path: &str,
+        text: &str,
+        at: u32,
+    ) -> Option<(antt_ide::Span, Vec<antt_ide::Completion>)> {
+        self.complete_name(path, text, at as usize)
     }
     fn format(&self, path: &str, text: &str) -> Result<Option<String>, String> {
         // (a text that is no module is formatted with no plug-in)

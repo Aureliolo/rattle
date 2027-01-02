@@ -1,0 +1,111 @@
+# The fuzz targets of stack/ (the `fuzz` folders), once a night, all of them on one of GitHub's free runners
+# (`tools/ci/stack_fuzz_night.py`; docs/ci.md, "Nights on free runners"). They need rustc and clang, not our compiler.
+# A crash or a hang makes the run red. The summary names the target and never the input: it may be a security hole (SECURITY.md).
+#
+# The corpus goes from night to night in a cache. Whoever can open a pull request can read a cache, so an input that libFuzzer
+# names as failing isn't saved in it, nor is what the corpus of that target gained in the same night. An input that passed
+# before and fails after a change of the parser can still be in the cache of an earlier night.
+#
+# It gives way: if 4 or more runs of other workflows wait for a runner when it starts, it stops with a note and no red. A pull
+# request never starts the fuzz itself; it only runs `selftest` when these files change.
+name: nightly-stack-fuzz
+
+on:
+  schedule:
+    # 02:11 UTC: after most of nightly-fuzz.yml (01:23), and not on the hour: GitHub drops runs there.
+    - cron: "11 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly-stack-fuzz.yml
+      - tools/ci/stack_fuzz_night.py
+      - tools/ci/test_stack_fuzz_night.py
+
+permissions: {}
+
+# its own group; a hand start must not cancel the night
+concurrency:
+  group: nightly-stack-fuzz-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The only job that a pull request starts: one job, a few minutes.
+  selftest:
+    name: the night's own script
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            tools/ci
+            tools/fuzz
+            stack
+            .github/workflows
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools/ci -p 'test_stack_fuzz_night.py'
+
+  gate:
+    name: the queue
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      go: ${{ steps.queue.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - id: queue
+        shell: bash    # with pipefail: what the script answers is not hidden by tee
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 -B tools/ci/free_night.py queue --repo "$REPO" --own nightly-stack-fuzz.yml nightly-fuzz.yml nightly-packages.yml --limit 4 \
+            --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  fuzz:
+    name: fuzz the parsers of stack/
+    needs: gate
+    if: ${{ github.event_name != 'pull_request' && needs.gate.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            tools/ci
+            stack
+          persist-credentials: false
+      - name: Install clang with its libFuzzer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends clang libclang-rt-dev
+      - name: Take the corpus of the last night
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fuzz/*/*/corpus
+          key: stack-fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: stack-fuzz-corpus-
+      - name: Run each target
+        shell: bash    # with pipefail: what the script answers is not hidden by tee
+        run: |
+          rustc --version
+          clang --version
+          python3 -B tools/ci/stack_fuzz_night.py --out "$RUNNER_TEMP/fuzz" --minutes 50 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the corpus for the next night
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fuzz/*/*/corpus
+          key: stack-fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}

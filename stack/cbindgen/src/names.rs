@@ -64,6 +64,8 @@ struct Waiting {
     /// The file, and the folder of the modules that it names.
     file: PathBuf,
     folder: PathBuf,
+    /// Where a `#[path]` starts: the file's folder, and in a block of a module that module's own.
+    start: PathBuf,
     condition: Option<String>,
     /// The files that this module is inside of, itself included, for a file that names itself.
     above: Vec<PathBuf>,
@@ -99,7 +101,7 @@ pub fn read_crate(root: &Path, read: &dyn Fn(&Path) -> Result<Option<String>, St
     let parsed = |file: &Path, text: &str| parse::read(text).map_err(|error| format!("{}: {error}", file.display()));
     let text = read(root)?.ok_or_else(|| format!("{}: no such file", root.display()))?;
     let folder = root.parent().unwrap_or(Path::new("")).to_path_buf();
-    let mut waiting = vec![Waiting { path: Vec::new(), parent: 0, text: parsed(root, &text)?, file: root.to_path_buf(), folder, condition: None, above: vec![root.to_path_buf()] }];
+    let mut waiting = vec![Waiting { path: Vec::new(), parent: 0, text: parsed(root, &text)?, file: root.to_path_buf(), start: folder.clone(), folder, condition: None, above: vec![root.to_path_buf()] }];
     while let Some(next) = waiting.pop() {
         if all.modules.len() >= MAX_MODULES {
             return Err(format!("more than {MAX_MODULES} modules"));
@@ -133,7 +135,7 @@ pub fn read_crate(root: &Path, read: &dyn Fn(&Path) -> Result<Option<String>, St
                 (Some(inside), None) => (inside, next.file.clone(), next.folder.join(&child.name)),
                 (Some(_), Some(_)) => return Err(format!("{}: `#[path]` on `mod {} {{ .. }}` isn't read", next.file.display(), child.name)),
                 (None, Some(place)) => {
-                    let file = next.file.parent().unwrap_or(Path::new("")).join(place);
+                    let file = next.start.join(place);
                     match read(&file)? {
                         Some(text) => (parsed(&file, &text)?, file.clone(), file.parent().unwrap_or(Path::new("")).to_path_buf()),
                         None if condition.is_some() => continue,
@@ -151,10 +153,12 @@ pub fn read_crate(root: &Path, read: &dyn Fn(&Path) -> Result<Option<String>, St
                 return Err(format!("module {}: {} is inside itself", child.name, file.display()));
             }
             let mut above = next.above.clone();
+            let mut start = folder.clone();
             if from_file {
+                start = file.parent().unwrap_or(Path::new("")).to_path_buf();
                 above.push(file.clone());
             }
-            waiting.push(Waiting { path, parent: here, text, file, folder, condition, above });
+            waiting.push(Waiting { path, parent: here, text, file, folder, start, condition, above });
         }
     }
     Ok(all)

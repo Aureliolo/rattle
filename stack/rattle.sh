@@ -18,7 +18,6 @@
 # For each crate, in the order of test.sh: its library, then its tests, then each test in a process of its
 # own (by the harness of `cargo rattle test`, so that a test can start itself again), and the programs
 # (src/main.rs) of the crates that have one. notes is also started and asked for /health.
-# HTTP tests also read the proved texts outside src/. See http/test_root.rs.
 #
 # What does not pass yet is listed below, each with its reason. The list has to stay true in both directions:
 # a crate or a test that fails and is not listed is an error, and one that is listed and passes is an error,
@@ -31,6 +30,9 @@ cd "$(dirname "$0")"
 # Left out, and not in the lists below: a test or module under `#[cfg(panic = "unwind")]` is in the build with rustc
 # and not in the build with Rattle, whose `panic` is "abort". The script does not check this list; whoever makes one
 # of them work under Rattle deletes its attribute and its line here.
+#   http: chunked::proved::text_is_that_of_chunked_rt, request::proved::text_is_that_of_framing_rt and
+#       types_are_those_of_framing_rt, and x509: der::proved::text_is_that_of_der_rt (they compare two
+#       texts, and read one outside src/)
 #   ui: tests::html::translated_html_compiles_and_renders_back_to_the_same_page,
 #       tests::markup::a_misspelled_name_is_a_compile_error_at_the_markup,
 #       tests::props::a_missing_required_prop_is_a_compile_error_and_a_missing_optional_one_is_not
@@ -44,7 +46,7 @@ cd "$(dirname "$0")"
 #   cbindgen: tests::a_c_program_calls_the_crate_through_the_header (runs rustc)
 #   image: memory_tests (1 test; it has a #[global_allocator], and under Rattle the program that runs the tests sets one)
 #   rpc: tests::a_client_build_holds_no_server_body (runs rustc) and
-#       form::tests::a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script (runs node),
+#       form::tests::a_file_from_form_js_reaches_the_function (runs node),
 #       both with std::process::Command
 #   ui-live: tests::the_script_of_the_page_passes_its_own_tests (runs node)
 #   server: tests::h2::memory, and rpc: tests::memory (they count memory with a #[global_allocator], and under Rattle
@@ -231,8 +233,9 @@ for spec in "${CRATES[@]}"; do
 done
 
 # Rattle's `include_str!` reads nothing outside the folder of the crate's root, and the tests of these crates read
-# files beside src/ (tls: the proved texts of crypto/tls). Their tests are built from a copy, whose root is lib.rs
-# with a `#[path]` for each module, one folder above the crate: from there, what they read is inside.
+# files beside src/ (tls: the proved texts of crypto/tls). Their tests
+# are built from a copy, whose root is lib.rs with a `#[path]` for each module, one folder above the crate: from there,
+# what they read is inside.
 copied_test_root() {
   local folder=$1 root=$out/roots/$1/test_root.rs
   mkdir -p "$out/roots/$folder/$folder"
@@ -253,7 +256,6 @@ copied_test_root() {
 run_crate() {
   local folder=$1 name=$2 deps=$3 id test expected text status reason passed=0 failed=0
   local log=$out/log/$name root=$here/$folder/src/lib.rs
-  [ "$folder" != http ] || root=$here/http/test_root.rs
   case $folder in crypto|tls|deploy|ui-web) root=$(copied_test_root "$folder") ;; esac
   [ "$(cat "$out/log/$name.lib")" = ok ] || { echo "no library" > "$log.tests"; return; }
   if ! build_crate "$name" "$root" "$out/tests" --tests > "$log.tests.log" 2>&1; then

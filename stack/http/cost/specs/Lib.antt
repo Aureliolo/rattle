@@ -1,0 +1,30 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where the field lines lie in a text, and how long their values are together.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.cost.types use Line
+from RattleOwnership.Model use number_of
+from native.List use length
+from std.List use List, [], ◌∷◌
+
+abbrev pub count : Owned → ℕ
+count it = number_of it.part
+
+abbrev pub LineIn : (text : List ℕ) → Line → Type 0
+LineIn text l =
+    (l.start ≤ l.name_end)
+    × (l.name_end ≤ length text)
+    × (l.value_start ≤ l.value_end)
+    × (l.value_end ≤ length text)
+
+abbrev pub AllIn : (text : List ℕ) → List Line → Type 0
+AllIn _ [] = Unit {0}
+AllIn text (l ∷ rest) = LineIn text l × AllIn text rest
+
+-- The bytes of all values together.
+abbrev pub values : List Line → ℕ
+values [] = 0
+values (l ∷ rest) = (l.value_end - l.value_start) + values rest

@@ -354,3 +354,16 @@ fn a_typed_handler_ends_when_the_runtime_api_refuses() {
     fake.join().unwrap();
     assert_eq!(serve_json("evil.example/x?", divide, Some(1)), Err(Error::BadApi));
 }
+
+#[test]
+fn a_typed_answer_counts_quotes_and_escapes_toward_the_limit() {
+    let limit = 6 * 1024 * 1024;
+    let mut text = "\n".repeat(limit / 2 - 1);
+    let answer = crate::typed::call("null", |(): ()| Ok(text.clone())).unwrap();
+    assert_eq!(answer.len(), limit);
+    text.push('x');
+    let Err(error) = crate::typed::call("null", |(): ()| Ok(text.clone())) else {
+        panic!("the JSON answer is one byte too long");
+    };
+    assert_eq!(field(&json::decode(&error).unwrap(), "errorType").as_str(), Some("HandlerError"));
+}

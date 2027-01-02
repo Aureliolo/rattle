@@ -1,0 +1,21 @@
+{
+  "name": "ray_tracer",
+  "version": "0.1.0",
+  "crates": {
+    "width": {"path": "avx2/width", "deps": []},
+    "lanes": {"path": "lanes", "deps": []},
+    "kernel": {"path": "kernel", "deps": ["width", "lanes"]},
+    "routine": {"path": "routine", "deps": ["kernel", "lanes"]},
+    "machine": {"path": "avx2/machine", "deps": ["kernel", "routine"]},
+    "optics": {"path": "optics", "deps": ["std"]},
+    "lemmas": {"path": "lemmas", "deps": ["optics", "std"]},
+    "fast": {"path": "fast", "deps": ["machine", "kernel", "lanes", "lemmas", "optics", "std"]},
+    "darboux": {"path": "darboux", "deps": ["std"]},
+    "equation": {"path": "equation", "deps": ["darboux", "lemmas", "optics", "std"]},
+    "ordinary": {"path": "ordinary", "deps": ["equation", "lemmas", "optics", "std"]},
+    "plain": {"path": "plain", "deps": ["lemmas", "optics", "std"]},
+    "scenes": {"path": "scenes", "deps": ["optics", "std"], "const_eval": true},
+    "demo": {"path": "demo", "deps": ["fast", "optics", "ordinary", "plain", "scenes", "std"]},
+    "claim": {"path": "claim", "deps": ["fast", "optics", "std"]}
+  }
+}

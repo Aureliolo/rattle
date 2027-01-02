@@ -433,10 +433,10 @@ fn the_search_list_has_every_module_and_item_with_its_place() {
     assert!(search::index("k", &[(Vec::new(), slash)]).contains(r#""a\\b""#));
 }
 
-/// Runs the search script and the list in Node. Every runner of CI has
-/// Node, so there it has to be found; elsewhere the test says that it ran
-/// nothing.
+/// The shell runner marks this test ignored without Node. The PowerShell runner
+/// doesn't set that flag, so allow a missing default executable there by hand.
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn a_search_finds_names_the_best_match_first() {
     let queries = ["top", "TOP new", "a::top", "deep", "ee", "k", "b", "gone", " : "];
     let program = format!(
@@ -450,7 +450,8 @@ fn a_search_finds_names_the_best_match_first() {
     let node = std::env::var("NODE").unwrap_or_else(|_| "node".to_string());
     let run = match std::process::Command::new(node).arg(dir.join("search.js")).output() {
         Ok(run) => run,
-        Err(e) if std::env::var_os("CI").is_none() => {
+        Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::NotFound
+            && std::env::var_os("NODE").is_none() && std::env::var_os("CI").is_none() => {
             eprintln!("not run: node: {e}");
             return;
         }
@@ -593,4 +594,10 @@ fn the_program_ends_well_when_its_readers_have_gone() {
     }
     assert!(work.join("out/index.html").exists());
     fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_quote_in_a_char_does_not_end_it() {
+    let text = "pub fn quotes() {\n    let a = ['\\'','}'];\n    pub fn inner() {}\n}\npub fn after() {}\n";
+    assert_eq!(names(&source::parse(text).items), ["fn quotes", "fn after"]);
 }

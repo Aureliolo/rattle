@@ -8,6 +8,7 @@ Universally Unique Identifiers (RFC 9562) in plain Rust: parse and format the ca
 | `Uuid::version` | The version number | The high 4 bits of octet 6, 0 to 15 |
 | `Uuid::variant` | The variant | From the high bits of octet 8: `Ncs`, `Rfc9562`, `Microsoft`, `Future` |
 | `Uuid::new_v4` | Version 4 (random) | From `crypto::random`, the OS source. An `Error` when there is none, never a predictable value. `new_v4_from_random` takes the bytes directly, for tests |
+| `Uuid::new_v5` | Version 5 (name-based, SHA-1) | Deterministic from a namespace (`NAMESPACE_DNS`, `NAMESPACE_URL`, `NAMESPACE_OID`, `NAMESPACE_X500`, or any `Uuid`) and name bytes (RFC 9562 section 5.5). For IDs only, not security |
 | `Uuid::new_v6` | Version 6 (time of version 1, sorts by time) | From a 60-bit timestamp (100 ns steps since 1582-10-15), a 14-bit clock sequence and a 6-byte node, all given by the caller; higher bits are dropped |
 | `Uuid::new_v8` | Version 8 (your own layout) | From 16 bytes; only the four version bits and two variant bits are replaced |
 | `Uuid::new_v7` | Version 7 (Unix time plus random) | From a Unix time in milliseconds (truncated to 48 bits) and 10 random bytes: `rand_a` (12 bits) and `rand_b` (62 bits), in the layout of RFC 9562 |
@@ -47,7 +48,7 @@ The derived `Ord` compares the 16 bytes as a big-endian integer, which is byte o
 
 ## What it does not do
 
-- **Versions 1, 2, 3 and 5.** Only versions 4, 6, 7 and 8 are made here. Versions 3 and 5 hash a name in a namespace; versions 1 and 2 are older time-based layouts, and version 6 holds the time of version 1.
+- **Versions 1, 2 and 3.** Only versions 4, 5, 6, 7 and 8 are made here. Version 3 hashes with MD5; versions 1 and 2 are older time-based layouts, and version 6 holds the time of version 1.
 - **Reading the clock.** A Unix time in milliseconds is always an argument. The caller decides where it comes from.
 - **Other text forms.** Braces, URNs, base64 and other encodings are not read or written.
 

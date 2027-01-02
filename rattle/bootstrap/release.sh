@@ -43,9 +43,11 @@ out=${out:-$here/build/release}
 rounds=${ROUNDS:-2}
 [ "$rounds" -ge 1 ] || fail "ROUNDS has to be at least 1"
 [ -z "${RATTLE_IMAGE_CACHE:-}" ] || fail "RATTLE_IMAGE_CACHE is set, and a release takes the image of ./bootstrap.sh made fresh, never a kept one"
+[ -z "${RATTLE_BOOTSTRAP_ANTT:-}" ] || fail "RATTLE_BOOTSTRAP_ANTT is set, and a release needs ./bootstrap.sh to build AnTT itself"
 # Beside the path that was given and beside the file it leads to: RATTLE can name a link to a compiler of another checkout.
-for kept in "$compiler.kept-image" "$(realpath -m "$compiler").kept-image"; do
-  [ ! -e "$kept" ] || fail "$kept is there: ./bootstrap.sh ran with RATTLE_IMAGE_CACHE set, so the compiler may carry a kept image. A release takes the image of a build made fresh: run ./bootstrap.sh without the switch"
+for path in "$compiler" "$(realpath -m "$compiler")"; do
+  [ ! -e "$path.kept-image" ] || fail "$path.kept-image is there: ./bootstrap.sh ran with RATTLE_IMAGE_CACHE set, so the compiler may carry a kept image. A release takes the image of a build made fresh: run ./bootstrap.sh without the switch"
+  [ ! -e "$path.given-antt" ] || fail "$path.given-antt is there: ./bootstrap.sh ran with RATTLE_BOOTSTRAP_ANTT set. Run ./bootstrap.sh without the switch so it builds AnTT itself"
 done
 
 # 1. Inputs, all named at once.

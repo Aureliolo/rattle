@@ -1,9 +1,15 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Keyboard and accessibility-tree tests, one file per component. Each
 //! view is read through `ui::a11y`, the tree a screen reader gets.
 
 mod accordion;
+mod combobox;
+mod command_palette;
 mod dialog;
 mod menu;
+mod menubar;
 mod popover;
 mod roving;
 mod select;

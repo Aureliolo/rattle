@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 //! What each iterator holds, for the crate that shows them.
@@ -29,7 +30,6 @@ parts! {
     copied(Copied<I>) -> (iter: I);
     cycle(Cycle<I>) -> (whole: I, rest: I);
     decode_utf16(DecodeUtf16<I>) -> (units: I, unread: Option<u16>);
-    enumerate(Enumerate<I>) -> (iter: I, count: usize);
     filter(Filter<I, P>) -> (iter: I);
     filter_map(FilterMap<I, F>) -> (iter: I);
     flatten(Flatten<I, U>) -> (iter: Option<I>, front: Option<U>, back: Option<U>);
@@ -38,10 +38,8 @@ parts! {
     map(Map<I, F>) -> (iter: I);
     map_while(MapWhile<I, F>) -> (iter: I);
     once_with(OnceWith<F>) -> (function: Option<F>);
-    option(IntoIter<T>) -> (rest: Option<T>);
     peeking(Peeking<I, T>) -> (iter: I, peeked: Option<Option<T>>);
     repeat(Repeat<T>) -> (value: T);
-    repeat_n(RepeatN<T>) -> (count: usize, value: Option<T>);
     rev(Rev<I>) -> (iter: I);
     scan(Scan<I, S, F>) -> (iter: I, state: S);
     skip(Skip<I>) -> (iter: I, count: usize);
@@ -50,7 +48,30 @@ parts! {
     successors(Successors<T, F>) -> (next: Option<T>);
     take(Take<I>) -> (iter: I, count: usize);
     take_while(TakeWhile<I, P>) -> (iter: I, is_done: bool);
-    zip(Zip<A, B>) -> (left: A, right: B);
+}
+
+pub fn enumerate<I>(it: &Enumerate<I>) -> (&I, &usize)
+    ensures { (result.0.now ≡ it.now.source) × (result.1.now ≡ it.now.count) }
+{
+    (&it.iter, &it.count)
+}
+
+pub fn option<T>(it: &IntoIter<T>) -> (&Option<T>,)
+    ensures { specs.iter.listed result.now ≡ it.now }
+{
+    (&it.rest,)
+}
+
+pub fn repeat_n<T>(it: &RepeatN<T>) -> (&usize, &Option<T>)
+    ensures { (result.0.now ≡ it.now.count) × (result.1.now ≡ it.now.value) }
+{
+    (&it.count, &it.value)
+}
+
+pub fn zip<A, B>(it: &Zip<A, B>) -> (&A, &B)
+    ensures { (result.0.now ≡ it.now.left) × (result.1.now ≡ it.now.right) }
+{
+    (&it.left, &it.right)
 }
 
 pub fn ready<T>(it: &Ready<T>) -> &Option<T>

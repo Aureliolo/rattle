@@ -67,6 +67,7 @@ pub mod pool;
 pub mod proxy;
 pub mod request;
 pub mod response;
+pub mod roots;
 pub mod url;
 pub mod websocket;
 
@@ -420,8 +421,9 @@ pub fn open(request: &Request, options: &Options) -> Result<Opened, Error> {
 pub fn open_via(request: &Request, proxy: Option<&Proxy>, options: &Options) -> Result<Opened, Error> {
     let deadline = Instant::now().checked_add(options.timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
     let mut conn = dial_via(request.url(), proxy, options, deadline)?;
-    conn.write_all(&request.write_to(forwarding(request.url(), proxy))).map_err(|e| conn.explain(e))?;
-    let (head, _, early) = read_head(&mut conn, options, 0)?;
+    // As in send, a server can answer and close before it reads the whole body.
+    let written = conn.write_all(&request.write_to(forwarding(request.url(), proxy))).map_err(|e| conn.explain(e));
+    let (head, _, early) = read_head(&mut conn, options, 0).map_err(|error| written.err().unwrap_or(error))?;
     let (stream, left) = match framing(request.method(), &head, options)? {
         Framing::None => (None, Some(0)),
         Framing::Length(n) => (Some(conn), Some(n)),

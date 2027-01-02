@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Forward proxy support for `http://` and `https://` requests (RFC 9110 section 7.6,
 //! RFC 9112 section 3.2.2): a caller-given proxy address, requests in
 //! absolute-form, and the environment variables `http_proxy` and `no_proxy`.
@@ -90,14 +93,51 @@ impl Proxy {
 /// through an attacker's proxy. Nothing is read unless the caller calls
 /// this function.
 ///
+/// A variable that applies and cannot be read gives no proxy here, so the
+/// request goes straight to the target, past the proxy, and nobody sees it.
+/// A variable that is not Unicode is read as text with a mark for each part
+/// that could not be read, and may give a proxy with that mark in it.
+/// Call [`try_from_env`] to get an error instead. This function keeps its
+/// type, so that code written for 0.1.0 still builds.
+///
 /// The names are matched exactly against the entries the system lists: on
 /// Windows the system lookup of a name ignores case, so looking `http_proxy`
 /// up by name would also find `HTTP_PROXY`.
 pub fn from_env(url: &Url) -> Option<Proxy> {
-    let vars: Vec<(String, String)> = std::env::vars_os()
-        .map(|(name, value)| (name.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
+    from_vars(url, &environment().0).ok().flatten()
+}
+
+/// `from_env`, except that a variable that applies and cannot be read, or is not Unicode, is an error: no request
+/// goes past the proxy unseen. Use this one.
+pub fn try_from_env(url: &Url) -> Result<Option<Proxy>, Error> {
+    let (vars, not_unicode) = environment();
+    let found = from_vars(url, &vars)?;
+    // Only a variable that gave the proxy counts: none does for a host that `no_proxy` names.
+    if found.is_some() && not_unicode.iter().any(|name| name == variable(url)) {
+        return Err(Error::BadUrl("the proxy variable is not Unicode text"));
+    }
+    Ok(found)
+}
+
+/// The environment as text, and the names of the variables whose value is not Unicode: in the text, a mark stands for
+/// each part of such a value that could not be read.
+fn environment() -> (Vec<(String, String)>, Vec<String>) {
+    let mut not_unicode = Vec::new();
+    let vars = std::env::vars_os()
+        .map(|(name, value)| {
+            let name = name.to_string_lossy().into_owned();
+            if value.to_str().is_none() {
+                not_unicode.push(name.clone());
+            }
+            (name, value.to_string_lossy().into_owned())
+        })
         .collect();
-    from_vars(url, &vars)
+    (vars, not_unicode)
+}
+
+/// The variable that names the proxy for `url`.
+fn variable(url: &Url) -> &'static str {
+    if url.secure { "https_proxy" } else { "http_proxy" }
 }
 
 /// The proxy for `url` from the environment entries `vars`, each a name and
@@ -105,33 +145,41 @@ pub fn from_env(url: &Url) -> Option<Proxy> {
 /// `HTTP_PROXY`: a CGI script can set the uppercase one from the `Proxy:`
 /// header of a request, and on Windows the system lookup of a name ignores
 /// case, so the entries are matched by exact name rather than looked up.
-/// An empty `http_proxy` means no proxy, a `no_proxy` that names the host
-/// bypasses the proxy, and a proxy address that does not parse gives no
-/// proxy; a `user:password@` before the host (percent-encoded, as in a URL) becomes a `Basic` `Proxy-Authorization`. A secure (`https://`) URL reads `https_proxy` instead of `http_proxy`. The address is `host:port` with an optional `http://` prefix, the
-/// form `http_proxy` commonly holds. `from_env` is this over the system
-/// environment.
-pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
+/// An empty `http_proxy` means no proxy, and a `no_proxy` that names the host
+/// bypasses the proxy. Any other address that does not parse is an error. A
+/// `user:password@` before the host (percent-encoded, as in a URL) becomes a
+/// `Basic` `Proxy-Authorization`. A path after the port (as in
+/// `http://proxy.corp:3128/x`) is ignored. A secure (`https://`) URL reads
+/// `https_proxy` instead of `http_proxy`. The address is `host:port` with an
+/// optional `http://` prefix, the form `http_proxy` commonly holds.
+/// `try_from_env` is this over the system environment.
+pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Result<Option<Proxy>, Error> {
     // Each scheme has its own variable. `https://` goes through the tunnel of `CONNECT`.
-    let address = var(vars, if url.secure { "https_proxy" } else { "http_proxy" })?;
+    let address = var(vars, variable(url)).unwrap_or("");
     if address.is_empty() {
-        return None;
+        return Ok(None);
     }
     if let Some(no_proxy) = var(vars, "no_proxy") {
         if no_proxy_matches(no_proxy, &url.host, url.port) {
-            return None;
+            return Ok(None);
         }
     }
     // The form of `http_proxy` for a proxy that asks who is calling: `http://user:password@host:port`.
-    // Without this it would not parse, and the request would go straight to the target, past the proxy.
-    let (credentials, address) = split_credentials(address);
+    let given = address;
+    let (credentials, address) = split_credentials(given);
     let authorization = match credentials {
-        Some(credentials) => Some(basic(credentials)?),
+        Some(credentials) => {
+            Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)
+        }
+        // (a `/` in a password, not written `%2F`, ends the address early: `user:12` would be taken for the proxy)
+        None if given.contains('@') => return Err(Error::BadUrl("an `@` after the first `/` of the proxy address")),
         None => None,
     };
-    Proxy::with_authorization(&address, authorization.as_deref()).ok()
+    Proxy::with_authorization(&address, authorization.as_deref()).map(Some)
 }
 
-/// `address` without the `user:password@` before its host, and that part (still percent-encoded).
+/// `address` without the `user:password@` before its host or any path after its port, and that credential part (still
+/// percent-encoded).
 fn split_credentials(address: &str) -> (Option<&str>, String) {
     let at = match address.get(..7) {
         Some(prefix) if prefix.eq_ignore_ascii_case("http://") => 7,
@@ -140,8 +188,8 @@ fn split_credentials(address: &str) -> (Option<&str>, String) {
     let (scheme, rest) = address.split_at(at);
     let end = rest.find('/').unwrap_or(rest.len());
     match rest[..end].rfind('@') {
-        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..])),
-        None => (None, address.to_string()),
+        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..end])),
+        None => (None, address[..at + end].to_string()),
     }
 }
 

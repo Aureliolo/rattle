@@ -6,12 +6,13 @@
 #![targets("x86_64-linux")]
 
 use base::{ItemId, SourceFile, Span};
+use expansion::{Conditions, Configuration, Tests, erase_in_file};
 use expecting::ExpectInItems;
 use pool::Pool;
 use resolve::{Interface, Resolved, Rounds, Source, resolve_crate, resolve_round};
 use std::collections::HashMap;
 use std::sync::Arc;
-use syntax::{ItemKind, ParsedFile, parse_file};
+use syntax::{Input, ItemKind, ParsedFile, parse_file};
 use traits::Impls;
 
 #[derive(Drop)]
@@ -204,7 +205,18 @@ fn modules_in(text: &str) -> Vec<String> {
     names
 }
 
+/// Reads a file as the compiler does: without what it erases, such as `allow`.
 pub fn parsed(text: &str) -> Arc<ParsedFile> {
-    let source = SourceFile::new(String::from(text)).ok();
+    let configuration = Configuration::without_features(Tests::Erased);
+    let conditions = Conditions {
+        configuration: &configuration,
+        allows_any: false,
+    };
+    // What can't be erased stays, for the parser or the resolver to judge.
+    let erased = match erase_in_file(conditions, Input::source(text)) {
+        Ok(Some(file)) => file.text,
+        _ => String::from(text),
+    };
+    let source = SourceFile::new(erased).ok();
     Arc::new(syntax::parse_source(source.expect("the text is small")))
 }

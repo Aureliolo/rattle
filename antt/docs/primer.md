@@ -1,8 +1,9 @@
 # AnTT: a primer for an agent that writes proofs
 
+<!-- Modified by the Rattle Foundation contributors, 2027. -->
+
 AnTT is a proof checker: a dependent type theory with Agda-like syntax and a Cartesian cubical core.
-A proof is a term that you write.
-You leave a hole, `?`, and AnTT tells you the hole's context and goal.
+A proof is a term. At a hole `?`, AnTT gives you the context and goal.
 If you have no `antt` yet: `cargo build --release -p antt`, in AnTT's folder, makes `target/release/antt`.
 `rg -n '^#' docs/primer.md` lists its sections, and each heading holds the words that you would look for.
 The pages `primer-*.md` beside it hold the fine print, under the same section numbers.
@@ -98,7 +99,7 @@ What you may look for, coming from Lean, Agda or Rocq, and what AnTT has:
 - `termination_by`, `decreasing_by`, `TERMINATING`: recursion is structural, and for any other use fuel or `WellFounded.fix` (§4.5).
 - `codata`, `coinductive`, streams: there is no coinduction; take an M-type from `std.M` or `std.M.Indexed` (W-types: `std.W`).
 - `maxHeartbeats`, `--max-steps`, a timeout: `--step-limit N` (§6.2).
-- `exact?`, `Search`, search by name or by statement: there is none, so use ripgrep (§3); `search L` tries only the hypotheses and `L` (§4.10).
+- Find lemmas by conclusion: `tools/find_lemma.py` (§3). `search L` tries only hypotheses and `L` (§4.10).
 
 ## 2. The loop: `antt check`, holes `?`, probes `{! e !}`, goals, errors, exit status
 
@@ -295,7 +296,19 @@ A pipe through `tail` hides the exit status, unless the shell has `set -o pipefa
 
 The fine print of this section is `primer-goals.md`.
 
-There is no search by name or by statement.
+For a conclusion you know the shape of, run this from `antt/` with `antt` on PATH:
+
+```sh
+python3 tools/find_lemma.py lib 'length (_ ++ _) ≡ _' 'reverse (_ ∷ _) ≡ _'
+```
+
+One check in a fresh cache serves all patterns. Each match shows a `from … use …` line and a declared type, shorter conclusions first.
+`_` stands for one or more words or balanced groups. Use the spelling and spacing of the printed type.
+Only the conclusion after the last outer `→` is matched, not the hypotheses.
+
+The tool joins the exports in `antt print --json` to types from `antt tokens` by declaration span.
+It reads source libraries, including definitions re-exported from private modules or dependencies.
+Constructors, inline modules and declarations without printable types can be missing. Check the import and proof with `antt check`.
 Find a declaration with ripgrep over the `src` folder of each library that `antt-project.json` names or mounts (DIR below).
 `-L` follows links, since some files of the libraries lie under `third_party/`. Name such a file by its place in `src`, and copy `lib` whole, with `cp -rL`.
 A signature is `name : type`, or `name {ℓ} : type`, after its indentation and its marks (`instance`, `pattern`, `unfoldable`, `abbrev`, `axiom`, `pub`).
@@ -659,7 +672,10 @@ half (suc (suc n)) = suc (half n)
 
 For any other recursion, recurse on one more argument that bounds how deep the calls go (fuel).
 Or use well-founded recursion (`WellFounded.fix`, the `fix` of `std.WellFounded`).
-`WellFounded.measure` is over the unary numbers; for the native `<` prove `m < n → Acc ◌<◌ m` by recursion on `n`.
+`std.WellFounded.measure` uses unary numbers. For `Prim.Native.Nat`, import `lt-wf_rel` or `measure`
+from `native.WellFounded`. Use `lt-wf_rel.wf` for recursion on a number or `(measure size).wf` when
+`size` maps your input to a native number. See `gcd` in [native.WellFounded](../lib/native/src/WellFounded.antt):
+the recursive call is on a remainder, and `omega` proves that it is smaller than the nonzero divisor.
 Prove by `fix-eq`. At closed arguments `fix` runs by `refl` under the `unfolding` line that the refusal names.
 Recursion on an argument of type `Acc (length xs)` is refused as not structural: take `n`, `Acc n` and a bound `length xs ≤ n`.
 

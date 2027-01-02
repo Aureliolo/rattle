@@ -424,7 +424,7 @@ macro_rules! server_fn {
             pub const FORMAT: $crate::Format = $crate::Format::$format;
 
             /// Calls the function on the server.
-            pub fn call(transport: &dyn $crate::Transport, $($arg: $ty),*) -> Result<$ok, $crate::Error<$err>> {
+            pub fn call(transport: &dyn $crate::Transport, $($arg: $ty),*) -> ::std::result::Result<$ok, $crate::Error<$err>> {
                 $crate::call(transport, NAME, FORMAT, vec![$($crate::Wire::to_value(&$arg)),*])
             }
 
@@ -442,7 +442,7 @@ macro_rules! server_fn {
             }
 
             #[cfg(any(rpc_server, test))]
-            fn body($($cx: &mut $crate::Context<'_>,)? $($arg: $ty),*) -> Result<$ok, $err> $body
+            fn body($($cx: &mut $crate::Context<'_>,)? $($arg: $ty),*) -> ::std::result::Result<$ok, $err> $body
         }
     };
 }
@@ -511,7 +511,7 @@ macro_rules! stream_fn {
             }
 
             #[cfg(any(rpc_server, test))]
-            fn body($($cx: &mut $crate::Context<'_>,)? $($arg: $ty),*) -> Result<$crate::Events<$item>, $err> $body
+            fn body($($cx: &mut $crate::Context<'_>,)? $($arg: $ty),*) -> ::std::result::Result<$crate::Events<$item>, $err> $body
         }
     };
 }
@@ -552,7 +552,7 @@ macro_rules! upload_fn {
             /// Sends what `from` reads, calling `progress` with the bytes
             /// the server has after each part.
             #[allow(dead_code)]
-            pub fn send(transport: &dyn $crate::Transport, from: &mut dyn ::std::io::Read, progress: &mut dyn FnMut(u64), $($arg: $ty),*) -> Result<$ok, $crate::Error<$err>> {
+            pub fn send(transport: &dyn $crate::Transport, from: &mut dyn ::std::io::Read, progress: &mut dyn FnMut(u64), $($arg: $ty),*) -> ::std::result::Result<$ok, $crate::Error<$err>> {
                 $crate::upload::send(transport, NAME, vec![$($crate::Wire::to_value(&$arg)),*], from, progress)
             }
 
@@ -570,7 +570,7 @@ macro_rules! upload_fn {
 
             #[cfg(any(rpc_server, test))]
             #[allow(unused_mut)]
-            fn body(mut $upload: $crate::Upload, $($arg: $ty),*) -> Result<$ok, $err> $body
+            fn body(mut $upload: $crate::Upload, $($arg: $ty),*) -> ::std::result::Result<$ok, $err> $body
         }
     };
 }
@@ -622,7 +622,7 @@ macro_rules! download_fn {
 
             /// Calls the function; its bytes are read from the answer as they arrive.
             #[allow(dead_code)]
-            pub fn open(transport: &dyn $crate::Transport, $($arg: $ty),*) -> Result<$crate::download::Reader, $crate::Error<$err>> {
+            pub fn open(transport: &dyn $crate::Transport, $($arg: $ty),*) -> ::std::result::Result<$crate::download::Reader, $crate::Error<$err>> {
                 $crate::download::open(transport, NAME, vec![$($crate::Wire::to_value(&$arg)),*])
             }
 
@@ -640,7 +640,7 @@ macro_rules! download_fn {
             }
 
             #[cfg(any(rpc_server, test))]
-            fn body($($cx: &mut $crate::Context<'_>,)? $($arg: $ty),*) -> Result<$crate::Download, $err> $body
+            fn body($($cx: &mut $crate::Context<'_>,)? $($arg: $ty),*) -> ::std::result::Result<$crate::Download, $err> $body
         }
     };
 }
@@ -695,7 +695,7 @@ macro_rules! form_fn {
             }
 
             /// Posts the form as a script would and gives the body's answer.
-            pub fn submit(transport: &dyn $crate::Transport, form: &$crate::Form) -> Result<$ok, $crate::Error<$err>> {
+            pub fn submit(transport: &dyn $crate::Transport, form: &$crate::Form) -> ::std::result::Result<$ok, $crate::Error<$err>> {
                 $crate::submit(transport, NAME, form)
             }
 
@@ -709,7 +709,7 @@ macro_rules! form_fn {
             }
 
             #[cfg(any(rpc_server, test))]
-            fn body($($cx: &mut $crate::Context<'_>,)? $form: $crate::Form) -> Result<$ok, $err> $body
+            fn body($($cx: &mut $crate::Context<'_>,)? $form: $crate::Form) -> ::std::result::Result<$ok, $err> $body
         }
     };
 }
@@ -748,7 +748,7 @@ macro_rules! socket_fn {
             pub const NAME: &str = stringify!($name);
 
             /// Opens the socket: the client sends what the body receives.
-            pub fn connect(transport: &$crate::HttpTransport) -> Result<$crate::Socket<$out, $in>, String> {
+            pub fn connect(transport: &$crate::HttpTransport) -> ::std::result::Result<$crate::Socket<$out, $in>, String> {
                 $crate::socket::connect(transport, NAME)
             }
 

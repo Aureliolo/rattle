@@ -149,8 +149,12 @@ class Leases(unittest.TestCase):
         self.assertEqual(rules.day(rules.free_on(s, None, T0, CFG)), "2027-01-01")
         self.assertEqual(rules.day(rules.free_on(s, T0 + timedelta(days=2), T0, CFG)), "2027-01-03")
 
-    def test_limits_grow_with_merged_pull_requests(self):
-        self.assertEqual([rules.limit_for(m, False, CFG) for m in (0, 1, 4, 5, 14, 15, 99)], [1, 2, 2, 3, 3, 5, 5])
+    def test_everybody_may_hold_five_tasks(self):
+        self.assertEqual([rules.limit_for(m, False, CFG) for m in (0, 1, 5, 99)], [5] * 4)
+
+    def test_limits_can_grow_with_merged_pull_requests(self):
+        steps = dict(CFG, limits=[{"merged": 0, "claims": 1}, {"merged": 1, "claims": 2}, {"merged": 5, "claims": 3}])
+        self.assertEqual([rules.limit_for(m, False, steps) for m in (0, 1, 4, 5, 99)], [1, 2, 2, 3, 3])
         self.assertEqual(rules.limit_for(0, True, CFG), CFG["member_claims"])
 
 

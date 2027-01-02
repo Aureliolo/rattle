@@ -499,6 +499,7 @@ fn in_node(address: &str, steps: &str) -> String {
 }
 
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded() {
     let events = [
         ("style", "assets/style.css"),
@@ -529,6 +530,7 @@ fn an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded() {
 }
 
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn an_edit_that_is_taken_back_shows_and_a_later_one_leaves_what_a_script_wrote() {
     let steps = r#"
 const edit = async (data) => {

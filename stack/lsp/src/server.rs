@@ -267,7 +267,8 @@ impl Server {
         let texts = || -> HashMap<PathBuf, String> {
             open.iter().map(|(path, open)| (path.clone(), open.source.text.clone())).collect()
         };
-        let ended = self.check.start(now, &self.workspace.root, texts).and_then(|()| self.check.end());
+        self.check.start(now, &self.workspace.root, texts);
+        let ended = self.check.end();
         let mut messages = std::mem::take(&mut self.outbox);
         match ended {
             Ok(None) => {}
@@ -286,6 +287,10 @@ impl Server {
     fn publish(&mut self, ended: &Ended) -> Vec<Value> {
         let problems = report::problems(&ended.report);
         let mut messages = Vec::new();
+        if let Some(why) = &ended.shadow.only_links {
+            let text = format!("The check had links for the package's sources and its target, which cargo rattle refuses: {why}.");
+            messages.push(notification("window/logMessage", object([("type", number(2)), ("message", string(&text))])));
+        }
         if !ended.passed && !problems.iter().any(|problem| problem.is_error) {
             let said: String = ended.report.chars().take(MAX_LOGGED).collect();
             let text = format!("The check failed without an error in the source:\n{said}");

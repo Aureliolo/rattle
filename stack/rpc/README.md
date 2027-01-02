@@ -12,7 +12,7 @@ rpc::server_fn! {
 // client
 let sum = total::call(&HttpTransport::new("http://127.0.0.1:8080"), items, 50.0)?;
 // server (built with --cfg rpc_server)
-rpc::mount(&mut router, vec![total::route()]);
+let router = rpc::mount(router, vec![total::route()]);
 ```
 
 | Module | What it holds | Notes |

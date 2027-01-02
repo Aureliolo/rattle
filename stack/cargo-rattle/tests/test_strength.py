@@ -175,6 +175,25 @@ class Values(unittest.TestCase):
         self.assertIn(("Some", True), types.values("Option<bool>"))
         self.assertIn(("None",), types.values("Option<bool>"))
 
+    def test_tuple_guards_apply_before_both_products_and_only_to_that_argument(self):
+        f = read_one("""pub fn f(a: &mut ((u8, Option<u8>), bool), b: (u8, Option<u8>)) -> u8
+    requires { a.old.0.0 ≡ 73 }
+    requires { Some 91 ≡ a.old.0.1 }
+    requires { a.old.1 ≢ false }
+    requires { b.0 ≡ 74 ⊎ b.0 ≡ 75 }
+{ 0 }""", "f")
+        kind = "(u8, Option<u8>)"
+        plain = self.types.values(kind).copy()
+        a, b = self.types.inputs(f, ["((u8, Option<u8>), bool)", kind], for_twins=True)
+        self.assertEqual(a, [((73, ("Some", 91)), True)])
+        self.assertEqual(b, plain)
+        self.assertEqual(self.types.values(kind), plain)
+
+    def test_impossible_tuple_fields_cannot_be_witnesses(self):
+        for term in ("p.0 ≡ 256", "p.1 ≡ true } requires { true ≢ p.1"):
+            f = read_one("pub fn f(p: (u8, bool)) -> u8 requires { %s } { 0 }" % term, "f")
+            self.assertEqual(self.types.inputs(f, ["(u8, bool)"]), [[]], term)
+
     def test_ground_constructor_arguments_can_be_grouped(self):
         src = "pub fn f(a: Result<Option<i8>, u8>) -> u8 requires { %s } { 0 }"
         kind = "Result<Option<i8>, u8>"
@@ -1375,6 +1394,37 @@ pub fn constant(x: Option<Amount>) -> u8
         self.assertIsNone(found["present"]["witness"])
         self.assertIn("Amount", found["present"]["why"])
         self.assertEqual(found["constant"]["verdict"], "fixed", found)
+
+    def test_a_tuple_outside_the_first_products_can_witness_both_verdicts(self):
+        loose, fixed, impossible = self.verdicts('''#![targets("x86_64-linux")]
+
+#[total]
+pub fn pair(p: (u8, u8)) -> u8
+    requires { p.0 ≡ 73 }
+    requires { 91 ≡ p.1 }
+    ensures { result ≤ 1 }
+{ 0 }
+
+#[total]
+pub fn fixed(p: &(u8, u8)) -> u8
+    requires { p.now.0 ≡ 73 }
+    requires { 91 ≡ p.now.1 }
+    ensures { result ≡ 0 }
+{ 0 }
+
+#[total]
+pub fn impossible(p: (u8, u8)) -> u8
+    requires { p.0 ≡ 73 }
+    requires { p.0 ≢ 73 }
+    ensures { result ≡ 0 }
+{ 0 }
+''')
+        self.assertEqual(loose["verdict"], "loose")
+        self.assertEqual(loose["witness"]["inputs"], "p = (73, 91)")
+        self.assertEqual({loose["witness"]["first"], loose["witness"]["second"]}, {"result = 0", "result = 1"})
+        self.assertEqual(fixed["verdict"], "fixed")
+        self.assertEqual(impossible["verdict"], "open")
+        self.assertIsNone(impossible["witness"])
 
     def test_exact_inputs_survive_the_bounded_product(self):
         inputs = self.loose_input('''#![targets("x86_64-linux")]

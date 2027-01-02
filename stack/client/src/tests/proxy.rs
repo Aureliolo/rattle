@@ -1,8 +1,11 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! `proxy`: the address parsing, the absolute-form request, `Proxy-Authorization`,
 //! `from_env` (its pure core is `from_vars`), and `send_via` and `open_via`
 //! against an in-process fake proxy.
 
-use crate::proxy::{from_vars, Proxy};
+use crate::proxy::{self, Proxy};
 use crate::request::Request;
 use crate::url::Url;
 use crate::{open_via, send, send_via, Error, Options};
@@ -168,6 +171,11 @@ fn without_a_proxy_the_request_is_unchanged() {
     assert_eq!(request.to_bytes(), request.write_to(None));
 }
 
+/// The proxy that `vars` name for `url`, when they can be read.
+fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
+    proxy::from_vars(url, vars).unwrap()
+}
+
 /// A fake environment holding `vars`, and no other variable.
 fn env(vars: &[(&str, &str)]) -> Vec<(String, String)> {
     vars.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
@@ -175,7 +183,7 @@ fn env(vars: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn http_proxy_and_no_proxy_choose_the_proxy() {
-    // `from_env` reads the environment through `from_vars`; the test gives
+    // `try_from_env` reads the environment through `from_vars`; the test gives
     // `from_vars` a fake environment, so no variable is ever set (setting one
     // is `unsafe` in edition 2024, and this crate uses no unsafe).
     let url = Url::parse("http://example.com/").unwrap();
@@ -221,9 +229,34 @@ fn http_proxy_and_no_proxy_choose_the_proxy() {
     // applies like the bare form.
     let scheme_proxy = from_vars(&url, &env(&[("http_proxy", "http://proxy.corp:3128")])).unwrap();
     assert_eq!((scheme_proxy.host(), scheme_proxy.port()), ("proxy.corp", 3128));
-    // An address that does not parse gives no proxy.
-    assert_eq!(from_vars(&url, &env(&[("http_proxy", "not an address")])), None);
-    assert_eq!(from_vars(&url, &env(&[("http_proxy", "https://proxy:8080")])), None);
+
+    // A path after the port is ignored in environment variables (curl accepts it too),
+    // for both `http_proxy` and `https_proxy`, without changing `Proxy::new`.
+    for (name, target) in [("http_proxy", "http://example.com/"), ("https_proxy", "https://example.com/")] {
+        let target = Url::parse(target).unwrap();
+        for value in ["http://proxy.corp:3128/x", "http://proxy.corp:3128/a/b?c=1", "proxy.corp:3128/path"] {
+            let p = from_vars(&target, &env(&[(name, value)])).unwrap();
+            assert_eq!((p.host(), p.port()), ("proxy.corp", 3128), "{name}={value}");
+        }
+        let v6 = from_vars(&target, &env(&[(name, "http://[::1]:3128/path")])).unwrap();
+        assert_eq!((v6.host(), v6.port()), ("::1", 3128), "{name} IPv6");
+        let auth = from_vars(&target, &env(&[(name, "http://user:p%40ss@proxy.corp:3128/a@b")])).unwrap();
+        assert_eq!((auth.host(), auth.port(), auth.authorization()), ("proxy.corp", 3128, Some("Basic dXNlcjpwQHNz")), "{name} auth");
+        // Missing port is still refused even with a path.
+        assert!(matches!(proxy::from_vars(&target, &env(&[(name, "http://proxy.corp/path")])), Err(Error::BadUrl(_))), "{name} no port");
+    }
+}
+
+#[test]
+fn a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection() {
+    for (name, url) in [("http_proxy", "http://example.com/"), ("https_proxy", "https://example.com/")] {
+        let url = Url::parse(url).unwrap();
+        for bad in ["not an address", "https://proxy:8080", "proxy", "u:%ff@proxy.corp:3128", "u:p@proxy", "http://user:12/34@proxy.corp:3128"] {
+            assert!(matches!(proxy::from_vars(&url, &env(&[(name, bad)])), Err(Error::BadUrl(_))), "{name}={bad}");
+            // It does not apply to a host that `no_proxy` names, so nothing is wrong there.
+            assert_eq!(proxy::from_vars(&url, &env(&[(name, bad), ("no_proxy", "example.com")])), Ok(None));
+        }
+    }
 }
 
 #[test]
@@ -240,9 +273,7 @@ fn http_proxy_may_carry_the_user_and_password_of_the_proxy() {
     // The credentials stay with the proxy: the request to the target does not have them, and never the password in clear.
     let bytes = through("http://user:secret@proxy.corp:3128").unwrap();
     assert!(!format!("{bytes:?}").contains("secret"));
-    // Credentials that are not text give no proxy, as an address that does not parse does. A line break in them
-    // is only encoded: it cannot split the request. A plain address has no credentials.
-    assert_eq!(through("u:%ff@proxy.corp:3128"), None);
+    // A line break in the credentials is only encoded: it cannot split the request. A plain address has none.
     let split = through("u:a%0d%0aX-Evil:%20b@proxy.corp:3128").unwrap();
     assert!(split.authorization().unwrap().bytes().all(|b| b.is_ascii_alphanumeric() || b" +/=".contains(&b)));
     assert_eq!(through("proxy.corp:3128").unwrap().authorization(), None);
@@ -456,4 +487,42 @@ fn the_expect_continue_head_goes_over_the_wire_to_the_proxy_in_absolute_form() {
         received,
         "POST http://example.com/up HTTP/1.1\r\nHost: example.com\r\nExpect: 100-continue\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata"
     );
+}
+
+#[test]
+fn from_env_keeps_the_type_it_had() {
+    // Code written for 0.1.0 names this type. The checked form is a function of its own.
+    let _: fn(&Url) -> Option<Proxy> = proxy::from_env;
+    let _: fn(&Url) -> Result<Option<Proxy>, Error> = proxy::try_from_env;
+}
+
+/// A variable that is not Unicode is one that cannot be read. The test runs itself again with such a variable, since a
+/// test can't change the environment of the others.
+#[cfg(unix)]
+#[test]
+fn a_proxy_variable_that_is_not_unicode_is_an_error() {
+    use std::os::unix::ffi::OsStrExt;
+    let url = Url::parse("http://example.com/").unwrap();
+    if let Ok(wanted) = std::env::var("PROXY_TEST") {
+        let checked = proxy::try_from_env(&url);
+        match wanted.as_str() {
+            "error" => assert!(matches!(checked, Err(Error::BadUrl(why)) if why.contains("Unicode")), "{checked:?}"),
+            _ => assert_eq!(checked.unwrap(), None),
+        }
+        // `from_env` answers as it did: the text with a mark where it could not be read.
+        assert_eq!(proxy::from_env(&url).is_some(), wanted == "error");
+        return;
+    }
+    for (no_proxy, wanted) in [("other.host", "error"), ("example.com", "bypass")] {
+        let test = std::thread::current().name().unwrap().to_string();
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test, "--nocapture"])
+            .env("http_proxy", std::ffi::OsStr::from_bytes(b"u:\xff@proxy.corp:3128"))
+            .env("no_proxy", no_proxy)
+            .env("PROXY_TEST", wanted)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
+    }
 }

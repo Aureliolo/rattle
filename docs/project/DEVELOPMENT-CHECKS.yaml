@@ -18,6 +18,8 @@ scripts:
   fork_changes.py: Checks FORK-CHANGES.yaml against the real diff from upstream.
   free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
+  linux_install.py: Selects the published archive, checks its sums and runs new, build, run, check and prove in a clean Linux container.
+  linux_install.sh: Supplies Python and the release download and starts the offline check in each distribution image.
   md_links.py: Fails a Markdown link to a repo file that is not there, and a link to an issue or pull request of another project's tracker.
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
@@ -27,7 +29,7 @@ scripts:
   project_dir.py: The one place that names docs/project, where the checks find the project notes; test_project_dir.py fails a check script that spells it out.
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
   prove_package.py: Takes the newest published Linux package and runs `cargo-rattle prove` on a true package, a false one, one with an open hole and with a damaged proof kit (prove-package.yml). nightly.yml runs it on the kit of main.
-  recheck_proved.sh: Has the proved kernel recheck what antt admits of the Rattle logic, reference and backend proofs.
+  recheck_proved.sh: Has the proved kernel recheck the AnTT libraries and the Rattle logic, reference and backend proofs.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   repo_layout.py: Fails when an unlisted root entry or stack/ crate is tracked, or when LAYOUT.yaml has a stale entry.
   skill_models.py: Checks that the shipped skills keep their specialist step.

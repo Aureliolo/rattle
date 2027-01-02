@@ -445,3 +445,25 @@ fn version8_keeps_the_other_122_bits() {
     assert_eq!(Uuid::new_v8([0; 16]).to_string(), "00000000-0000-8000-8000-000000000000");
     assert_eq!(Uuid::new_v8([0xFF; 16]).to_string(), "ffffffff-ffff-8fff-bfff-ffffffffffff");
 }
+
+/// RFC 9562 appendix A.4 (Test Vector for UUIDv5) and basic invariants.
+#[test]
+fn version5_matches_rfc9562_vector_and_namespaces() {
+    let u = Uuid::new_v5(&Uuid::NAMESPACE_DNS, b"www.example.com");
+    assert_eq!(u.to_string(), "2ed6657d-e927-568b-95e1-2665a8aea6a2");
+    assert_eq!(u.version(), 5);
+    assert_eq!(u.variant(), Variant::Rfc9562);
+    // Deterministic for the same namespace and name.
+    assert_eq!(u, Uuid::new_v5(&Uuid::NAMESPACE_DNS, b"www.example.com"));
+    // Different namespace or name gives a different UUID.
+    assert_ne!(u, Uuid::new_v5(&Uuid::NAMESPACE_URL, b"www.example.com"));
+    assert_ne!(u, Uuid::new_v5(&Uuid::NAMESPACE_DNS, b"www.example.org"));
+    // Empty name and multi-block (> 64 bytes) name, cross-checked against Python's uuid.uuid5.
+    assert_eq!(Uuid::new_v5(&Uuid::NAMESPACE_DNS, b"").to_string(), "4ebd0208-8328-5d69-8c44-ec50939c0967");
+    assert_eq!(Uuid::new_v5(&Uuid::NAMESPACE_DNS, &[b'a'; 100]).to_string(), "56596f37-716c-57a9-a735-2561f8608390");
+    // Standard RFC 9562 section 6.6 namespace constants.
+    assert_eq!(Uuid::NAMESPACE_DNS.to_string(), "6ba7b810-9dad-11d1-80b4-00c04fd430c8");
+    assert_eq!(Uuid::NAMESPACE_URL.to_string(), "6ba7b811-9dad-11d1-80b4-00c04fd430c8");
+    assert_eq!(Uuid::NAMESPACE_OID.to_string(), "6ba7b812-9dad-11d1-80b4-00c04fd430c8");
+    assert_eq!(Uuid::NAMESPACE_X500.to_string(), "6ba7b814-9dad-11d1-80b4-00c04fd430c8");
+}
