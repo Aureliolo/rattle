@@ -705,7 +705,7 @@ fn postgres_takes_the_table_of_no_other_role() {
         for (who, c) in [("a superuser", &mut admin), ("a member", &mut a)] {
             assert!(c.query("SELECT pg_has_role('migrate_test_b', 'MEMBER')", &[]).unwrap().get(0).unwrap().get_bool(0).unwrap().unwrap());
             let result = go(c);
-            if ran(&mut b).is_some() || !result.as_ref().is_err_and(|e| e.contains("belongs to the role migrate_test_b") && e.contains("SET ROLE")) {
+            if ran(&mut b).is_some() || !result.as_ref().is_err_and(|e| e.contains("belongs to the role migrate_test_b") && e.contains("log in as its owner")) {
                 wrong.push(format!("{which} {who}: {result:?}"));
             }
         }

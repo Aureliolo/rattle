@@ -1283,3 +1283,52 @@ fn the_program_ends_well_when_its_readers_have_gone() {
     assert!(fs::read_to_string(work.join("a.rs")).unwrap().contains("fn ok("));
     fs::remove_dir_all(&work).unwrap();
 }
+
+#[test]
+fn only_an_attribute_of_c_or_of_gnu_says_that_a_function_never_returns() {
+    for never in ["[[gnu::noreturn]] void f(void);", "[[__gnu__::__noreturn__]] void f(void);", "void f [[noreturn]] (void);", "[[nodiscard, noreturn]] void f(void);", "[[vendor::other, noreturn]] void f(void);"] {
+        assert_eq!(lines(never, "pub fn"), ["pub fn f() -> !;"], "{never}");
+    }
+    // A compiler ignores these, so the function may return, and its caller must be ready for that.
+    for returns in ["[[vendor::noreturn]] void f(void);", "[[clang::noreturn]] void f(void);", "void f [[vendor::noreturn]] (void);", "void f(void) [[vendor::__noreturn__]];", "[[gnu::other, vendor::_Noreturn]] void f(void);"] {
+        assert_eq!(lines(returns, "pub fn"), ["pub fn f();"], "{returns}");
+    }
+}
+
+#[test]
+fn a_macro_and_another_constant_never_get_one_name() {
+    for header in ["enum { c_short_ = 2 };\n#define c_short 1", "enum { c_short = 2 };\n#define c_short_ 1", "enum { a_b = 2 };\n#define a$b 1", "#define a_b 2\n#define a$b 1", "#define if_ 2\n#define if 1", "void c_short_(void);\n#define c_short 1"] {
+        let text = rattle(header);
+        let mut names: Vec<&str> = text.split([' ', '\n', '(']).collect::<Vec<_>>().windows(2).filter(|pair| pair[0] == "const" || pair[0] == "fn").map(|pair| pair[1].trim_end_matches(':')).collect();
+        names.sort_unstable();
+        let all = names.len();
+        names.dedup();
+        assert!(all >= 2 && names.len() == all, "{header}: {text}");
+    }
+    // A name that needs no change keeps it.
+    has("enum { c_short_ = 2 };\n#define c_short 1", "pub const c_short_: c_uint = 2;");
+}
+
+/// A compiler that takes `-fms-compatibility` for the members without a name, as Clang does.
+#[cfg(unix)]
+#[test]
+fn whether_a_tag_alone_is_a_member_is_asked_of_the_compiler() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("compatibility");
+    let compiler = folder.join("clang-like");
+    fs::write(&compiler, "#!/bin/sh\nfor word do shift; [ \"$word\" = -fms-compatibility ] && word=-fms-extensions; set -- \"$@\" \"$word\"; done\nexec cc \"$@\"\n").unwrap();
+    fs::set_permissions(&compiler, fs::Permissions::from_mode(0o700)).unwrap();
+    let header = "struct T { int x; };\nstruct S { struct T; int y; };\nvoid f(struct S *s);\n";
+    let compiler = compiler.to_str().unwrap();
+    for (words, member) in [(["-fms-compatibility"].as_slice(), true), (["-fms-extensions"].as_slice(), true), ([].as_slice(), false)] {
+        // (a program that was just written may still be open in a child of another test, and then it does not start)
+        let written = loop {
+            match run::generate_with(compiler, &options(&folder, header, words)) {
+                Err(error) if error.contains("Text file busy") => std::thread::sleep(std::time::Duration::from_millis(10)),
+                written => break written.unwrap(),
+            }
+        };
+        assert_eq!(written.rattle.contains("__bindgen_anon_1: T,"), member, "{words:?}: {}", written.rattle);
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}

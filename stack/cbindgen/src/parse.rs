@@ -121,6 +121,8 @@ struct Reader<'a> {
     depth: usize,
     /// Why the type here isn't read, if it isn't, since then it isn't known where it ends. Empty where its text says it.
     lost: Option<&'static str>,
+    /// Set when what is not read has no end of its own, so that it may hide what follows it.
+    open: bool,
 }
 
 /// The tokens as text, for a reason that names them.
@@ -286,6 +288,7 @@ impl<'a> Reader<'a> {
         let found = if self.depth > MAX_DEPTH {
             self.at = self.end;
             self.lost = Some("a type with too many layers");
+            self.open = true;
             Type::Other("a type with too many layers".to_string())
         } else {
             self.ty_inside()
@@ -298,6 +301,7 @@ impl<'a> Reader<'a> {
         let text = text_of(self.rest());
         self.at = self.end;
         self.lost = Some("");
+        self.open = true;
         let short: String = text.chars().take(60).collect();
         Type::Other(format!("`{short}`"))
     }
@@ -305,6 +309,8 @@ impl<'a> Reader<'a> {
     /// The type of a field or a parameter. One that isn't read may hide the ones after it, so it has
     /// no form in C even behind a pointer.
     fn ty_of_place(&mut self) -> Type {
+        // (what was not read of the place before this one says nothing of this one)
+        (self.lost, self.open) = (None, false);
         let mut start = *self;
         let found = self.ty();
         match self.lost {
@@ -475,7 +481,7 @@ impl<'a> Reader<'a> {
                 None => ty,
             };
             // One that isn't read to its end may have hidden the ones after it, so it counts even in a test.
-            if !attributes.test || self.lost.is_some() && self.at == self.end {
+            if !attributes.test || self.open && self.at == self.end {
                 found.push((name, ty));
             }
             if !self.eat_sign(',') && self.at < self.end {
@@ -578,7 +584,7 @@ impl<'a> Reader<'a> {
             let start = field.at;
             field = Reader { at: start, end: self.end, ..field };
             let ty = field.ty_of_place();
-            let hides_the_next = field.lost.is_some() && field.at == field.end;
+            let hides_the_next = field.open && field.at == field.end;
             // A default value.
             if field.is_sign(0, '=') {
                 field.until(',');
@@ -890,5 +896,5 @@ impl Attributes {
 pub fn read(source: &str) -> Result<Module, String> {
     let tokens = lex::read(source)?;
     let ends = lex::pairs(&tokens)?;
-    Ok(Reader { tokens: &tokens, ends: &ends, at: 0, end: tokens.len(), depth: 0, lost: None }.module(false))
+    Ok(Reader { tokens: &tokens, ends: &ends, at: 0, end: tokens.len(), depth: 0, lost: None, open: false }.module(false))
 }
