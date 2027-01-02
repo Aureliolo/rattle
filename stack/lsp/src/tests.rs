@@ -498,6 +498,8 @@ fn a_rename_changes_each_place_and_no_other() {
         ("enum E { <|>A, B } fn f() { E::A; B; }", "enum E { n, B } fn f() { E::n; B; }"),
         ("struct P; impl P { fn <|>go(&self) { self.go(); P::go(&P); go(); } }", "struct P; impl P { fn n(&self) { self.n(); P::n(&P); go(); } }"),
         ("macro_rules! <|>m { () => {} } fn m() { m!(); m(); }", "macro_rules! n { () => {} } fn m() { n!(); m(); }"),
+        // Two braces are a brace of the text, and print nothing.
+        ("fn f(<|>x: u8) { p!(\"{{:x$}} {{x}} {{x:?}}\", x); }", "fn f(n: u8) { p!(\"{{:x$}} {{x}} {{x:?}}\", n); }"),
     ] {
         assert_eq!(renamed(&[("src/lib.rt", old)], "n").as_deref(), Ok([new.to_owned()].as_slice()), "{old}");
     }
@@ -544,6 +546,9 @@ fn a_rename_that_is_not_sure_is_refused() {
         ("fn f(<|>x: u8) { p!(\"{:x$}\", 1); }", "a string"),
         ("fn f(<|>x: u8) { p!(\"{0:>2$.x$}\", 1); }", "a string"),
         ("fn f(<|>x: u8) { p!(\"{a:0x$}\"); }", "a string"),
+        ("fn f(<|>x: u8) { p!(\"{{{x}}}\"); }", "a string"),
+        ("fn f(<|>x: u8) { p!(\"{{{:x$}\", 1); }", "a string"),
+        ("fn f(<|>x: u8) { p!(\"{:{<x$}\", 1); }", "a string"),
         ("fn f() { match a { A(<|>x) | B(x) => x } }", "a second pattern"),
         ("fn f(<|>x: u8) ensures { (x : Nat) } {}", "of its own"),
         ("fn f(<|>x: u8) ensures { x-new } {}", "a contract"),
@@ -671,13 +676,17 @@ fn a_module_in_braces_is_a_folder_of_the_files_below_it() {
         });
         assert_eq!(found, [Path::new(inside)], "{first}");
     }
-    for (first, wanted) in [("src/lib.rt", "src/a/c.rs"), ("src/lib.rs", "src/lib.rs")] {
-        let files = [(first, "#[path = \".\"]\nmod a { mod <|>c; }"), ("src/a/c.rs", ""), ("src/c.rs", "")];
+    let attributes = ["#[path = \".\"]", "# [path = \".\"]", "#[/* here */ path = \".\"]", "#[cfg_attr(all(), path = \".\")]"];
+    let others = ["#[cfg(any())] #[doc = \"path = x\"]", "#[allow(clippy::path)]"];
+    let moved = attributes.into_iter().flat_map(|a| [("src/lib.rt", "src/a/c.rs"), ("src/lib.rs", "src/lib.rs")].map(|of| (a, of)));
+    for (attribute, (first, wanted)) in moved.chain(others.map(|a| (a, ("src/lib.rs", "src/a/c.rs")))) {
+        let text = format!("{attribute}\nmod a {{ mod <|>c; }}");
+        let files = [(first, text.as_str()), ("src/a/c.rs", ""), ("src/c.rs", "")];
         let found = at_cursor(&files, |workspace, path, offset| {
             let found = definitions(workspace, path, offset);
             found.iter().map(|f| f.path.strip_prefix(&workspace.root).unwrap().to_owned()).collect::<Vec<_>>()
         });
-        assert_eq!(found, [Path::new(wanted)], "{first}");
+        assert_eq!(found, [Path::new(wanted)], "{first} {attribute}");
     }
 }
 

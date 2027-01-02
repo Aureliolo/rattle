@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! TLS, against a fake server that speaks `SSLRequest` and then TLS 1.3 with `tls::ServerConnection`, with
 //! certificates that the tests make themselves (no network beyond loopback, no `openssl`).
 //!
@@ -387,6 +390,73 @@ fn a_certificate_that_does_not_verify_is_refused_before_anything_is_sent() {
     let roots = old.roots();
     let fake = serve_refused(old);
     refused_with(Connection::connect(&secure(&fake, roots), &options()), AlertDescription::CertificateExpired);
+    fake.finish();
+}
+
+#[test]
+fn a_token_signs_in_over_tls_and_every_connection_gets_a_new_one() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let made = Arc::new(AtomicU32::new(0));
+    let count = made.clone();
+    let make = move || Ok(format!("token-{}", count.fetch_add(1, Ordering::SeqCst)));
+    for n in 0..2 {
+        let pki = Pki::new();
+        let roots = pki.roots();
+        let fake = serve(pki, move |p| {
+            p.startup();
+            p.send(&auth(3, &[]));
+            assert_eq!(p.msg(), (b'p', cstr(&format!("token-{n}"))));
+            p.send(&auth(0, &[]));
+            p.send(&ready(b'I'));
+            assert_eq!(p.msg().0, b'X');
+        });
+        let config = Config::new("127.0.0.1", fake.port, "alice").tls(roots);
+        Connection::connect_with_token(&config, &options(), make.clone()).unwrap().close().unwrap();
+        fake.finish();
+    }
+    assert_eq!(made.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_pool_signs_its_connections_in_with_the_token() {
+    let pki = Pki::new();
+    let roots = pki.roots();
+    let fake = serve(pki, |p| {
+        p.startup();
+        p.send(&auth(3, &[]));
+        assert_eq!(p.msg(), (b'p', cstr("pooled-token")));
+        p.send(&auth(0, &[]));
+        p.send(&ready(b'I'));
+    });
+    let config = Config::new("127.0.0.1", fake.port, "alice").tls(roots);
+    let pool = crate::Pool::with_token(&config, &options(), &crate::PoolOptions::default(), || Ok("pooled-token".into())).unwrap();
+    assert!(!format!("{pool:?}").contains("pooled-token"));
+    drop(pool.get().unwrap());
+    pool.close();
+    drop(pool);
+    fake.finish();
+}
+
+#[test]
+fn no_token_is_made_for_a_server_whose_certificate_is_refused() {
+    let fake = serve_refused(Pki::new());
+    let config = Config::new("127.0.0.1", fake.port, "alice").tls(Arc::new(Roots::new()));
+    let never = || panic!("no token was wanted");
+    refused_with(Connection::connect_with_token(&config, &options(), never), AlertDescription::UnknownCa);
+    fake.finish();
+}
+
+#[test]
+fn a_password_is_not_sent_in_clear_text_inside_tls_either() {
+    let pki = Pki::new();
+    let roots = pki.roots();
+    let fake = serve(pki, |p| {
+        p.startup();
+        p.send(&auth(3, &[]));
+        assert!(p.closed());
+    });
+    let result = Connection::connect(&fake.config().password("pencil").tls(roots), &options());
+    assert!(matches!(result, Err(Error::Unsupported(_))), "{:?}", result.err());
     fake.finish();
 }
 

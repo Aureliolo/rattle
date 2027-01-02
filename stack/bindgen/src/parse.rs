@@ -392,7 +392,8 @@ impl Parser {
             }
             self.skip_group()?;
             let mut open = 0;
-            for placed in &self.tokens[start..self.at] {
+            let standard = !microsoft && matches!(self.tokens[start].token, Token::Sign("["));
+            for (at, placed) in (start..).zip(&self.tokens[start..self.at]) {
                 match &placed.token {
                     Token::Sign("(") | Token::Sign("[") => open += 1,
                     Token::Sign(")") | Token::Sign("]") => open -= 1,
@@ -400,7 +401,7 @@ impl Parser {
                     Token::Word(word) if open == 2 || (microsoft && open == 1) => {
                         let name = word.trim_matches('_');
                         match name {
-                            "noreturn" | "Noreturn" => into.noreturn = true,
+                            "noreturn" | "Noreturn" => into.noreturn |= !standard || self.gnu_or_plain(at),
                             "packed" | "aligned" | "align" | "vector_size" | "ext_vector_type" | "neon_vector_type" | "mode"
                             | "ms_struct" | "scalar_storage_order" | "transparent_union" | "ms_abi" | "sysv_abi" | "regparm"
                             | "stdcall" | "fastcall" | "vectorcall" | "pcs" | "swiftcall" | "preserve_most" | "preserve_all"
@@ -416,6 +417,13 @@ impl Parser {
                 }
             }
         }
+    }
+
+    /// Whether the name at `at`, in `[[..]]`, has no namespace or GNU's. A compiler ignores the attributes of others.
+    fn gnu_or_plain(&self, at: usize) -> bool {
+        let token = |back: usize| at.checked_sub(back).map(|at| &self.tokens[at].token);
+        let colon = |back| matches!(token(back), Some(Token::Sign(":")));
+        !(colon(1) && colon(2)) || matches!(token(3), Some(Token::Word(space)) if space.trim_matches('_') == "gnu")
     }
 
     /// Whether a type starts here.

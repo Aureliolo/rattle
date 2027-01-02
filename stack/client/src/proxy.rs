@@ -95,6 +95,8 @@ impl Proxy {
 ///
 /// A variable that applies and cannot be read gives no proxy here, so the
 /// request goes straight to the target, past the proxy, and nobody sees it.
+/// A variable that is not Unicode is read as text with a mark for each part
+/// that could not be read, and may give a proxy with that mark in it.
 /// Call [`try_from_env`] to get an error instead. This function keeps its
 /// type, so that code written for 0.1.0 still builds.
 ///
@@ -102,16 +104,40 @@ impl Proxy {
 /// Windows the system lookup of a name ignores case, so looking `http_proxy`
 /// up by name would also find `HTTP_PROXY`.
 pub fn from_env(url: &Url) -> Option<Proxy> {
-    try_from_env(url).ok().flatten()
+    from_vars(url, &environment().0).ok().flatten()
 }
 
-/// `from_env`, except that a variable that applies and cannot be read is an error: no request goes past the proxy
-/// unseen. Use this one.
+/// `from_env`, except that a variable that applies and cannot be read, or is not Unicode, is an error: no request
+/// goes past the proxy unseen. Use this one.
 pub fn try_from_env(url: &Url) -> Result<Option<Proxy>, Error> {
-    let vars: Vec<(String, String)> = std::env::vars_os()
-        .map(|(name, value)| (name.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
+    let (vars, not_unicode) = environment();
+    let found = from_vars(url, &vars)?;
+    // Only a variable that gave the proxy counts: none does for a host that `no_proxy` names.
+    if found.is_some() && not_unicode.iter().any(|name| name == variable(url)) {
+        return Err(Error::BadUrl("the proxy variable is not Unicode text"));
+    }
+    Ok(found)
+}
+
+/// The environment as text, and the names of the variables whose value is not Unicode: in the text, a mark stands for
+/// each part of such a value that could not be read.
+fn environment() -> (Vec<(String, String)>, Vec<String>) {
+    let mut not_unicode = Vec::new();
+    let vars = std::env::vars_os()
+        .map(|(name, value)| {
+            let name = name.to_string_lossy().into_owned();
+            if value.to_str().is_none() {
+                not_unicode.push(name.clone());
+            }
+            (name, value.to_string_lossy().into_owned())
+        })
         .collect();
-    from_vars(url, &vars)
+    (vars, not_unicode)
+}
+
+/// The variable that names the proxy for `url`.
+fn variable(url: &Url) -> &'static str {
+    if url.secure { "https_proxy" } else { "http_proxy" }
 }
 
 /// The proxy for `url` from the environment entries `vars`, each a name and
@@ -128,7 +154,7 @@ pub fn try_from_env(url: &Url) -> Result<Option<Proxy>, Error> {
 /// `try_from_env` is this over the system environment.
 pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Result<Option<Proxy>, Error> {
     // Each scheme has its own variable. `https://` goes through the tunnel of `CONNECT`.
-    let address = var(vars, if url.secure { "https_proxy" } else { "http_proxy" }).unwrap_or("");
+    let address = var(vars, variable(url)).unwrap_or("");
     if address.is_empty() {
         return Ok(None);
     }
