@@ -162,6 +162,16 @@ class Steps(unittest.TestCase):
         self.assertIn("FAIL: test_a (m.T.test_a)", text)
         self.assertIn("AssertionError: 1 != 2", text)
 
+    def test_the_traceback_of_a_test_with_a_docstring_is_shown(self):
+        _, text = self.shown(["=" * 70, "ERROR: test_a (m.T.test_a)", "What it is for.", "-" * 70, "Traceback (most recent call last):",
+                              '  File "x.py", line 1', "KeyError: 'b'", "", "-" * 70, "Ran 5 tests"])
+        self.assertIn("ERROR: test_a (m.T.test_a)", text)
+        self.assertIn("KeyError: 'b'", text)
+
+    def test_a_line_that_only_looks_like_a_header_hides_no_later_error(self):
+        _, text = self.shown(["ERROR: a line of some program", *["noise"] * 100, "error: the real one"])
+        self.assertIn("error: the real one", text)
+
     def test_an_error_of_a_tool_far_above_the_end_is_shown(self):
         got, text = self.shown(["error[E0308]: mismatched types", "  --> src/lib.rs:3:5", "", "error: test failed, to rerun pass `-p a`",
                                 "", "Caused by:", "  process didn't exit successfully (signal: 11, SIGSEGV)"])

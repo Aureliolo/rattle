@@ -90,8 +90,9 @@ def failed_lines(rows):
             found.append((1, list(range(i, end))))
         elif RUST_FAILED.match(row):
             found.append((1, [i]))
-        elif UNITTEST.match(row):    # the header, a rule, the traceback, then the next rule
-            end = i + 2 if i + 1 < len(plain) and RULE.match(plain[i + 1]) else i + 1
+        elif UNITTEST.match(row) and any(RULE.match(r) for r in plain[i + 1:i + 3]):
+            # the header, the first line of a docstring if there is one, a rule, the traceback, then the next rule
+            end = i + 2 if RULE.match(plain[i + 1]) else i + 3
             while end < len(plain) and not RULE.match(plain[end]) and not UNITTEST.match(plain[end]):
                 end += 1
             body = list(range(i + 1, end))
