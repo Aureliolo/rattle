@@ -49,6 +49,7 @@ pub mod types {
     pub const PSK_KEY_EXCHANGE_MODES: u16 = 45;
     pub const SIGNATURE_ALGORITHMS_CERT: u16 = 50;
     pub const KEY_SHARE: u16 = 51;
+    pub const QUIC_TRANSPORT_PARAMETERS: u16 = 0x39;
 }
 
 /// One extension: its type and the bytes of its `extension_data`.
