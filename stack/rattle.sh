@@ -18,7 +18,6 @@
 # For each crate, in the order of test.sh: its library, then its tests, then each test in a process of its
 # own (by the harness of `cargo rattle test`, so that a test can start itself again), and the programs
 # (src/main.rs) of the crates that have one. notes is also started and asked for /health.
-# HTTP tests also read the proved texts outside src/. See http/test_root.rs.
 #
 # What does not pass yet is listed below, each with its reason. The list has to stay true in both directions:
 # a crate or a test that fails and is not listed is an error, and one that is listed and passes is an error,
@@ -32,8 +31,8 @@ cd "$(dirname "$0")"
 # and not in the build with Rattle, whose `panic` is "abort". The script does not check this list; whoever makes one
 # of them work under Rattle deletes its attribute and its line here.
 #   http: chunked::proved::text_is_that_of_chunked_rt, request::proved::text_is_that_of_framing_rt and
-#       types_are_those_of_framing_rt, and tests::the_two_roots_have_the_same_modules, and x509:
-#       der::proved::text_is_that_of_der_rt (they compare two texts, and read one outside src/)
+#       types_are_those_of_framing_rt, and x509: der::proved::text_is_that_of_der_rt (they compare two
+#       texts, and read one outside src/)
 #   ui: tests::html::translated_html_compiles_and_renders_back_to_the_same_page,
 #       tests::markup::a_misspelled_name_is_a_compile_error_at_the_markup,
 #       tests::props::a_missing_required_prop_is_a_compile_error_and_a_missing_optional_one_is_not
@@ -234,7 +233,7 @@ for spec in "${CRATES[@]}"; do
 done
 
 # Rattle's `include_str!` reads nothing outside the folder of the crate's root, and the tests of these crates read
-# files beside src/ (tls: the proved texts of crypto/tls, x509: der/ and crypto's check of a proved text). Their tests
+# files beside src/ (tls: the proved texts of crypto/tls). Their tests
 # are built from a copy, whose root is lib.rs with a `#[path]` for each module, one folder above the crate: from there,
 # what they read is inside.
 copied_test_root() {
@@ -244,18 +243,12 @@ copied_test_root() {
   if [ "$folder" = tls ]; then
     mkdir -p "$out/roots/tls/crypto"
     cp -R "$here/crypto/tls" "$out/roots/tls/crypto/"
-  elif [ "$folder" = x509 ]; then
-    mkdir -p "$out/roots/x509/crypto/src"
-    cp "$here/crypto/src/proved.rs" "$out/roots/x509/crypto/src/"
-    # A file named by a `#[path]` has its modules beside it, so tests.rs moves into their folder.
-    mv "$out/roots/x509/x509/src/tests.rs" "$out/roots/x509/x509/src/tests/mod.rs"
   elif [ "$folder" = ui-web ]; then
     # lib.rs reads ui.js beside itself. Its tests read hydrate.js one folder above src/.
     cp "$here/ui-web/src/ui.js" "$out/roots/ui-web/"
   fi
   awk -v dir="$folder/src" '/^(pub(\(crate\))? )?mod [a-z0-9_]+;/ { name = $NF; sub(";", "", name)
     printf "#[path = \"%s/%s.rs\"]\n", dir, name } { print }' "$here/$folder/src/lib.rs" > "$root"
-  [ "$folder" != x509 ] || sed -i 's|src/tests\.rs|src/tests/mod.rs|' "$root"
   echo "$root"
 }
 
@@ -263,8 +256,7 @@ copied_test_root() {
 run_crate() {
   local folder=$1 name=$2 deps=$3 id test expected text status reason passed=0 failed=0
   local log=$out/log/$name root=$here/$folder/src/lib.rs
-  [ "$folder" != http ] || root=$here/http/test_root.rs
-  case $folder in crypto|tls|x509|deploy|ui-web) root=$(copied_test_root "$folder") ;; esac
+  case $folder in crypto|tls|deploy|ui-web) root=$(copied_test_root "$folder") ;; esac
   [ "$(cat "$out/log/$name.lib")" = ok ] || { echo "no library" > "$log.tests"; return; }
   if ! build_crate "$name" "$root" "$out/tests" --tests > "$log.tests.log" 2>&1; then
     echo "failed to build" > "$log.tests"; first_error "$log.tests.log" >> "$log.tests"; return
