@@ -56,6 +56,8 @@ the element limit, including each packed item, map entry, and key or value
 read in an entry. Overwrites also count. Unknown fields are discarded. So is a
 known field whose wire type doesn't fit: the specification leaves that open.
 
+Three choices differ from Google's Python library: a tag or length padded beyond five bytes is read and not refused, a varint whose tenth byte is above 1 is refused and not cut off, and a map entry with an unknown field, or one of the wrong wire type, stays in the map without it.
+
 Unsupported: `.proto` files, groups as fields, extensions, JSON mapping,
 `Any` and other well-known types, and gRPC.
 
