@@ -15,9 +15,11 @@
 //! way back to plain text. Without it everything crosses the network in
 //! clear text, a password too (base64 does not encrypt). `AUTH PLAIN` is
 //! therefore only sent inside TLS, to loopback, or when the caller sets
-//! `Options::allow_cleartext_auth` explicitly.
+//! `Options::allow_cleartext_auth` explicitly. An access token
+//! (`AUTH XOAUTH2`) only goes inside TLS or to loopback.
 //!
-//! The properties kept, tested in `tests.rs` and `tests/secure.rs`:
+//! The properties kept, tested in `tests.rs`, `tests/secure.rs` and
+//! `tests/xoauth2.rs`:
 //! - A header value with CR, LF or NUL is refused, never folded into a
 //!   new header (header injection); an attachment's filename and content
 //!   type are checked the same way;
@@ -31,7 +33,8 @@
 //! - Text is quoted-printable, attachments are base64 wrapped at 76
 //!   characters (RFC 2045);
 //! - `AUTH PLAIN` is refused to a non-loopback peer without TLS unless
-//!   explicitly allowed;
+//!   explicitly allowed, `AUTH XOAUTH2` always, and also to a server that
+//!   does not list it;
 //! - With TLS, the certificate is checked before a password or a message
 //!   goes out; bytes that come between the answer to `STARTTLS` and the
 //!   handshake are refused, and what the server said before it is not

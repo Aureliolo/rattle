@@ -46,7 +46,7 @@ pub struct Tls {
     /// no server passes.
     pub roots: Arc<Roots>,
     /// The name the certificate has to be for, a host name or an IP
-    /// address. `None`: the host given to `Client::connect`.
+    /// address. `None`: the host given to `Client::connect` or `Client::connect_with_token`.
     pub server_name: Option<String>,
     pub mode: TlsMode,
 }
