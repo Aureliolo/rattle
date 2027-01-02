@@ -69,6 +69,10 @@ by_omega a b known = omega
 keep : (P : Type 0) → P → P
 keep P x = x
 
-reads_with_unfolding : (t : Two) → t.one → t.one
+reads_with_unfolding : (P Q R : Type 0) → Known P Q R → P
 unfolding keep
-reads_with_unfolding t x = keep t.one x
+reads_with_unfolding P Q R known = known.inside
+
+states_with_unfolding : (t : Two) → t.one → t.one
+unfolding keep
+states_with_unfolding t x = x

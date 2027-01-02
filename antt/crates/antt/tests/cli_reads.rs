@@ -190,15 +190,17 @@ fn which_argument_must_be_a_number() {
 }
 
 #[test]
-fn an_unfolding_binder_does_not_count_as_an_argument() {
+fn an_unfolding_binder_does_not_count_as_a_body_argument() {
+    assert_eq!(paths("reads_with_unfolding", "3"), vec![body(&["inside"])]);
+}
+
+#[test]
+fn an_unfolding_binder_does_not_count_as_a_type_argument() {
     assert_eq!(
-        paths("reads_with_unfolding", "0"),
-        vec![(
-            vec!["one".to_string()],
-            vec!["body".to_string(), "type".to_string()]
-        )]
+        paths("states_with_unfolding", "0"),
+        vec![(vec!["one".to_string()], vec!["type".to_string()])]
     );
-    assert_eq!(paths("reads_with_unfolding", "1"), vec![body(&[])]);
+    assert_eq!(paths("states_with_unfolding", "1"), vec![body(&[])]);
 }
 
 #[test]
