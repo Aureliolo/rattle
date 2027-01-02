@@ -1187,8 +1187,8 @@ files:
   - {"path": "rattle/library/core/src/lang/rust/slices.rt", "change": "edited", "why": "`strip_circumfix` (#881); Contracts for the Rust dialect's methods of slices: what `strip_prefix` leaves, the bounds of `binary_search`, and that sorting and selecting keep the elements (#235); `strip_circumfix` says what it returns (#17)"}
   - {"path": "rattle/library/core/src/num.rt", "change": "edited", "why": "`bool`'s `ok_or` and `ok_or_else` (#881); state which eager arguments it drops (#17)"}
   - {"path": "rattle/library/core/src/num/limits.rt", "change": "edited", "why": "State each integer's least and greatest values, at the target width for words (#17)"}
-  - {"path": "rattle/library/core/src/num/wrappers.rt", "change": "edited", "why": "Forward bit operation contracts to the wrapped type (#17)"}
-  - {"path": "rattle/library/core/tests/operators/wrappers/src/lib.rt", "change": "edited", "why": "Check masks and a generic complement on wrapped values (#17)"}
+  - {"path": "rattle/library/core/src/num/wrappers.rt", "change": "edited", "why": "Forward bit operations and the contracts of &=, |= and += on wrapped values (#17)"}
+  - {"path": "rattle/library/core/tests/operators/wrappers/src/lib.rt", "change": "edited", "why": "Check masks, a generic complement and assignment through both kinds of wrapped value (#17)"}
   - {"path": "rattle/library/core/tests/numbers/mixed_signs/src/lib.rt", "change": "edited", "why": "Prove that callers can bias a sample, clip a byte and subtract from the last index (#17)"}
   - {"path": "rattle/library/core/src/num/nonzero/unsigned.rt", "change": "edited", "why": "the lowest and highest one, and `bit_width` (#881)"}
   - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the unsigned one-isolation proofs for every width and the return proofs for RefCell::replace_with and array::repeat (#17)"}
@@ -1662,8 +1662,8 @@ files:
   - {"path": "rattle/library/core/tests/sequences/array_items/src/lib.rt", "change": "edited", "why": "Callers that distinguish the original elements of an array from their clones (#17)"}
   - {"path": "rattle/library/core/tests/sequences/array_items/proofs/Lib.antt", "change": "edited", "why": "Prove the array callers' claims from the element clone relation (#17)"}
   - {"path": "rattle/library/core/tests/operators/src/indexing.rt", "change": "edited", "why": "Total callers read and replace an array element through the traits and keep the other elements (#448)"}
-  - {"path": "rattle/library/core/src/cmp/extremes.rt", "change": "edited", "why": "State the drop of the other argument in `min_by`, `max_by` and their `_by_key` forms (#17)"}
-  - {"path": "rattle/library/core/tests/operators/src/comparing.rt", "change": "edited", "why": "Check the opposite tie rules and the loan discarded with an unknown key (#17)"}
+  - {"path": "rattle/library/core/src/cmp/extremes.rt", "change": "edited", "why": "State the drop of the other argument in `min_by`, `max_by` and their `_by_key` forms; include the final state of the key closure (#17)"}
+  - {"path": "rattle/library/core/tests/operators/src/comparing.rt", "change": "edited", "why": "Check the opposite tie rules and the loan discarded with an unknown key; check a shared choice and a write captured by the key closure (#17)"}
   - {"path": "rattle/library/core/src/char/ascii.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/char/unicode.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
@@ -1714,12 +1714,14 @@ files:
   - {"path": "rattle/library/std/tests/collections/elements/src/vectors.rt", "change": "edited", "why": "Check pop_if with a writing predicate and an empty vector (#17)"}
   - {"path": "rattle/tests/programs/library_variants.sh", "change": "edited", "why": "Check the pop_if writeback answer and the allocator-generic indexing answers in the Vec mutations (#17)"}
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the proof of the shared empty Vec constructor (#448)"}
+  - {"path": "rattle/library/alloc/src/boxed/text.rt", "change": "edited", "why": "Collect UTF-8 text and characters into a BoxStr (#1623)"}
+  - {"path": "rattle/library/alloc/proofs/Boxed/Slices.antt", "change": "edited", "why": "Appending a str preserves the builder\u2019s UTF-8 invariant (#1623)"}
   - {"path": "rattle/library/arena/tests/vector/src/main.rt", "change": "edited", "why": "Prove generic construction and indexing on vectors allocated in an arena (#448)"}
   - {"path": "rattle/library/third_party/rust/core/src/alloc/layout.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/cell/ref_cell.rt", "change": "edited", "why": "More methods are const, as in Rust; specify replacement and guard projection results (#17)"}
   - {"path": "rattle/library/third_party/rust/core/src/char.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/cmp.rt", "change": "edited", "why": "More methods are `const`, as in Rust; state the drop of a skipped tie breaker (#17); describe the inputs discarded by min, max and clamp (#17)"}
-  - {"path": "rattle/library/core/tests/operators/orderings/src/lib.rt", "change": "edited", "why": "A tie breaker captures a mutable reference (#17); test writes through ordered mutable loans (#17)"}
+  - {"path": "rattle/library/core/tests/operators/orderings/src/lib.rt", "change": "edited", "why": "A tie breaker captures a mutable reference (#17); test writes through ordered mutable loans below, at and above the clamp bounds (#17)"}
   - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/option/combine.rt", "change": "edited", "why": "More methods are `const`, as in Rust. Describe the values dropped by `xor` and `zip` (#17)"}
   - {"path": "rattle/library/third_party/rust/core/src/ptr/unaligned.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
@@ -1863,8 +1865,8 @@ files:
   - {"path": "rattle/library/core/specs/Sequences/Slice/Chunks.antt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/char/escape/ascii.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/iter/mapping.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
-  - {"path": "rattle/library/core/src/iter/parts.rt", "change": "edited", "why": "Specify the contents of the views of slice iterators, bytes and Ready (#17)"}
-  - {"path": "rattle/library/core/tests/sources/src/lib.rt", "change": "edited", "why": "Prove which bytes and complete chunks the iterator views return (#17)"}
+  - {"path": "rattle/library/core/src/iter/parts.rt", "change": "edited", "why": "Specify the contents of the views of slice iterators, bytes and Ready (#17); state the fields of adapters and sources (#17)"}
+  - {"path": "rattle/library/core/tests/sources/src/lib.rt", "change": "edited", "why": "Prove which bytes and complete chunks the iterator views return (#17); check the remaining input, position, pair order, option and repeat count (#17)"}
   - {"path": "rattle/library/core/src/iter/step.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/option/iter.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/core/src/slice/disjoint/pairs.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}

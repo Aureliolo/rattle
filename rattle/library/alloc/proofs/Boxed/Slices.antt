@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
+-- Modified by the Rattle Foundation contributors, 2027.
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What the tactic leaves of `BoxSlice` and `BoxStr`.
 from RattleGenerated.Prelude use ThisTarget
 mod Slices {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
-from Rattle.core.specs.Lemmas.Text.Str use test_in, test_out
+from Rattle.core.specs.Lemmas.Text.Str use test_append, test_in, test_out
 from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, vacant
 use Rattle.alloc.crate.needs {𝓁} as needs
 from native.List use length, replicate, take_of_length-le
@@ -83,6 +84,11 @@ pub boxed-slice-impl-BoxSlice-T-as_mut-returns-clause-after :
     needs.boxed-slice-impl-BoxSlice-T-as_mut-returns-clause-after-goal
 boxed-slice-impl-BoxSlice-T-as_mut-returns-clause-after _ it =
     grind (contents_of _ it.values_mut.result.new it.values_mut.ensures.after)
+
+pub boxed-text-impl-Text-push_str-invariant_of-self :
+    needs.boxed-text-impl-Text-push_str-invariant_of-self-goal
+boxed-text-impl-Text-push_str-invariant_of-self it =
+    grind (test_append it.args.self.old.bytes it.args.text.now grind (test_in it.as_bytes.ensures.is_utf8))
 
 pub boxed-text-impl-BoxStr-as_ref-from_utf8_unchecked-requires :
     needs.boxed-text-impl-BoxStr-as_ref-from_utf8_unchecked-requires-goal

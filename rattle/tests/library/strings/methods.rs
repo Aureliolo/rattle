@@ -140,6 +140,14 @@ fn boxes() {
         .collect();
     let none: Box<str> = Vec::<String>::new().into_iter().collect();
     println!("{from_strings:?} {from_cows:?} {none:?} {}", parts.len());
+
+    let a: Box<str> = "ab".chars().collect();
+    let b: Box<str> = vec!["c", "d"].into_iter().collect();
+    println!("{a} {b}");
+    let chars: Box<str> = ['a', 'é', '水', '𝄞'].iter().collect();
+    let boxes: Box<str> = parts.into_iter().collect();
+    let empty: Box<str> = "".chars().collect();
+    println!("{chars} {boxes} {empty:?}");
 }
 
 fn main() {

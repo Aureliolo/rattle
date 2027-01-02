@@ -79,6 +79,18 @@ fn tied_max_by_key(first: &mut u8, second: &mut u8)
 }
 
 // The two calls need not give the same key, even on equal inputs.
+fn read_min_by_key<F>(first: &mut u8, second: &mut u8, key_of: F) -> u8
+where
+    F: FnMut(&&mut u8) -> u8 + Unconditional + Drop,
+    ensures left { result ≢ first.old → first.new ≡ first.old }
+    ensures right { result ≢ second.old → second.new ≡ second.old }
+{
+    let slot = cmp::min_by_key(first, second, key_of);
+    let before = *slot;
+    *slot = 11;
+    before
+}
+
 fn read_max_by_key<F>(first: &mut u8, second: &mut u8, key_of: F) -> u8
 where
     F: FnMut(&&mut u8) -> u8 + Unconditional + Drop,
@@ -89,6 +101,18 @@ where
     let before = *slot;
     *slot = 11;
     before
+}
+
+fn ran_min(ran: &mut bool)
+    ensures { ran.new ≡ true }
+{
+    let _ = cmp::min_by_key(1u8, 2u8, move |_| { *ran = true; 0u8 });
+}
+
+fn ran_max(ran: &mut bool)
+    ensures { ran.new ≡ true }
+{
+    let _ = cmp::max_by_key(1u8, 2u8, move |_| { *ran = true; 0u8 });
 }
 
 fn choose_second(first: &mut u8, second: &mut u8)
@@ -109,6 +133,18 @@ where
     ensures right { result ≢ second.old → second.new ≡ second.old }
 {
     let slot = cmp::min_by(first, second, compare);
+    let before = *slot;
+    *slot = 11;
+    before
+}
+
+fn read_max_by<F>(first: &mut u8, second: &mut u8, compare: F) -> u8
+where
+    F: FnOnce(&&mut u8, &&mut u8) -> cmp::Ordering + Unconditional,
+    ensures left { result ≢ first.old → first.new ≡ first.old }
+    ensures right { result ≢ second.old → second.new ≡ second.old }
+{
+    let slot = cmp::max_by(first, second, compare);
     let before = *slot;
     *slot = 11;
     before

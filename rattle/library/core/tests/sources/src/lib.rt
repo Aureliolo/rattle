@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 //! Callers that rely on what iterators over text and slices promise.
@@ -34,6 +35,39 @@ pub fn bytes_left(text: &str) -> usize
     ensures { result ≡ length text.now }
 {
     iter_parts::bytes(&text.bytes()).len()
+}
+
+pub fn after_one(items: &[u8]) -> (usize, usize)
+    requires { 0 < length items.now }
+    ensures { (result.0 ≡ length items.now - 1) × (result.1 ≡ 1) }
+{
+    let mut numbered = items.iter().enumerate();
+    let _ = numbered.next();
+    let (rest, count) = iter_parts::enumerate(&numbered);
+    (rest.len(), *count)
+}
+
+pub fn zipped(first: &[u8], second: &[u8]) -> (usize, usize)
+    ensures { result ≡ (length first.now, length second.now) }
+{
+    let both = first.iter().zip(second.iter());
+    let (left, right) = iter_parts::zip(&both);
+    (left.len(), right.len())
+}
+
+pub fn copies(value: u8, count: usize) -> (usize, Option<u8>)
+    ensures { result ≡ (count, cond (eqb count 0) None (Some value)) }
+{
+    let copies = core::iter::repeat_n(value, count);
+    let (n, held) = iter_parts::repeat_n(&copies);
+    (*n, *held)
+}
+
+pub fn unwrapped(value: Option<u8>) -> Option<u8>
+    ensures { result ≡ value }
+{
+    let source = value.into_iter();
+    *iter_parts::option(&source).0
 }
 
 pub fn newline() -> (usize, Option<char>, Option<char>, Option<char>)

@@ -132,6 +132,7 @@ pub from Rattle.alloc.crate.proofs.Boxed.Slices {𝓁} use
     boxed-slice-impl-BoxSlice-T-as_mut-invariant_of-self,
     boxed-slice-impl-BoxSlice-T-as_mut-returns-clause-before,
     boxed-slice-impl-BoxSlice-T-as_mut-returns-clause-after,
+    boxed-text-impl-Text-push_str-invariant_of-self,
     boxed-text-impl-BoxStr-as_ref-from_utf8_unchecked-requires,
     boxed-text-impl-From-str-for-BoxStr-from-from_utf8_unchecked-requires
 pub from Rattle.alloc.crate.proofs.Boxed.Markers {𝓁} use boxed-Box-agrees-by_hand
