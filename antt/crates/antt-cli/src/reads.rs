@@ -18,9 +18,9 @@
 //! dot or a hyphen needs no escaping and no rule for splitting it. The root itself is the empty
 //! path, and it means EVERYTHING BENEATH MAY BE READ: the walk reports it whenever the argument
 //! appears other than under a projection — handed to a function, bound by a `let`, or never bound
-//! at all because the body is not a `λ` (`answer = helper`). A consumer settles a field at path `P`
-//! by asking whether some read path equals `P` or is a proper prefix of it; the empty path prefixes
-//! every field, which is how the coarse answer stays a safe one.
+//! at all because the body is not a `λ` (`answer = helper`). For a clause at path `P`, a consumer
+//! can count a body read at `R` when either path is a prefix of the other, including equality.
+//! A read inside a clause then counts for that clause, and the empty path counts for every clause.
 
 use antt_elab::session::Checked;
 use antt_terms::globals::{DefBody, ItemRef};

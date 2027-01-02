@@ -97,7 +97,8 @@
 //!                            reduced, so a name in a position a reduction would throw away is still reported; the empty
 //!                            path means the argument was taken whole and everything beneath it may be read. `complete`
 //!                            is false when there is no checked body to read, and then the list is only a lower bound
-//!                            (--argument picks the argument; surface files)
+//!                            (--argument picks the argument; surface files). A body read counts for a clause when
+//!                            either path is a prefix of the other, including equal paths.
 //! antt type FILE NAME        check FILE, then print NAME's type (a surface file: with its signature's braces, `{x : A} →`)
 //! antt fmt FILE…             rewrite surface-language files in the canonical layout
 //! antt fmt --check FILE…     … or only list the files that are not in it (exit 1 if any)

@@ -16,6 +16,8 @@
 -- a walk over the body the kernel holds reports both. That is why `antt reads` reads the held body,
 -- and this fixture is where the difference is written down (rattle-foundation/rattle#1593).
 
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+
 record Known (P Q R : Type 0) : Type 0 where
   inside : P
   slack : Q
@@ -44,3 +46,22 @@ record Two : Type 1 where
 
 names_a_field_in_its_type : (t : Two) → t.one → t.one
 names_a_field_in_its_type t x = x
+
+-- A read can end inside a clause. Here the clause at requires.cap is a pair.
+record Required (P Q : Type 0) : Type 0 where
+  cap : P × Q
+
+record WithRequirements (P Q : Type 0) : Type 0 where
+  requires : Required P Q
+
+reads_part_of_a_clause : (P Q : Type 0) → WithRequirements P Q → P
+reads_part_of_a_clause P Q known = known.requires.cap.0
+
+-- The arithmetic proof needs the lower bound, and the other clauses are in scope.
+record ArithmeticFacts (a b : ℕ) : Type 0 where
+  inside : a + 2 ≤ b
+  slack : a ≤ b
+  trivial : a ≤ a
+
+by_omega : (a b : ℕ) → ArithmeticFacts a b → a + 1 ≤ b
+by_omega a b known = omega

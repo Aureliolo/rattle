@@ -98,6 +98,19 @@ fn a_projection_is_the_one_field_it_names() {
     assert_eq!(paths("plain", "3"), vec![body(&["inside"])]);
 }
 
+#[test]
+fn a_projection_inside_a_clause_keeps_its_full_path() {
+    assert_eq!(
+        paths("reads_part_of_a_clause", "2"),
+        vec![body(&["requires", "cap", "0"])]
+    );
+}
+
+#[test]
+fn an_arithmetic_proof_reads_only_the_bound_it_uses() {
+    assert_eq!(paths("by_omega", "2"), vec![body(&["inside"])]);
+}
+
 /// The contract: the held body names `slack`, so it is read. Its NORMAL FORM is `known.inside`
 /// alone, and this assertion is what fails if the walk ever moves to the reduced term.
 #[test]
