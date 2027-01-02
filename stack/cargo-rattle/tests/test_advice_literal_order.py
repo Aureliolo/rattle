@@ -55,7 +55,8 @@ class Advice(ProveBase):
         self.assertIn("`6u64.min(a)`", err)
 
     def test_max_clamp_and_the_free_functions(self):
-        for number, body in enumerate(("6.max(a)", "6.clamp(a, 9)", "core::cmp::min(6, a)", "core::cmp::max(a, 6)")):
+        for number, body in enumerate(("6.max(a)", "6.clamp(a, 9)", "core::cmp::min(6, a)", "core::cmp::max(a, 6)",
+                                       "std::cmp::min(6, a)", "cmp::min(6, a)", "min(6, a)")):
             with self.subTest(body):
                 source = SHAPE % ("\u2264 6", body) + MAIN
                 found = cargo_rattle.literal_order_help(self.folder_with(number, source), SAYS)
@@ -68,7 +69,8 @@ class Advice(ProveBase):
         return folder
 
     def test_a_suffix_a_name_or_a_users_own_min_gets_no_line(self):
-        for number, body in enumerate(("6u64.min(a)", "a.min(6)", "pair.0.min(a)", "min(a, b)", "\"6.min(a)\"")):
+        for number, body in enumerate(("6u64.min(a)", "a.min(6)", "pair.0.min(a)", "min(a, b)", "\"6.min(a)\"",
+                                       "helpers::min(6, a)", "crate::cmp::min(6, a)")):
             with self.subTest(body):
                 source = SHAPE % ("\u2264 6", body) + MAIN
                 self.assertEqual(cargo_rattle.literal_order_help(self.folder_with(number, source), SAYS), [])
@@ -77,6 +79,11 @@ class Advice(ProveBase):
     def test_a_call_in_a_nested_block_comment_gets_no_line(self):
         source = SHAPE % ("\u2264 6", "/* a /* b */ 6.min(a) */ a") + MAIN
         self.assertEqual(cargo_rattle.literal_order_help(self.folder_with(0, source), SAYS), [])
+
+    def test_three_lines_at_most(self):
+        source = SHAPE % ("\u2264 6", "6.min(a) + 7.min(a) + 8.min(a) + 9.min(a)") + MAIN
+        found = cargo_rattle.literal_order_help(self.folder_with(0, source), SAYS)
+        self.assertEqual([line.split("`")[1] for line in found], ["6.min(\u2026)", "7.min(\u2026)", "8.min(\u2026)"])
 
     def test_another_open_goal_gets_no_line(self):
         err = self.prove(SHAPE % ("\u2264 6", "6.min(a)") + MAIN, SAYS.replace("\u228e", "\u00d7"))

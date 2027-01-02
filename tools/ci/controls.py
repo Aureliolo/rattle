@@ -3087,6 +3087,9 @@ CONTROLS += [
      "        code = re.sub(r'/\\*.*?\\*/', '', text, flags=re.S)\n        for pattern in",
      "test_advice_literal_order.Advice", ("test_a_call_in_a_nested_block_comment_gets_no_line",
                                               "test_a_suffix_a_name_or_a_users_own_min_gets_no_line")),
+    # A function of another module is taken for the dialect's.
+    (_CARGO_RATTLE, r'(?<![\w.:])(?<!fn )(?:(?:(?:core', r'(?<![\w.])(?<!fn )(?:(?:(?:core',
+     "test_advice_literal_order.Advice", "test_a_suffix_a_name_or_a_users_own_min_gets_no_line"),
     # The first name wins where the functions disagree.
     (_CARGO_RATTLE, "        if len(found) == 1:\n            arguments = next(iter(found))", "        if found:\n            arguments = min(found)",
      "test_advice_after_call.Advice", "test_two_functions_that_name_the_argument_differently_give_no_name"),
