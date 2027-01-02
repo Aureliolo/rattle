@@ -39,11 +39,16 @@ fn format_all(paths: &[String]) -> ExitCode {
 #[unconfined]
 fn format_file(path: &str) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{error}"))?;
-    let source = SourceFile::new(text).map_err(|_| String::from("it is too large"))?;
+    // A byte order mark is no part of the source, as the compiler and `rustc` see it. It stays.
+    let (mark, code) = match text.strip_prefix('\u{feff}') {
+        Some(code) => ("\u{feff}", String::from(code)),
+        None => ("", text),
+    };
+    let source = SourceFile::new(code).map_err(|_| String::from("it is too large"))?;
 
     match format::format(&source) {
         Ok(output) if output.as_str() == source.as_str() => Ok(()),
-        Ok(output) => fs::write(path, output.as_str().as_bytes()).map_err(
+        Ok(output) => fs::write(path, [mark, output.as_str()].concat().as_bytes()).map_err(
             |error| format!("{error}"),
         ),
         Err(
@@ -53,8 +58,10 @@ fn format_file(path: &str) -> Result<(), String> {
                 error,
             },
         ) => Err(format!(
-            "line {}: syntax error ({error:?})",
-            source.line(origin, span)
+            "line {}, column {}: {}",
+            source.line(origin, span),
+            source.column(origin, span),
+            error.message()
         )),
         Err(Error::OutputTooLarge) => Err(String::from("it would become too large")),
         Err(Error::WouldChangeProgram) => Err(String::from("formatting would change the program")),

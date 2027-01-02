@@ -39,6 +39,7 @@ where
         × F-FnMut.post between (record { now = first }) first_key after
         × (result ≡ cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) second first)
         × T-Drop.dropped (cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) first second)
+        × F-Drop.dropped after
     }
 {
     if K::cmp(&key_of(&second), &key_of(&first)).is_lt() { second } else { first }
@@ -77,6 +78,7 @@ where
         × F-FnMut.post between (record { now = first }) first_key after
         × (result ≡ cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) first second)
         × T-Drop.dropped (cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) second first)
+        × F-Drop.dropped after
     }
 {
     if K::cmp(&key_of(&second), &key_of(&first)).is_lt() { first } else { second }

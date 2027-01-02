@@ -1911,11 +1911,11 @@ $ cargo rattle fmt --stdin         # text in on standard input, formatted text o
   and the exit status is 1. Make its line ends alike, and it is formatted.
 - **A file is never cut short.** The new text is written beside the file and moved over it, with the file's mode, so a file is the old
   one or the new one. A file that was changed by someone else while it was formatted is left alone, and named.
-- **A file that does not parse** is left byte for byte, and the message names the file and the line (`error: src/main.rt: line 3:
-  syntax error (...)`). The other files are still formatted, and the exit status is 1.
+- **A file that does not parse** is left byte for byte. The message gives the file, line and column and says what went wrong:
+  `error: src/main.rt: line 3, column 13: expected an expression`. The other files are still formatted, and the exit status is 1.
 - **`--check`** lists, one on each line on standard output, the files that would change, and exits with 1 if there is one (or if a
   file cannot be formatted). **`--stdin`** takes no file: it prints the formatted text and nothing else; if the text cannot be
-  formatted it prints nothing, names `<stdin>` and the line, and exits with 1; with `--check` it prints nothing and exits with 1
+  formatted it prints nothing, names `<stdin>` and the position, and exits with 1; with `--check` it prints nothing and exits with 1
   if the text would change.
 - The formatter is not proved to keep a program's meaning on every input as the compiler's own checks are, see
   [its README](../../rattle/tools/format/README.md#big-ideas) for what is proved and what is only tested.
