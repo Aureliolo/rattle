@@ -209,6 +209,8 @@ at `src` for `init`, and at the archive's own name for `pack`. A package's `test
 doc tests are built in a temporary folder, and a package that is downloaded for them goes into the
 `packages` of the target folder. A Bazel `test` and `install` use Bazel's output tree.
 
+**A Python extension module.** `cargo rattle pyext` compiles a library crate and links a generated CPython 3.11+ stable ABI (`abi3`) C file directly into the library's own shared image (`rattle imports`, `cc -shared -fPIC -Wl,-Bsymbolic -Wl,-z,nodelete`, then `rattle link --unproved --image`), writing one `_NAME.abi3.so` file together with `__init__.py` and positional-only `__init__.pyi` stubs under `target/debug/pyext/NAME/` (`target/release` with `--release`). It supports scalars and `&[T]` / `&mut [T]` numeric slices (passed as two C parameters), checks buffer format, contiguity, alignment, mutable aliasing, integer ranges (including `__index__` integers such as NumPy scalars), and float environment, and refuses `unsafe fn`, `requires` preconditions, raw pointers, and reserved Python or C names. It needs a C compiler, CPython headers (`Python.h`), and Linux. No verdict covers the extension, and the build says so. See [`rattle/examples/python_clamp`](../../rattle/examples/python_clamp/README.md).
+
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
 do under Bazel: `imports`, the C compiler with `-shared -fPIC -Wl,-z,nodelete` and `-lc`, then `link --unproved --image`.
