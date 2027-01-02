@@ -3963,6 +3963,19 @@ fn a_call_on_what_a_case_of_an_elim_binds_is_told_to_write_clauses() {
 }
 
 #[test]
+fn a_call_with_only_variables_has_no_pattern_part_to_pass() {
+    let t = refused_and_mended(
+        "step : ℕ → ℕ → ℕ\nstep a zero = a\nstep a b = step b (a + b)\n",
+        "step b (a + b)",
+        &["fuel", "`fix` of `std.WellFounded`"],
+        &[
+            "step : ℕ → ℕ → ℕ → ℕ\nstep zero a b = a\nstep (suc k) a zero = a\nstep (suc k) a b = step k b (a + b)\n",
+        ],
+    );
+    assert!(!t.words.contains("pattern's own variable"), "{}", t.words);
+}
+
+#[test]
 fn a_call_at_which_only_a_size_gets_smaller_is_told_to_match_on_the_size() {
     let advice = "if only a size gets smaller, match on an index or an added number that counts it, and pass the smaller number at the call";
     let no = "no : {n : ℕ} → Even n → Odd n → ⊥\n";

@@ -34,6 +34,8 @@ pub enum Finding in NotStructural {
         bound_by_a_local_elim: bool,
         /// the call is the bare name, and the clauses take an explicit argument
         has_no_argument: bool,
+        /// The written clause has arguments and all are variables or blanks.
+        only_variables: bool,
         /// a path constructor in the patterns of the clause in which the call stands
         path_constructor: Option<Box<NamedItem>>,
         /// if the function that is called never calls the caller: the cut that puts it first
@@ -202,6 +204,7 @@ impl Worded for Finding {
                 passed,
                 bound_by_a_local_elim,
                 has_no_argument,
+                only_variables,
                 path_constructor,
                 parted,
             } => {
@@ -364,6 +367,8 @@ impl Worded for Finding {
                         .name(path)
                         .words("`, or a part of one, write the call's value in its place (define it above if it is long): an end is no part of the pattern. Else ")
                         .words(PASS_A_PART);
+                } else if *only_variables {
+                    to.words("use an extra argument (fuel) and pass its predecessor, or use well-founded recursion (`fix` of `std.WellFounded`)");
                 } else {
                     to.words(PASS_A_PART);
                 }

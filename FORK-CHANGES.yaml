@@ -370,6 +370,11 @@ files:
   - {"path": "antt/crates/antt/tests/formers.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289)"}
   - {"path": "antt/crates/antt/tests/m_types.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289)"}
   - {"path": "antt/crates/antt/tests/omega.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289); test that `omega` reads again a lemma that a spent clock left out (anthropics/rattle#1458); test that `omega` works out a numeral divided by 0 (anthropics/rattle#1756)"}
+  - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/owned/recursion.rs", "change": "edited", "why": "Check the written patterns rather than the case the elaborator split (#1596)"}
+  - {"path": "antt/crates/antt-elab/src/tests/matches_words/recursion.rs", "change": "edited", "why": "Specify whether each sample clause has only variables (#1596)"}
+  - {"path": "antt/crates/antt-elab/src/matter/not_structural.rs", "change": "edited", "why": "Suggest fuel or well-founded recursion when there is no part to pass (#1596)"}
+  - {"path": "antt/crates/antt-elab/src/tests/matches_words_of_texts.rs", "change": "edited", "why": "Check the advice and a repair with fuel (#1596)"}
+  - {"path": "antt/crates/antt-elab/src/elab/forms/omega.rs", "change": "edited", "why": "Distinguish the order on unary naturals from the native one (#1595)"}
   - {"path": "antt/crates/antt-tactics/src/matcher/marks.rs", "change": "edited", "why": "Count how often a clock refuses its means (anthropics/rattle#1458)"}
   - {"path": "antt/crates/antt-tactics/src/omega/lemmas.rs", "change": "edited", "why": "Keep no lemma match that a spent clock cut short (anthropics/rattle#1458)"}
   - {"path": "antt/crates/antt-tactics/src/omega/read.rs", "change": "edited", "why": "`omega` works out a numeral divided by 0 (anthropics/rattle#1756)"}
