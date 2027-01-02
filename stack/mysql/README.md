@@ -56,24 +56,19 @@ MySQL can round a FLOAT when formatting it as text for `query`. Use `execute` wi
 - The client buffers a result in memory. Limits are 4,096 columns, 65,536 rows, 1,048,576 values and 32 MiB of payload per result. Each prepare metadata block has its own 32 MiB limit.
 - An unsupported column or a limit exceeded while reading a result can leave unread packets. The client then refuses further commands, including `rollback`. Drop the connection and reconnect. Limit the result in SQL to avoid losing the session.
 
-## Tests
-
-Run `stack/test.sh mysql` from the repository root. The regular tests need no database. [The recorded session](src/tests.rt) checks the bytes sent by the client against replies from MySQL 8.0.46 with a fixed handshake challenge. It covers login, recovery after a server error, both query protocols and transaction commands. Separate tests run TLS over loopback.
-
-[The live test](src/tests/live.rt) is opt-in. Use a disposable MySQL 8 server on 127.0.0.1 with a certificate for that IP and an account named `rattle_test` using `caching_sha2_password`. Grant it CREATE TEMPORARY TABLES on the database `rattle_test`. Start with a fresh account to exercise full authentication. In a private directory put `port` and `password` without trailing newlines, the DER root in `ca.der` and an unrelated DER root in `other.der`.
-
 `Config`, `Transport`, `Value`, `QueryResult` and `Error` are `#[non_exhaustive]`: a later 0.1 version may
 add a field or a case. A new setting of TLS comes as a new case of `Transport` or a field of `Config`, not as
 a field of `Transport::Tls`.
 
+## Tests
+
+Run `stack/test.sh mysql` from the repository root. The regular tests need no database. [The recorded session](src/tests.rs) checks the bytes sent by the client against replies from MySQL 8.0.46 with a fixed handshake challenge. It covers login, recovery after a server error, both query protocols and transaction commands. Separate tests run TLS over loopback.
+
+[The live tests](src/tests/live.rs) are opt-in. Use a disposable MySQL 8 server on 127.0.0.1 with a certificate for that IP, a database `rattle_test`, and two accounts with one password and `caching_sha2_password`, neither signed in since the server started: `rattle_test` with CREATE TEMPORARY TABLES, SELECT and INSERT on the database, and `rattle_plain` with SELECT. In a private directory put `port` and `password` without trailing newlines, the DER root in `ca.der` and an unrelated DER root in `other.der`.
+
 ```sh
 export RATTLE_MYSQL_TEST_DIR=/absolute/path/to/private/directory
-out=$(mktemp -d)
-STACK_OUT="$out" stack/test.sh mysql
-id=$(awk '/::real_mysql_over_verified_tls / {print $1}' "$out/log/mysql.list")
-status=0
-"$out/programs/mysql_tests" "$id" || status=$?
-test "$status" = 50
+cd stack/mysql && cargo rattle test --tests -- --ignored --test-threads=1
 ```
 
-The Rattle test harness returns 50 on success. The test checks the negotiated cipher, writes and reads a temporary InnoDB table, commits one insert, rolls another back and checks rejection of an unrelated root.
+They check the negotiated cipher, a temporary InnoDB table with a commit and a rollback, dates and times in both protocols, the rejection of an unrelated root, and what a login without TLS does.
