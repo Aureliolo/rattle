@@ -274,7 +274,7 @@ mod _ (events : List Event) (answered : Answered events) where
       let (s, r) = read_receives events reply in
       ap (λ start. start ++ bytes_moved reply) (s ∙ answered) ∙ sym r
 
-  may_read : (reply : KernelReply)
+  pub may_read : (reply : KernelReply)
       → is_valid_reply 1 reply ≡ true
       → (has_file [ 0, 1 ] (file_of (read_event 0 reply)) ≡ true)
         × Lift {0, 𝓁} (TakesTurns (events ++ [ read_event 0 reply ]))
@@ -285,7 +285,7 @@ mod _ (events : List Event) (answered : Answered events) where
       ],
         record { lower = (bytes_moved reply, now_asked reply, (counts 1 reply valid).at_most) })
 
-  may_write : (b : ℕ) (reply : KernelReply)
+  pub may_write : (b : ℕ) (reply : KernelReply)
       → MayAnswerWrite [ b ] reply
       → TakesTurns ((events ++ [ input 0 [ b ] ]) ++ [ write_event 1 reply ])
   may_write b reply may =
@@ -303,7 +303,7 @@ mod _ (events : List Event) (answered : Answered events) where
           | suc (suc _) ↦ omega
         ])
 
-  still_answered : (b : ℕ) → Answered ((events ++ [ input 0 [ b ] ]) ++ [ output 1 [ b ] ])
+  pub still_answered : (b : ℕ) → Answered ((events ++ [ input 0 [ b ] ]) ++ [ output 1 [ b ] ])
   still_answered b =
       let before = events ++ [ input 0 [ b ] ] in
       sent_append before _
