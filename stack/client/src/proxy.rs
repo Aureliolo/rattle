@@ -146,23 +146,11 @@ pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Result<Option<P
         }
         None => None,
     };
-    let address = strip_path(&address);
     Proxy::with_authorization(&address, authorization.as_deref()).map(Some)
 }
 
-/// `address` without a path after its host and port (`http://proxy:3128/x` becomes `http://proxy:3128`).
-fn strip_path(address: &str) -> &str {
-    let at = match address.get(..7) {
-        Some(prefix) if prefix.eq_ignore_ascii_case("http://") => 7,
-        _ => 0,
-    };
-    match address[at..].find('/') {
-        Some(end) => &address[..at + end],
-        None => address,
-    }
-}
-
-/// `address` without the `user:password@` before its host, and that part (still percent-encoded).
+/// `address` without the `user:password@` before its host or any path after its port, and that credential part (still
+/// percent-encoded).
 fn split_credentials(address: &str) -> (Option<&str>, String) {
     let at = match address.get(..7) {
         Some(prefix) if prefix.eq_ignore_ascii_case("http://") => 7,
@@ -171,8 +159,8 @@ fn split_credentials(address: &str) -> (Option<&str>, String) {
     let (scheme, rest) = address.split_at(at);
     let end = rest.find('/').unwrap_or(rest.len());
     match rest[..end].rfind('@') {
-        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..])),
-        None => (None, address.to_string()),
+        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..end])),
+        None => (None, address[..at + end].to_string()),
     }
 }
 
