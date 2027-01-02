@@ -685,6 +685,12 @@ class TriggersOfMain(unittest.TestCase):
         text = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
         self.assertIn("  schedule:\n    - cron:", text)
 
+    def test_the_scans_store_no_database_in_the_actions_cache(self):
+        # 10 GB hold the caches of the whole repository; a saved database a push filled them.
+        text = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        self.assertIn("\n      CODEQL_OVERLAY_DATABASE_MODE: none\n", text)
+        self.assertIn("\n          trap-caching: false\n", text)
+
 
 if __name__ == "__main__":
     unittest.main()
