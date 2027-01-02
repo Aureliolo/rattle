@@ -471,6 +471,11 @@ with the one that `kit` said, and runs the script in a container with no network
 `prove-package.yml`; the planted faults run only there. It shows a broken kit or an answer that turned, and not that the checker is sound. A
 release is packed by a script that is not in the repository yet, so this package has only the parts that `prove` reads.
 
+The job `compat` runs old programs with the night's compiler, library and proof kit, in a container with no network: the set that every
+0.1.x must build, run and prove, with its records, both from the commit of `v0.1.0` (`tools/ci/compat_night.py` judges; programs that the
+tree adds to `rattle/tests/compatibility` run too); `rattle/examples/programs` of that commit (test, prove, run, output); and
+`rattle/tests/known_faults/check.py` with the tree's `answers.json`. A program that no longer passes, or a changed answer, makes the night red.
+
 The job `antt-long` of the night runs the tests that AnTT's landing gate leaves out as too long: the programs of `LANDING_SKIP` in
 `antt/devloop.sh` and the names in `antt/tools/par-tests/landing-skip-tests.txt`. `tools/ci/antt_long.py` reads both lists when it runs, so a
 test that is added there runs the next night, and a name that runs nothing is a failure. There are four parts. Each runs one program or
