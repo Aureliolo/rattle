@@ -1,0 +1,84 @@
+# Build an already integrated revision. Publish no release and grant the job no write token.
+name: antt-linux-package
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit ID on main or a release branch
+        required: true
+        type: string
+      version:
+        description: Package version, for example 0.1.0-preview.4
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: antt-linux-package
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMMIT: ${{ inputs.commit }}
+      VERSION: ${{ inputs.version }}
+      TRIPLE: aarch64-unknown-linux-gnu
+      TARGET: aarch64-linux
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Extract the requested sources, keeping this workflow's packaging tools
+        run: |
+          [[ $(uname -m) == aarch64 ]]
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]]
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]
+          [[ $(git rev-parse "$COMMIT^{commit}") == "$COMMIT" ]]
+          refs=$(git for-each-ref --contains="$COMMIT" --format='%(refname)' refs/remotes/origin)
+          grep -Eq '^refs/remotes/origin/(main$|release/)' <<< "$refs"
+          SOURCE_ROOT="$RUNNER_TEMP/source"
+          echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$SOURCE_ROOT"
+          git archive "$COMMIT" antt LICENSE NOTICE | tar -xf - -C "$SOURCE_ROOT"
+          echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$COMMIT")" >> "$GITHUB_ENV"
+          python3 .github/scripts/antt_macos_package.py patch "$SOURCE_ROOT/antt" "$VERSION+${COMMIT:0:12}"
+      - name: Build the two checkers with the project's toolchain
+        run: |
+          cd "$SOURCE_ROOT/antt"
+          rustup show active-toolchain || rustup toolchain install
+          rustc -Vv | tee "$RUNNER_TEMP/rustc.txt"
+          grep -Fx "host: $TRIPLE" "$RUNNER_TEMP/rustc.txt"
+          cargo build --locked --release -p antt -p antt-core
+      - name: Package and test the extracted files in an empty home
+        run: |
+          bin="$SOURCE_ROOT/antt/target/release"
+          export NOTES="$RUNNER_TEMP/build.txt"
+          {
+            echo "Built on ubuntu-24.04-arm ($ImageOS $ImageVersion)."
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/rustc.txt"
+          } > "$NOTES"
+          VERSION_LINE=$("$bin/antt" --version)
+          export VERSION_LINE
+          python3 .github/scripts/antt_macos_package.py pack "$bin" "$RUNNER_TEMP/out" --target "$TARGET"
+          bash .github/scripts/antt_macos_test.sh "$RUNNER_TEMP/out/antt-$TARGET.tar.gz" "$VERSION" "${COMMIT:0:12}" |& tee "$RUNNER_TEMP/out/test.log"
+          cat "$RUNNER_TEMP/out/antt-$TARGET.tar.gz.sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: antt-aarch64-linux
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/out/antt-aarch64-linux.tar.gz
+            ${{ runner.temp }}/out/antt-aarch64-linux.tar.gz.sha256
+            ${{ runner.temp }}/out/test.log

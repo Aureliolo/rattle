@@ -80,6 +80,20 @@ def crate_licenses(stage, triple):
         "| Crate | Version | License |\n|---|---|---|\n" + "\n".join(rows) + "\n").encode())
 
 
+def linux_glibc(bindir):
+    """Find the largest version the binaries actually require, not the runner's glibc."""
+    versions = []
+    for exe in ("antt", "antt-core"):
+        info = subprocess.check_output(["readelf", "-WhV", str(bindir / exe)], text=True, env={**os.environ, "LC_ALL": "C"})
+        if not re.search(r"^\s*Machine:\s+AArch64\s*$", info, re.M):
+            sys.exit(f"{exe} is not an AArch64 ELF")
+        needs = re.findall(r"Name: GLIBC_(\d+(?:\.\d+)+)\b", info)
+        if not needs:
+            sys.exit(f"{exe} names no glibc version")
+        versions.extend(needs)
+    return max(versions, key=lambda v: tuple(map(int, v.split("."))))
+
+
 def pack(bindir, outdir, target="aarch64-macos"):
     commit, version = os.environ["COMMIT"], os.environ["VERSION"]
     assert re.fullmatch(r"[0-9a-f]{40}", commit), "COMMIT is not a full commit id"
@@ -120,7 +134,13 @@ def pack(bindir, outdir, target="aarch64-macos"):
     (stage / "examples/first-proof/src/Lib.antt").write_bytes(lib.encode())
     (stage / "examples/wrong-proof/src/Lib.antt").write_bytes(broken.encode())
     (stage / "VERSION").write_bytes(f"version {version}\ncommit {commit}\nrepository https://github.com/rattle-foundation/rattle\n".encode())
-    readme = (TEXT / "README.md").read_text(encoding="utf-8")
+    if target == "aarch64-linux":
+        glibc = linux_glibc(bindir)
+        platform = f"AnTT for ARM64 Linux (requires glibc {glibc} or later)"
+        readme = (TEXT.parent / "antt-linux/README.md").read_text(encoding="utf-8").replace("@GLIBC@", glibc)
+    else:
+        platform = "AnTT for macOS on Apple silicon (arm64)"
+        readme = (TEXT / "README.md").read_text(encoding="utf-8")
     (stage / "README.md").write_bytes(readme.replace("@VERSION@", version).replace("@COMMIT@", commit).replace("@SHORT@", commit[:12]).encode())
 
     def rows(skip):
@@ -132,7 +152,7 @@ def pack(bindir, outdir, target="aarch64-macos"):
 
 | | |
 |---|---|
-| Package | AnTT for macOS on Apple silicon (arm64) |
+| Package | {platform} |
 | Version | {version} |
 | Source | commit `{commit}` of rattle-foundation/rattle, folder `antt/`. One change: the version of the crate `antt-cli` is `{version}+{commit[:12]}` (it is `0.0.0` in the repository), in `crates/antt-cli/Cargo.toml` and `Cargo.lock`, so that `antt --version` says what it is |
 | Version line | `{os.environ.get("VERSION_LINE", "(not recorded)")}` |
