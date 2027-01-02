@@ -1,4 +1,4 @@
-# Copyright 2026 Rattle Foundation contributors
+# Copyright 2027 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """extra_proofs.py: every group of the disk model's planted errors and every Windows library is checked."""
 import contextlib

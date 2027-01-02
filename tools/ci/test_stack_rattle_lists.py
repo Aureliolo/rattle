@@ -1,4 +1,4 @@
-# Copyright 2026 Rattle Foundation contributors
+# Copyright 2027 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """stack_rattle.py reads the lists of stack/test.sh and stack/rattle.sh as they are written in the tree."""
 import sys

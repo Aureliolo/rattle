@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Rattle Foundation contributors
+# Copyright 2027 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The crates of stack/ with the Rattle compiler (job `stack-rattle`): rustc alone builds them everywhere else.
 

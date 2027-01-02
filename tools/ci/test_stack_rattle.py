@@ -1,4 +1,4 @@
-# Copyright 2026 Rattle Foundation contributors
+# Copyright 2027 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """stack_rattle.py: what the change breaks under Rattle turns the job red, and what was broken before does not."""
 import contextlib
