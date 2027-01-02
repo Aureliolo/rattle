@@ -307,6 +307,41 @@ function hydrate_joined_text(host, wasm) {
     stop();
 }
 
+// A form answers with its field of a name before its own member. A server sends the
+// page below with text joined and an element extra: inside such a form, and on a host
+// that is one. The parser takes no form in a form, so that host holds a fieldset.
+function a_server_form_with_fields_of_dom_names_hydrates() {
+    const names = ["childNodes", "nodeType", "localName", "namespaceURI", "ownerDocument", "nextSibling", "contains",
+        "getAttribute", "hasAttribute", "setAttribute", "getAttributeNames", "insertBefore", "appendChild", "removeChild",
+        "replaceChild", "remove", "replaceWith", "querySelectorAll", "addEventListener", "removeEventListener",
+        "replaceChildren", "firstChild", "firstElementChild", "parentNode"];
+    const html = names.map(name => `<input name="${name}">`).join("");
+    for (const tag of ["div", "form"]) {
+        const host = document.body.appendChild(document.createElement(tag));
+        const inner = tag === "div" ? "form" : "fieldset";
+        const tree = [inner, {id: "f"}, [...names.map(name => ["input", {name}, []]), ["p", {}, ["a", "b"]]]];
+        // Before the fields are there: a form host answers `setAttribute` with one of them.
+        host.setAttribute("data-ui-state", "seed");
+        host.innerHTML = `<div><${inner} id="f">${html}<hr><p>ab</p></${inner}></div>`;
+        const memory = new WebAssembly.Memory({initial: 1});
+        const app = {
+            memory, ui_bytes: () => 0, ui_seed: () => 1024, ui_stop() {},
+            ui_hydrate: () => {
+                const bytes = new TextEncoder().encode(JSON.stringify(["div", {}, [tree]]));
+                new Uint8Array(memory.buffer).set(bytes);
+                return bytes.length;
+            },
+        };
+        const reports = [];
+        const stop = mount(host, app, {hydrate, report: (path, why) => reports.push(why)});
+        const p = document.querySelector("#f > p");
+        check(reports.join() === "extra child", `a ${tag} host with a form of DOM names: ${reports}`);
+        check(p.previousElementSibling.name === names.at(-1) && p.childNodes.length === 2, "the form is repaired");
+        stop();
+        Element.prototype.remove.call(host);
+    }
+}
+
 function initial_edits_follow_input_rules() {
     const root = document.createElement("form");
     root.setAttribute("data-on-input", "edit");
