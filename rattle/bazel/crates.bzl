@@ -227,7 +227,7 @@ def _fetch(rctx):
     file = _ARCHIVE + ".zip"
     got = rctx.download(rctx.attr.url, file, sha256 = rctx.attr.sha256, allow_fail = True)
     if not got.success:
-        fail("%s could not be downloaded from %s with the sha256 %s: %s" % (what, rctx.attr.url, rctx.attr.sha256, got.error))
+        fail("%s could not be downloaded from %s with the sha256 %s: %s" % (what, rctx.attr.url, rctx.attr.sha256, getattr(got, "error", "see any download warning above")))
     if got.size_bytes > _MOST_BYTES:
         fail("the archive of %s has %d bytes, and a package can have %d" % (what, got.size_bytes, _MOST_BYTES))
 
