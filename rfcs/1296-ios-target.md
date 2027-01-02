@@ -1,6 +1,6 @@
 **An ARM64 iOS Simulator library for Rattle**
 
-- Status: Rattle project proposal under discussion. No IETF status or approval.
+- Status: accepted on 2027-01-02. No iOS release is scheduled.
 - Start date: 2026-12-29
 - RFC PR: [#1296](https://github.com/rattle-foundation/rattle/pull/1296)
 - Tracking issue: [#1160](https://github.com/rattle-foundation/rattle/issues/1160), part of [#34](https://github.com/rattle-foundation/rattle/issues/34)
