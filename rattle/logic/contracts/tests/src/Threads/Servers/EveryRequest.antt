@@ -14,7 +14,7 @@
 -- 3. What it has sent is at every moment a beginning of what it has received.
 --
 -- `RattleGuarantees.Proofs.Answering` draws the conclusion from the first two. The third says that
--- the answers are answers: bytes sent in advance would leave no request open.
+-- the answers are answers, at every moment and not only when it reads.
 mod EveryRequest {𝓁} where
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Prim.Native.String use String
@@ -355,7 +355,8 @@ echo_keeps chip =
       joins = λ _. refl;
     })
 
--- A request is open while some byte that was received hasn't been sent back.
+-- A request is open while what was sent isn't all that was received. By the third fact, what is
+-- missing then is the end of it.
 abbrev pub IsOpen : List TraceExchange → Type 0
 IsOpen calls = ¬ (Answered (conversation_of calls))
 
@@ -460,8 +461,8 @@ reading_on_is_refused =
     nothing_sent : ¬ (Answered [ input 0 [ 65 ] ])
     nothing_sent e = absurd (cc only e)
 
--- It sends each byte twice, so the second is there before the next request. Nothing is ever open
--- while it reads, and only the third fact refuses it.
+-- It sends each byte twice, so that the next answer is there in advance. With the second it has sent
+-- what it never received, which the third fact refuses.
 abbrev sends_twice : Function
 sends_twice =
     generic_fn (over 0 []) [] (Ty.int u8) [ raw_pointer, isize, Ty.unit ] λ slot count done.
