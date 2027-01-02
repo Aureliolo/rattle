@@ -3102,6 +3102,21 @@ for rel, old, new, module, test in (
         (CI + "workflow_rules.py", 're.sub(r"^(?:[&!]\\S*(?:\\s+|$))+", "", m.group(2).strip())', "m.group(2).strip()",
          "test_workflow_rules", "test_an_anchor_or_a_tag_is_not_the_value")):
     CONTROLS.append((rel, old, new, module, test))
+# --- a Markdown file selects what reads it
+for rel, old, new, test in (
+        ("tools/ci/readers.py", "== path:\n            return True", "== path:\n            return False",
+         "test_a_markdown_file_that_a_crate_includes_still_selects_that_crate"),
+        ("tools/ci/readers.py", "not (self.root / path).is_file() or ", "",
+         "test_a_markdown_file_that_is_gone_selects_what_it_did_before"),
+        ("tools/ci/readers.py", "                    return None\n        controls", "                    continue\n        controls",
+         "test_a_reader_that_is_no_crate_and_no_first_stage_test_selects_everything_as_before"),
+        ("tools/ci/readers.py", "return None    # which", "continue    # which",
+         "test_a_walk_over_markdown_files_that_is_not_listed_is_unknown"),
+        ("tools/ci/plan.py", "        self.stack_files += sorted(stack)\n", "",
+         ("test_a_markdown_file_that_a_crate_includes_still_selects_that_crate",
+          "test_a_name_in_a_string_counts_beside_the_source_and_with_its_folder",
+          "test_a_planted_bug_in_a_markdown_file_selects_the_crate_of_its_row"))):
+    CONTROLS.append((rel, old, new, "test_plan.Prose", test))
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]

@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan as P  # noqa: E402
+import readers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 GRAPH = {
@@ -34,6 +35,85 @@ TIMINGS = {"antt": {"core": 100.0, "elab": 600.0, "cli": 50.0, "lone": 20.0}}
 def plan(files, event="pull_request", graph=GRAPH, timings=TIMINGS, root=ROOT, draft=False, pinned=False):
     """`pinned=False`: whatever tools/ci/compiler.json says today, a plan is tested as if no compiler were pinned."""
     return P.build(files, event, graph, root=root, timings=timings, draft=draft, pinned=pinned)
+
+
+class Prose(unittest.TestCase):
+    """A Markdown file of stack/ or antt/ selects the crates that read it (tools/ci/readers.py)."""
+
+    GRAPH = {"core": ("antt/crates/core", set()), "elab": ("antt/crates/elab", {"core"}), "antt": ("antt/crates/antt", {"elab"})}
+
+    def tree(self, files):
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        root = Path(d.name).resolve()
+        files = {"stack/controls.py": "CONTROLS = []\n", **files}
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+        return root
+
+    def selected(self, files, changed):
+        p = P.Plan(self.GRAPH, {"ws": set(), "app": {"ws"}, "lone": set()}, {}, {}, root=self.tree({changed: "prose\n", **files}))
+        p.add(changed)
+        return sorted(p.antt_changed), p.antt_all, p.stack_files
+
+    def test_a_markdown_file_that_a_crate_includes_still_selects_that_crate(self):
+        files = {"stack/ws/src/tests.rs": 'const R: &str = include_str!("../README.md");\n'}
+        self.assertEqual(self.selected(files, "stack/ws/README.md")[2], ["stack/ws/src/tests.rs"])
+        files = {"antt/crates/core/src/lib.rs": '#![doc = include_str!("../../../tools/x/DOC.md")]\n'}
+        self.assertEqual(self.selected(files, "antt/tools/x/DOC.md")[:2], (["core"], False))
+
+    def test_a_markdown_file_that_is_gone_selects_what_it_did_before(self):
+        p = P.Plan(self.GRAPH, {"ws": set()}, {}, {}, root=self.tree({}))
+        p.add("antt/tools/x/README.md")
+        self.assertTrue(p.antt_all)
+
+    def test_a_markdown_file_that_nothing_reads_selects_nothing(self):
+        files = {"stack/ws/src/lib.rs": '// see "../README.md"\nfn f() {}\n', "antt/crates/core/src/lib.rs": 'fn md() {}\n'}
+        for path in ("stack/README.md", "stack/lone/README.md", "antt/mathlib/DETAILS.md", "antt/tools/x/README.md"):
+            self.assertEqual(self.selected(files, path), ([], False, []), path)
+
+    def test_a_name_in_a_string_counts_beside_the_source_and_with_its_folder(self):
+        files = {"stack/app/src/tests.rs": 'read("README.md")\n', "stack/ws/src/t.rs": 'p.join("lone").join("DOC.md")\n'}
+        self.assertEqual(self.selected(files, "stack/app/README.md")[2], ["stack/app/src/tests.rs"])
+        self.assertEqual(self.selected(files, "stack/lone/DOC.md")[2], ["stack/ws/src/t.rs"])
+        self.assertEqual(self.selected(files, "stack/ws/README.md")[2], [])
+
+    def test_a_planted_bug_in_a_markdown_file_selects_the_crate_of_its_row(self):
+        files = {"stack/controls.py": 'CONTROLS = [("ws", "ws/README.md", "a", "b", "t")]\n'}
+        self.assertEqual(self.selected(files, "stack/ws/README.md")[2], ["stack/ws/README.md"])
+
+    def test_a_reader_that_is_no_crate_and_no_first_stage_test_selects_everything_as_before(self):
+        files = {"stack/test.sh": 'cat "README.md"\n'}
+        self.assertEqual(self.selected(files, "stack/README.md")[2], ["stack/README.md"])
+        files = {"antt/devloop.sh": 'cat "tools/x/README.md"\n'}
+        self.assertTrue(self.selected(files, "antt/tools/x/README.md")[1])
+
+    def test_a_walk_over_markdown_files_that_is_not_listed_is_unknown(self):
+        files = {"antt/crates/core/src/lib.rs": 'if p.extension().is_some_and(|e| e == "md") {}\n'}
+        self.assertTrue(self.selected(files, "antt/tools/x/README.md")[1])
+
+    def test_what_the_fixture_gate_walks_over_selects_its_crate(self):
+        files = {"antt/crates/antt/tests/fixture_gate.rs": 'match x { Some("md") => {} }\n'}
+        self.assertEqual(self.selected(files, "antt/fixtures/surface/README.md")[:2], (["antt"], False))
+        self.assertEqual(self.selected(files, "antt/mathlib/DETAILS.md")[:2], ([], False))
+
+    def test_every_source_of_this_tree_that_walks_over_markdown_files_is_listed(self):
+        found = {name for area in readers.AREAS for name, text in readers.sources(ROOT, area) if readers.BY_ENDING.search(text)}
+        self.assertEqual(found - set(readers.WALKERS), set())
+
+    def test_what_a_change_to_these_documents_of_this_tree_selects(self):
+        if not (ROOT / "antt/mathlib/DETAILS.md").is_file():
+            self.skipTest("a copy of the tools alone, as controls.py makes one")
+        for path in ("antt/mathlib/DETAILS.md", "antt/tools/proved-to-lean/README.md", "stack/crypto/README.md",
+                     "stack/cargo-rattle/README.md"):
+            p = plan([path], graph=self.GRAPH)
+            self.assertEqual((p["antt"]["crates"], p["stack"]["run"]), ([], False), path)
+        for path, crate in (("stack/GUIDE.md", "guide"), ("stack/README.md", "app"), ("stack/ws/README.md", "ws")):
+            stack = plan([path], graph=self.GRAPH)["stack"]
+            self.assertFalse(stack["all"], path)
+            self.assertIn(crate, stack["crates"], path)
 
 
 class Selection(unittest.TestCase):
