@@ -3165,6 +3165,14 @@ CONTROLS += [
      "test_workflow_rules", "test_no_artifact_is_gone_after_one_day"),
 ]
 
+# Only the free standard runners.
+CONTROLS += [
+    (CI + "workflow_rules.py", "for label in labels if label not in RUNNERS]", "for label in labels if not label]",
+     "test_workflow_rules", ("test_a_billed_a_private_or_a_made_up_runner_is_refused", "test_every_os_of_a_matrix_is_looked_at")),
+    (CI + "workflow_rules.py", "            if not labels:\n", "            if False:\n",
+     "test_workflow_rules", "test_a_matrix_that_writes_out_no_os_is_refused"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [

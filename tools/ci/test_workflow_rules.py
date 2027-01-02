@@ -297,6 +297,33 @@ class Artifacts(unittest.TestCase):
                 self.assertNotEqual(days, "1", f.name)
 
 
+class Runners(unittest.TestCase):
+    """Rule 5: only GitHub's free standard runners."""
+
+    def refused(self, runs_on, strategy=""):
+        text = GOOD.replace("    runs-on: ubuntu-latest\n", f"{strategy}    runs-on:{runs_on}\n")
+        return [p for p in problems(text) if "RUNNERS" in p or "matrix.os" in p]
+
+    def test_every_runner_of_the_list_passes(self):
+        for label in W.RUNNERS:
+            self.assertEqual(self.refused(f" {label}  # why"), [], label)
+
+    def test_a_billed_a_private_or_a_made_up_runner_is_refused(self):
+        for value in (" ubuntu-latest-16-cores", " macos-15-xlarge", " self-hosted", " [self-hosted, linux]", " ubuntu-lastest",
+                      " ${{ vars.RUNNER }}", "\n      group: big"):
+            self.assertTrue(self.refused(value), value)
+
+    def test_every_os_of_a_matrix_is_looked_at(self):
+        matrix = "    strategy:\n      matrix:\n        include:\n          - {{ name: a, os: ubuntu-latest }}\n          - {{ name: b, os: {0} }}\n"
+        self.assertEqual(self.refused(" ${{ matrix.os }}", matrix.format("windows-latest")), [])
+        self.assertTrue(self.refused(" ${{ matrix.os }}", matrix.format("windows-latest-8-cores")))
+        self.assertTrue(self.refused(" ${{ matrix.os }}", matrix.format("${{ inputs.os }}")))
+        self.assertTrue(self.refused(" ${{ matrix.os }}", "    strategy:\n      matrix:\n        os: [ubuntu-latest, huge]\n"))
+
+    def test_a_matrix_that_writes_out_no_os_is_refused(self):
+        self.assertTrue(self.refused(" ${{ matrix.os }}", "    strategy:\n      matrix: ${{ fromJSON(needs.a.outputs.m) }}\n"))
+
+
 class BaseChange(unittest.TestCase):
     """`ci-ok` must not stay valid when the base branch of a pull request changes: the plan is made from the base."""
 

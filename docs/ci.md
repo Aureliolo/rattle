@@ -64,7 +64,7 @@ Nobody merges `main` into a branch to keep it current, and a merge does not star
 ## Rules every workflow keeps (`tools/ci/workflow_rules.py`)
 
 Every action is pinned to a full commit; `permissions: {}` at the top; no write permission except where named; no
-`pull_request_target` or `workflow_run`; no secret and no self-hosted runner in a workflow a pull request starts (one exception, below: the key of BuildBuddy);
+`pull_request_target` or `workflow_run`; no secret in a workflow a pull request starts (one exception, below: the key of BuildBuddy); only GitHub's free standard runners, each named in `RUNNERS` (no self-hosted or larger one, no label made at run time);
 a time limit on every job; a concurrency group on every workflow; `persist-credentials: false` on every checkout;
 no text a pull request author chose inside a script. The plan and the gate are taken from the base of the change, so
 a change cannot loosen the rule that judges it.
