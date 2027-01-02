@@ -212,7 +212,7 @@ fn is_token_byte(b: u8) -> bool {
 }
 // END chunked/src/chunked.rt
 
-#[cfg(test)]
+#[cfg(all(test, panic = "unwind"))]
 mod proved {
     /// `chunked.rt` without what rustc can't read: its header (the dialect line and the `//!` comment), `#[total]`,
     /// and each `requires` or `ensures` clause, which is one line here. A `{` that is alone on its line goes back to

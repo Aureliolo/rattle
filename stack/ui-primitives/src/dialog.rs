@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! A modal dialog: while open, Tab and Shift+Tab stay inside it, Escape
 //! closes it, and closing gives focus back to what opened it.
 //!
@@ -11,6 +14,8 @@ use ui::a11y::{focus_order, next_focus};
 use ui::diff::Path;
 use ui::element::{BuildError, Element};
 
+/// A modal for caller-supplied content. Its key handler keeps Tab focus
+/// inside while open, and closing returns the opener's focus path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dialog {
     id: String,
@@ -24,6 +29,7 @@ impl Dialog {
         Dialog { id: id.to_string(), open: false, opener: None }
     }
 
+    /// Whether the dialog is open. Its view is hidden otherwise.
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -32,9 +38,15 @@ impl Dialog {
     /// where focus goes: the first stop inside the dialog at `at` in
     /// `page` (the page as rendered open), or the dialog itself.
     pub fn open(&mut self, page: &Element, at: &Path, opener: Path) -> Path {
+        self.show(opener);
+        stops_inside(page, at).into_iter().next().unwrap_or_else(|| at.clone())
+    }
+
+    /// Opens with the supplied opener; a component with known children
+    /// can then return its own first focus path without rendering twice.
+    pub(crate) fn show(&mut self, opener: Path) {
         self.open = true;
         self.opener = Some(opener);
-        stops_inside(page, at).into_iter().next().unwrap_or_else(|| at.clone())
     }
 
     /// Closes the dialog. Returns the opener, where focus goes back.

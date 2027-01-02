@@ -253,6 +253,97 @@ macro_rules! bitwise {
 bitwise!(Wrapping);
 bitwise!(Saturating);
 
+// The sum is the wrapper's operation, while a mask is the operation of T.
+impl<T: Copy> AddAssign for Wrapping<T>
+where
+    Self: Add<Output = Self>,
+{
+    ghost gives = { Wrapping-Add.gives };
+
+    #[inline]
+    fn add_assign(&mut self, other: Self) {
+        *self = Add::add(*self, other);
+    }
+}
+
+impl<T: Copy> AddAssign<T> for Wrapping<T>
+where
+    Self: Add<Output = Self>,
+{
+    ghost gives = { λ a b. Wrapping-Add.gives a (record { field-0 = b }) };
+
+    #[inline]
+    fn add_assign(&mut self, other: T) {
+        *self = Add::add(*self, Wrapping(other));
+    }
+}
+
+impl<T: Copy> AddAssign for Saturating<T>
+where
+    Self: Add<Output = Self>,
+{
+    ghost gives = { Saturating-Add.gives };
+
+    #[inline]
+    fn add_assign(&mut self, other: Self) {
+        *self = Add::add(*self, other);
+    }
+}
+
+impl<T: Copy> AddAssign<T> for Saturating<T>
+where
+    Self: Add<Output = Self>,
+{
+    ghost gives = { λ a b. Saturating-Add.gives a (record { field-0 = b }) };
+
+    #[inline]
+    fn add_assign(&mut self, other: T) {
+        *self = Add::add(*self, Saturating(other));
+    }
+}
+
+macro_rules! assign_bits {
+    ($($Wrapper:ident)*) => {$(
+        impl<T: Copy + BitAnd<Output = T>> BitAndAssign for $Wrapper<T> {
+            ghost gives = { λ a b after. T-BitAnd.gives a.field-0 b.field-0 after.field-0 };
+
+            #[inline]
+            fn bitand_assign(&mut self, other: Self) {
+                *self = BitAnd::bitand(*self, other);
+            }
+        }
+
+        impl<T: Copy + BitAnd<Output = T>> BitAndAssign<T> for $Wrapper<T> {
+            ghost gives = { λ a b after. T-BitAnd.gives a.field-0 b after.field-0 };
+
+            #[inline]
+            fn bitand_assign(&mut self, other: T) {
+                *self = BitAnd::bitand(*self, $Wrapper(other));
+            }
+        }
+
+        impl<T: Copy + BitOr<Output = T>> BitOrAssign for $Wrapper<T> {
+            ghost gives = { λ a b after. T-BitOr.gives a.field-0 b.field-0 after.field-0 };
+
+            #[inline]
+            fn bitor_assign(&mut self, other: Self) {
+                *self = BitOr::bitor(*self, other);
+            }
+        }
+
+        impl<T: Copy + BitOr<Output = T>> BitOrAssign<T> for $Wrapper<T> {
+            ghost gives = { λ a b after. T-BitOr.gives a.field-0 b after.field-0 };
+
+            #[inline]
+            fn bitor_assign(&mut self, other: T) {
+                *self = BitOr::bitor(*self, $Wrapper(other));
+            }
+        }
+    )*};
+}
+
+assign_bits!(Wrapping Saturating);
+
 /// The right operand may be bare. `$Bounded` is the type whose operator the impl needs.
 macro_rules! assign {
     ($Wrapper:ident, $Bounded:ty: $($Trait:ident $method:ident $Assign:ident $assign:ident),*) => {$(
@@ -279,12 +370,11 @@ macro_rules! assign {
     ($($Wrapper:ident)*) => {$(
         assign! {
             $Wrapper, $Wrapper<T>:
-            Add add AddAssign add_assign, Sub sub SubAssign sub_assign, Mul mul MulAssign mul_assign,
+            Sub sub SubAssign sub_assign, Mul mul MulAssign mul_assign,
             Div div DivAssign div_assign, Rem rem RemAssign rem_assign
         }
         assign! {
             $Wrapper, T:
-            BitAnd bitand BitAndAssign bitand_assign, BitOr bitor BitOrAssign bitor_assign,
             BitXor bitxor BitXorAssign bitxor_assign
         }
     )*};

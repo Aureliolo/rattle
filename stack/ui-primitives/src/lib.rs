@@ -1,5 +1,8 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Accessible primitive components: dialog, popover, menu, tabs,
-//! accordion, slider, switch, tooltip, select and toast. Each is a plain
+//! accordion, slider, switch, tooltip, select, combobox, command palette, menu bar and toast. Each is a plain
 //! state value with a `key` method for the keyboard and a view that builds
 //! an element tree with the roles, states and relations a screen reader
 //! needs, so an app gets keyboard use, focus and announcements right by
@@ -15,9 +18,12 @@
 //! order.
 
 pub mod accordion;
+pub mod combobox;
+pub mod command_palette;
 pub mod dialog;
 pub mod key;
 pub mod menu;
+pub mod menubar;
 mod part;
 pub mod popover;
 pub mod roving;
@@ -33,7 +39,8 @@ pub use key::Key;
 /// Where focus goes after a key, for the renderer to move it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// The element that opened the component (a menu's button, a select).
+    /// The element that opened the component (a menu's button, a select,
+    /// a combobox's text box).
     Trigger,
     /// The item at this index (a menu item, a tab, an accordion header).
     Item(usize),

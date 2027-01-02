@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! What a person has typed or picked in the controls of a page, and the keys
 //! that edit text.
 //!
@@ -210,12 +213,12 @@ impl Edit {
             "Home" => self.line_start(),
             "End" => self.line_end(),
             "ArrowUp" if lines && self.line_start() > 0 => {
-                let column = self.value[self.line_start()..self.caret].chars().count();
+                let column = self.across();
                 self.caret = self.line_start() - 1;
                 self.column(column)
             }
             "ArrowDown" if lines && self.line_end() < end => {
-                let column = self.value[self.line_start()..self.caret].chars().count();
+                let column = self.across();
                 self.caret = self.line_end() + 1;
                 self.column(column)
             }
@@ -242,9 +245,14 @@ impl Edit {
         Edited::Moved
     }
 
+    /// How many characters into its line the caret is, each with its marks.
+    fn across(&self) -> usize {
+        clusters(&self.value[self.line_start()..self.caret]).count()
+    }
+
     /// Where `column` characters into the caret's line is, or the line's end.
     fn column(&self, column: usize) -> usize {
         let line = &self.value[self.line_start()..self.line_end()];
-        self.line_start() + line.char_indices().nth(column).map_or(line.len(), |(at, _)| at)
+        self.line_start() + clusters(line).take(column).map(str::len).sum::<usize>()
     }
 }

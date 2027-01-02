@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The markup formatter: lays out every `markup!( ... )` in a Rust file.
 //!
 //! Owns: a small Rust tokenizer (enough to find strings, comments and
@@ -52,6 +55,7 @@ pub fn format(source: &str) -> Formatted {
         }
         let open = i + 2;
         let Some(close) = matching(&tokens, source, open) else {
+            skipped.push(source[..tokens[i].start].matches('\n').count() + 1);
             break;
         };
         // The layout and the skipped lines both refer to the original source.
@@ -513,7 +517,9 @@ impl Printer<'_> {
                     && inline_attrs.iter().all(|a| !a.contains('\n'));
                 let attr_line = inline_attrs.iter().map(|a| format!(" {a},")).collect::<String>();
                 out.push_str(&open);
-                if attrs.is_empty() || one_line_attrs && column + open.len() + attr_line.len() <= WIDTH {
+                // Without children, the brace that closes stands on this line too.
+                let brace = usize::from(children.is_empty());
+                if attrs.is_empty() || one_line_attrs && column + open.len() + attr_line.len() + brace <= WIDTH {
                     if children.is_empty() {
                         out.push_str(attr_line.trim_end_matches(','));
                         out.push_str(if attrs.is_empty() { "}" } else { " }" });

@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use super::{Random, el, t};
 use crate::fields::Drafts;
 use crate::layout::{Look, TAIL, fill, layout};
@@ -146,4 +149,16 @@ fn a_cell_changed_by_hand_writes_no_control_sequence() {
     // Every sequence left is one of the painter's own, or the terminal of these tests fails.
     // (the printable rest of the marks takes columns of its own here)
     Terminal::new(40, 1).show(&bytes);
+}
+
+#[test]
+fn a_character_with_marks_never_moves_what_follows_it() {
+    // A terminal may give each of these more cells than they have here.
+    for text in ["e\u{301}x", "e\u{200d}x", "\u{4e16}x", "\u{e9}x"] {
+        let bytes = paint(None, &frame(&t(text), 4, 1), Colors::None);
+        let column = if text.starts_with('\u{4e16}') { 3 } else { 2 };
+        assert!(bytes.ends_with(&format!("\x1b[1;{column}Hx")), "{bytes:?}");
+    }
+    let plain = paint(None, &frame(&t("a b"), 4, 1), Colors::None);
+    assert!(plain.ends_with("\x1b[2Ka b"), "{plain:?}");
 }

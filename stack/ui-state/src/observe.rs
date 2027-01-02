@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Resize and visibility observers on mounted elements.
 //!
 //! Owns: `Observers` (the renderer's record of each watched element's
@@ -93,7 +96,10 @@ pub struct Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         if let Some(inner) = self.inner.upgrade() {
-            inner.borrow_mut().watches.remove(&self.id);
+            // Its callback may own another subscription, whose own drop comes
+            // back here: let the watch go only once the record is free again.
+            let ended = inner.borrow_mut().watches.remove(&self.id);
+            drop(ended);
         }
     }
 }

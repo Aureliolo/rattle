@@ -1,0 +1,7 @@
+{
+    "name": "Rattle docs, scripts and stack",
+    "build": { "dockerfile": "Dockerfile" },
+    "remoteUser": "dev",
+    "init": true,
+    "postCreateCommand": "if [ \"$(git rev-parse --is-shallow-repository)\" = true ]; then git fetch --unshallow; fi"
+}

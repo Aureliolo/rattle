@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use super::{el, t};
 use crate::fields::{Draft, Edit, Edited, Held, checked, options, value};
 use ui::element::{Element, Node};
@@ -78,4 +81,15 @@ fn inserted_text_keeps_to_the_limit_and_drops_controls() {
     assert_eq!(short.insert("\u{1f600}\u{1f600}", false, Some(5)), Edited::Changed);
     assert_eq!(short.value, "abc\u{1f600}");
     assert_eq!(short.insert("d", false, Some(5)), Edited::Moved);
+}
+
+#[test]
+fn up_and_down_never_part_a_character_from_its_marks() {
+    let mut edit = Edit::new("ab\ne\u{301}e\u{301}\nab".into(), 1);
+    edit.key("ArrowDown", true, false);
+    assert_eq!(edit.caret, 6);
+    edit.key("ArrowDown", true, false);
+    assert_eq!(edit.caret, 11);
+    edit.key("ArrowUp", true, false);
+    assert_eq!(edit.caret, 6);
 }

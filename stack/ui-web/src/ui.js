@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 // A frame contains one tree on startup and an ordered list of patches later.
 // Every path is relative to the app root. Text nodes count as children.
 // `svg` starts the SVG namespace, and `foreignObject`, `desc` and `title`
@@ -529,6 +532,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         const waiting = [];
         const end = new AbortController();
         const channel = {
+            host,
             signal: end.signal,
             send: message => answer({message: message ?? null}),
             get onmessage() { return receive; },
