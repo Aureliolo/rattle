@@ -235,7 +235,8 @@ def check_mode(h2spec_bin, exe, out_dir, h2_only, strict):
                 reply = probe_invalid_preface(port)
                 got_400 = reply.startswith(b"HTTP/1.1 400 Bad Request\r\n")
                 print(f"serve raw invalid-preface probe: got_400={got_400} ({reply[:24]!r})")
-                ok = only_352 and got_400
+                # h2spec v2.6.0 exits 1 when tests fail.
+                ok = done.returncode == 1 and only_352 and got_400
     finally:
         stop_server(proc)
         if proc.stdout:
