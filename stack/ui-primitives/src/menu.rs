@@ -104,13 +104,15 @@ impl Menu {
         self.active = None;
     }
 
-    /// The button was clicked.
+    /// The button was clicked. Not every browser gives it the focus then, so the reply
+    /// names it when no item can take the focus.
     pub fn toggle(&mut self) -> Reply {
         if self.open {
             self.close();
             Reply::focus(Target::Trigger)
         } else {
-            self.open_first()
+            let reply = self.open_first();
+            Reply { focus: reply.focus.or(Some(Target::Trigger)), ..reply }
         }
     }
 
@@ -126,7 +128,9 @@ impl Menu {
     pub fn key(&mut self, key: Key) -> Reply {
         if !self.open {
             return match key {
-                Key::Down | Key::Enter | Key::Space => self.open_first(),
+                Key::Down => self.open_first(),
+                // With a focus in the reply, an app keeps the key from the page, where it would press the button once more.
+                Key::Enter | Key::Space => self.toggle(),
                 Key::Up => self.open_last(),
                 _ => Reply::default(),
             };

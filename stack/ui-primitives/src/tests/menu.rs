@@ -10,10 +10,10 @@ fn menu() -> Menu {
 #[test]
 fn the_list_does_not_take_the_focus_from_the_button() {
     let mut menu = menu();
-    menu.toggle();
+    assert_eq!(menu.toggle(), Reply::focus(Target::Item(0)), "with an item to choose, the item has the focus");
     let view = menu.view("File").unwrap();
     assert_eq!(attr(&view, &vec![1], "data-ui-keep-focus").as_deref(), Some(""), "the list");
-    assert_eq!(attr(&view, &vec![0], "data-ui-keep-focus"), None, "a click focuses the button");
+    assert_eq!(attr(&view, &vec![0], "data-ui-keep-focus"), None, "an app marks the button if it closes the menu on a focus-out");
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn the_tree_has_a_button_a_menu_and_its_items() {
 #[test]
 fn a_menu_with_no_enabled_item_still_closes_with_escape_tab_and_the_button() {
     let mut menu = Menu::new("edit", &[("Cut", true), ("Copy", true)]);
-    assert_eq!(menu.toggle(), Reply::default(), "focus stays on the button");
+    assert_eq!(menu.toggle(), Reply::focus(Target::Trigger), "no item to choose: the button has the focus");
     assert!(menu.is_open(), "it opens, so its disabled items are announced");
     let open = menu.view("Edit").unwrap();
     assert_eq!(role_attr(&open, Role::Button, "aria-expanded").as_deref(), Some("true"));
@@ -88,7 +88,9 @@ fn a_menu_with_no_enabled_item_still_closes_with_escape_tab_and_the_button() {
     menu.key(Key::Down);
     menu.key(Key::Tab);
     assert!(!menu.is_open(), "Tab closes it");
-    menu.key(Key::Enter);
+    assert_eq!(menu.key(Key::Enter), Reply::focus(Target::Trigger), "the app keeps this key from the page");
+    assert!(menu.is_open());
     assert_eq!(menu.key(Key::Enter), Reply::focus(Target::Trigger), "the button has focus, so pressing it again closes");
     assert!(!menu.is_open());
+    assert_eq!(menu.key(Key::Space), Reply::focus(Target::Trigger), "and Space as Enter");
 }
