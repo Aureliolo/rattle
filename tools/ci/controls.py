@@ -3075,6 +3075,33 @@ def apply(base, rel, old, new):
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+# The advice after a call with a `&mut` argument reads signatures from code alone.
+_CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
+CONTROLS += [
+    (_CARGO_RATTLE, "sources = [_blank(text, antt=True) for _, text in _package_sources(folder)]", "sources = [text for _, text in _package_sources(folder)]",
+     "test_advice_after_call.Advice", ("test_a_signature_in_a_line_comment_is_not_read",
+                                       "test_a_signature_in_a_nested_block_comment_is_not_read",
+                                       "test_a_signature_in_a_string_is_not_read")),
+    # A call in a nested comment is read as code.
+    (_CARGO_RATTLE, "        code = _blank(text, antt=True)\n        for pattern in",
+     "        code = re.sub(r'/\\*.*?\\*/', '', text, flags=re.S)\n        for pattern in",
+     "test_advice_literal_order.Advice", ("test_a_call_in_a_nested_block_comment_gets_no_line",
+                                              "test_a_suffix_a_name_or_a_users_own_min_gets_no_line")),
+    # A function of another module is taken for the dialect's.
+    (_CARGO_RATTLE, r'(?<![\w.:])(?<!fn )(?:(?:(?:core', r'(?<![\w.])(?<!fn )(?:(?:(?:core',
+     "test_advice_literal_order.Advice", "test_a_suffix_a_name_or_a_users_own_min_gets_no_line"),
+    # The first name wins where the functions disagree.
+    (_CARGO_RATTLE, "        if len(found) == 1:\n            arguments = next(iter(found))", "        if found:\n            arguments = min(found)",
+     "test_advice_after_call.Advice", "test_two_functions_that_name_the_argument_differently_give_no_name"),
+    # Two functions that agree count as two that don't.
+    (_CARGO_RATTLE, "found = set().union(*(_mut_arguments(code, name) for code in sources))",
+     "found = [a for code in sources for a in _mut_arguments(code, name)]",
+     "test_advice_after_call.Advice", "test_two_functions_that_agree_give_the_name"),
+    # A bracket inside the parameter list ends it.
+    (_CARGO_RATTLE, '            if not depth:\n                break', '            if c == ")":\n                break',
+     "test_advice_after_call.Advice", "test_an_argument_after_a_type_in_brackets_is_found"),
+]
+
 # Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
 FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release",
            "tools/ci", "stack/cargo-rattle/tests")
