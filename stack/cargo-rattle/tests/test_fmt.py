@@ -509,6 +509,38 @@ class RealFormatter(unittest.TestCase):
         return subprocess.run([sys.executable, str(cargo_rattle_path()), "fmt", "--compiler", FOLDER, *argv],
                               cwd=folder, input=data, capture_output=True)
 
+    def test_leading_mark_survives_all_three_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "marked.rt"
+            messy = b"\xef\xbb\xbffn  main( ){ }\r\n"
+            path.write_bytes(messy)
+            check = self.cargo(tmp, "--check", path.name)
+            self.assertEqual((check.returncode, check.stdout.split()), (1, [b"marked.rt"]), check.stderr)
+            self.assertEqual(path.read_bytes(), messy)
+            expected = b"\xef\xbb\xbffn main() {}\r\n"
+            stdin = self.cargo(tmp, "--stdin", data=messy)
+            self.assertEqual((stdin.returncode, stdin.stdout), (0, expected), stdin.stderr)
+            done = self.cargo(tmp, path.name)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(path.read_bytes(), expected)
+            self.assertEqual(self.cargo(tmp, "--check", path.name).returncode, 0)
+
+    def test_syntax_errors_use_source_columns_and_the_compilers_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for text, message in [
+                ("fn main() {\n    let x = ;\n}\n", "line 2, column 13: expected an expression"),
+                ("\ufefffn main() { /*é*/ let x = ; }", "line 1, column 27: expected an expression"),
+                ("\ufeff\ufefffn main() {}", "line 1, column 1: no token starts with this character"),
+                ("fn main() =", "line 1, column 11: expected `{`"),
+            ]:
+                with self.subTest(text=text):
+                    path = Path(tmp) / "wrong.rt"
+                    path.write_bytes(text.encode())
+                    done = self.cargo(tmp, path.name)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn("error: wrong.rt: " + message, done.stderr.decode())
+                    self.assertEqual(path.read_bytes(), text.encode())
+
     def test_messy_neat_crlf_and_broken(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -528,7 +560,7 @@ class RealFormatter(unittest.TestCase):
             self.assertEqual((tmp / "crlf.rt").read_bytes(), neat.replace(b"\n", b"\r\n"))
             self.assertEqual((tmp / "broken.rt").read_bytes(), b"fn main( {\n  let x = ;\n}\n")
             self.assertEqual((tmp / "mixed.rt").read_bytes(), b"fn  a() {}\r\nfn b() {}\n")
-            self.assertIn(b"error: broken.rt: line 1: syntax error", done.stderr)
+            self.assertIn(b"error: broken.rt: line 1, column ", done.stderr)
             self.assertIn(b"error: mixed.rt: its line ends are mixed", done.stderr)
             again = self.cargo(tmp, "--check", "a.rt", "crlf.rt")
             self.assertEqual((again.returncode, again.stdout, again.stderr), (0, b"", b""))

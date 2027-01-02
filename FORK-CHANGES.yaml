@@ -1405,6 +1405,10 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`object -O3 --target x86_64-windows` makes its workers for Windows (#294); on Windows, the error that says O3 has no room for its tables says what to do there (#313)"}
   - {"path": "rattle/tools/format/src/lib.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
   - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
+  - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "Preserve a byte order mark and use the parser\u2019s error with its line and column (#1634, #1635)"}
+  - {"path": "rattle/tools/format/README.md", "change": "edited", "why": "Describe how a leading byte order mark is treated (#1634)"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "Use the syntax crate\u2019s error wording (#1635)"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "Share the existing error text between the compiler and formatter (#1635)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
   - {"path": "rattle/library/alloc/specs/Retaining.antt", "change": "edited", "why": "Describe the comparisons and writes of Vec::dedup_by (#17)"}
