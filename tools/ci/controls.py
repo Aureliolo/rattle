@@ -3038,6 +3038,15 @@ COPY.append("tools/incremental")    # test_red.py gives red.py's arguments to th
 COPY.append("rattle/tests/programs/library_variants.sh")    # test_variant_edits.py runs its `refuses`
 # test_bazel_select.py asks that what the selection's queries name is there
 COPY += ["rattle/tests/defs.bzl", "rattle/tests/errors/BUILD.bazel", "rattle/tests/language/aligned/BUILD.bazel"]
+# --- the shards of nightly-fuzz.yml with main's compiler
+for rel, old, new, module, test in (
+        (CI + "free_night.py", " + (MAIN_OFFSET if main else 0)\n    out", "\n    out",
+         "test_free_night", "test_its_seeds_are_never_those_of_the_release"),
+        (CI + "free_night.py", '(1 if main else 2) + ["success"]', '2 + ["success"]',
+         "test_free_night", "test_a_night_that_gave_way_is_green_and_one_where_no_shard_reported_is_not"),
+        (".github/workflows/nightly-fuzz.yml", "compiler-key: ${{ steps.compiler.outputs.key }}", 'compiler-key: ""',
+         "test_free_night", "test_the_job_takes_the_compiler_of_exactly_this_commit_and_runs_for_main_only")):
+    CONTROLS.append((rel, old, new, module, test))
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]
