@@ -57,8 +57,7 @@ impl FromIterator<BoxStr> for String {
     }
 }
 
-/// Rust also collects a `Box<str>` from `char`s, `&char`s, `&str`s and `Box<str>`s. Those impls would have to be in
-/// `alloc`, the crate of `BoxStr`, which has no `String` to collect into.
+/// The items defined in `std` can go through `String`; `alloc` collects the other forms directly.
 macro_rules! collected_from {
     ($($Item:ty),*) => {$(
         impl<'a> FromIterator<$Item> for BoxStr {

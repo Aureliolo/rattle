@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2027.
 // SPDX-License-Identifier: Apache-2.0
 
 //! Text on the heap.
 
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
+use core::iter::FromIterator;
 use core::marker::Model;
 use core::ops::DerefStr;
 use core::option::ToTarget;
@@ -135,6 +137,52 @@ impl Ord for BoxStr {
 }
 
 // ---- Conversions
+
+// `String` lives in `std`. Keep the same invariant as we append here, so sealing
+// the buffer into a box takes neither another UTF-8 scan nor a copy into a String.
+#[derive(Drop)]
+struct Text {
+    bytes: Vec<u8>,
+    ghost is_utf8: { specs.str.is_utf8 bytes ≡ true },
+}
+
+impl Text {
+    fn push_str(&mut self, text: &str)
+        ensures { self.new.bytes ≡ self.old.bytes ++ text.now }
+    {
+        Vec::extend_from_bytes(&mut self.bytes, text.as_bytes());
+    }
+
+    fn finish(self) -> BoxStr
+        ensures { result ≡ self.bytes }
+    {
+        BoxStr { bytes: self.bytes.into_boxed_slice() }
+    }
+}
+
+macro_rules! collect_text {
+    ($Item:ty, $item:ident => $text:expr) => {
+        impl<'a> FromIterator<$Item> for BoxStr {
+            #[partial]
+            fn from_iter<I>(items: I) -> BoxStr
+            where
+                I: IntoIterator<Item = $Item> + Drop,
+                I::IntoIter: Drop,
+            {
+                let mut joined = Text { bytes: Vec::new() };
+                for $item in items {
+                    joined.push_str($text);
+                }
+                joined.finish()
+            }
+        }
+    };
+}
+
+collect_text!(char, c => c.encode_utf8(&mut [0; 4]));
+collect_text!(&'a char, c => (*c).encode_utf8(&mut [0; 4]));
+collect_text!(&'a str, s => s);
+collect_text!(BoxStr, s => s.as_ref());
 
 impl From<&str> for BoxStr {
     ghost from_gives = { λ text boxed. boxed ≡ text.now };

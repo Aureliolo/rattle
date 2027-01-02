@@ -1689,6 +1689,8 @@ files:
   - {"path": "rattle/library/std/tests/collections/elements/src/vectors.rt", "change": "edited", "why": "Check pop_if with a writing predicate and an empty vector (#17)"}
   - {"path": "rattle/tests/programs/library_variants.sh", "change": "edited", "why": "Check the pop_if writeback answer and the allocator-generic indexing answers in the Vec mutations (#17)"}
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the proof of the shared empty Vec constructor (#448)"}
+  - {"path": "rattle/library/alloc/src/boxed/text.rt", "change": "edited", "why": "Collect UTF-8 text and characters into a BoxStr (#1623)"}
+  - {"path": "rattle/library/alloc/proofs/Boxed/Slices.antt", "change": "edited", "why": "Appending a str preserves the builder\u2019s UTF-8 invariant (#1623)"}
   - {"path": "rattle/library/arena/tests/vector/src/main.rt", "change": "edited", "why": "Prove generic construction and indexing on vectors allocated in an arena (#448)"}
   - {"path": "rattle/library/third_party/rust/core/src/alloc/layout.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/core/src/cell/ref_cell.rt", "change": "edited", "why": "More methods are const, as in Rust; specify replacement and guard projection results (#17)"}
