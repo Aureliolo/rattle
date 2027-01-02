@@ -1679,9 +1679,11 @@ CONTROLS = [
      'test_starter', 'test_a_command_that_needs_no_network_and_no_archive_imports_nothing_for_them'),
     # --- a beginner's messages: the command for an old Python, and files that are not UTF-8
     ("stack/cargo-rattle/cargo-rattle", "    here = os.path.abspath(sys.argv[0])\n", '    here = "cargo-rattle"\n',
-     'test_python_version', 'test_the_command_works_from_another_folder_and_with_a_space_in_the_path'),
+     'test_python_version', ('test_the_command_works_from_another_folder_and_with_a_space_in_the_path',
+                             'test_the_command_for_an_old_python_is_one_that_a_shell_reads_back_as_the_same_file')),
     ("stack/cargo-rattle/starter.py", "    here = os.path.abspath(sys.argv[0])\n", '    here = "cargo-rattle"\n',
-     'test_python_version', 'test_the_command_works_from_another_folder_and_with_a_space_in_the_path'),
+     'test_python_version', ('test_the_command_works_from_another_folder_and_with_a_space_in_the_path',
+                             'test_the_command_for_an_old_python_is_one_that_a_shell_reads_back_as_the_same_file')),
     ("stack/cargo-rattle/cargo-rattle", '    if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):\n        raise ValueError(_UTF16)\n', "",
      'test_utf16_words', 'test_a_manifest_in_utf16_says_how_it_got_so'),
     ("stack/cargo-rattle/cargo-rattle", '        raise ValueError("it is not UTF-8 text: save it as UTF-8, then run this again") from None\n', "        raise\n",
