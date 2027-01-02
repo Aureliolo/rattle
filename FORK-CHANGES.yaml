@@ -252,6 +252,8 @@ files:
   - {"path": "rattle/compiler/types/src/lang.rt", "change": "edited", "why": "The lang item `Win64Fn`, 172, \"win64_fn\" (#294)"}
   - {"path": "rattle/library/core/src/ffi/function.rt", "change": "edited", "why": "The struct `Win64Fn` (#294)"}
   - {"path": "rattle/library/core/src/ffi.rt", "change": "edited", "why": "`#![allow(non_camel_case_types)]`: the C types have C's names (#1536)"}
+  - {"path": "rattle/compiler/resolve/tests/loader/BUILD.bazel", "change": "edited", "why": "The loader depends on `//compiler/syntax/expand:expansion` (#1536)"}
+  - {"path": "rattle/compiler/resolve/tests/loader/src/lib.rt", "change": "edited", "why": "`parsed` erases what the compiler erases, so that `core`'s `allow` is no unknown attribute in tests (#1536)"}
   - {"path": "rattle/third_party/rust/compiler/resolve/src/scope/ty.rt", "change": "edited", "why": "Build `Win64Fn<fn(..)>` for `extern \"win64\" fn(..)` (#294); refuse an associated constant where a const argument is expected (#6)"}
   - {"path": "rattle/compiler/typeck/src/message.rt", "change": "edited", "why": "`extern \"win64\" fn(..)` in the names of types (#294); A constant can't name a `static mut` (#227)"}
   - {"path": "rattle/compiler/types/proofs/Answers/Item/Signature.antt", "change": "edited", "why": "The hand proofs of `Signature`'s decode and encode have one more step, for the new `is_win64` field (#294)"}
