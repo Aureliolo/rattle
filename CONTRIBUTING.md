@@ -130,8 +130,8 @@ A pull request has three required checks: `ci-ok`, `description`, which reads th
 
 Building the Rattle compiler takes hours, and most first changes don't need it. This is what you can run with less, and what each needs. I ran each of these.
 
-Open a Codespace or use **Dev Containers: Reopen in Container** for Git, Python, Rust and Node.js with full history.
-Run `python3 tools/check.py --quick` or `stack/test.sh` there. The container does not build the Rattle compiler.
+With the [Dev Container CLI](https://containers.dev/implementors/reference/), run `devcontainer up --workspace-folder .` at the repository root.
+Run `devcontainer exec --workspace-folder . python3 tools/check.py --quick` or use `stack/test.sh` in place of the Python command.
 
 | You change | Run | You need |
 |---|---|---|
