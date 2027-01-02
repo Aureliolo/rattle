@@ -119,7 +119,7 @@ stack/test.sh http
 python3 stack/http/heads.py --write    # then: antt check examples/http/grammar/src, from rattle/
 ```
 
-`stack/rattle.sh` runs the same tests with the Rattle compiler, from the root [`test_root.rs`](test_root.rs). Rattle's `include_str!` reads nothing outside the folder of the crate's root, and the texts in `chunked/` and `framing/` are outside `src/`. So a new module goes in both `src/lib.rs` and `test_root.rs`; the test `the_two_roots_have_the_same_modules` fails if they differ.
+`stack/rattle.sh` runs these tests with the Rattle compiler too, all but the ones that hold `chunked.rs` and `request.rs` to their proved texts (`chunked::proved` and `request::proved`). Those run with rustc only: Rattle's `include_str!` reads nothing outside the folder of the crate's root, and the texts in `chunked/` and `framing/` are outside `src/`.
 
 ## Request framing
 
