@@ -47,7 +47,7 @@ class ReleaseExamples(unittest.TestCase):
                 self.assertEqual(ast.literal_eval(select.args[0])["//conditions:default"], label)
                 label = f"//examples/{project}:{name}"
             labels[name] = label
-        self.assertTrue(programs.issubset(crates))
+        self.assertTrue(programs.union(aliases).issubset(crates))
         for name, crate in crates.items():
             with self.subTest(project=project, crate=name):
                 kind, fields = rule(folders[name], name)
@@ -57,11 +57,20 @@ class ReleaseExamples(unittest.TestCase):
                 self.assertEqual(crate.get("const_eval", False),
                                  ast.literal_eval(fields["const_eval"]) if "const_eval" in fields else False)
 
+    def check_default(self, project, flag, expected):
+        # choice.bzl takes the first value without --define. If another value
+        # comes first, a config_setting may win over //conditions:default.
+        kind, fields = rule(RATTLE / "examples" / project, flag)
+        self.assertEqual(kind, "choice")
+        self.assertEqual(ast.literal_eval(fields["values"])[0], expected, flag)
+
     def test_compressor_and_decompressor(self):
+        self.check_default("zlib", "variant", "faster")
         self.compare("zlib", {"compress", "decompress"}, {"codec"})
 
     def test_compiler(self):
         self.compare("exprc", {"cli"})
 
     def test_renderer_and_claim(self):
+        self.check_default("ray_tracer", "kernel", "avx2")
         self.compare("ray_tracer", {"demo", "claim"}, {"width", "machine"})

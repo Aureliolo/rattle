@@ -14,7 +14,8 @@ The `demo` binary is a driver with no contract around the verified renderer; [`c
 ## With a release
 
 Use a full checkout on x86-64 Linux with the compiler and proof kit from the same release
-(tested with Preview 4). Run from the repository root. Several sources and proofs are links
+(tested with Preview 4 and 0.1.0). Run from the repository root. If Cargo is not installed, use
+`cargo-rattle` in place of `cargo rattle`. Several sources and proofs are links
 into `third_party`. The release manifest describes a copy with those files inside it and selects
 the default AVX2 width and machine, not the AVX-512 variant.
 

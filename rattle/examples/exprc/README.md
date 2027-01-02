@@ -10,7 +10,8 @@ chmod +x program && ./program  # prints -21
 
 ## With a release
 
-With Preview 4, run this from a checkout of the repository, on x86-64 Linux:
+With Preview 4 or 0.1.0, run this from a checkout of the repository on x86-64 Linux.
+If Cargo is not installed, use `cargo-rattle` in place of `cargo rattle`.
 
 ```sh
 cd rattle/examples/exprc

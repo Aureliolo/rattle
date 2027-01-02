@@ -10,7 +10,8 @@ echo hello | bazel-bin/examples/zlib/compress/compress | bazel-bin/examples/zlib
 ## With a release
 
 Use a full checkout on x86-64 Linux with the compiler and proof kit from the same release
-(tested with Preview 4). Run from the repository root. The default `faster` codec is selected.
+(tested with Preview 4 and 0.1.0). Run from the repository root. The default `faster` codec is selected.
+If Cargo is not installed, use `cargo-rattle` in place of `cargo rattle`.
 Some files are links into `third_party`, outside the package. Copy their contents, including the
 Adler-32 crate, to a fresh folder. The release manifest is for this copy, not the checkout.
 
