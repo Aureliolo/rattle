@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2027.
 // SPDX-License-Identifier: Apache-2.0
 
 //! What a proof can learn from the methods of characters, text and strings.
@@ -274,6 +275,20 @@ fn renamed(text: &mut String)
     ensures { text.new ≡ [ 0x61 ] ++ drop 2 text.old }
 {
     text.replace_range(..2, "a");
+}
+
+#[partial]
+fn insert_char(text: &mut String, at: usize)
+    ensures { specs.str.IsBoundary text.old at }
+{
+    text.insert(at, 'é');
+}
+
+#[partial]
+fn insert_text(text: &mut String, at: usize, part: &str)
+    ensures { specs.str.IsBoundary text.old at }
+{
+    text.insert_str(at, part);
 }
 
 fn emptied(text: &mut String) -> Option<char>
