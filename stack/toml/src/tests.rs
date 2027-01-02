@@ -485,7 +485,8 @@ fn bad_date_times_are_refused() {
     bad_why("a = 1979-13-01", "bad date-time");
     bad_why("a = 2019-02-29", "bad date-time");  // not a leap year
     bad_why("a = 1979-05-27T25:00:00", "bad date-time");
-    bad_why("a = 07:32", "bad date-time");
+    bad_why("a = 07:32:", "bad date-time");
+    bad_why("a = 07:32.5", "bad date-time");
     bad_why("a = 1979-05-27T07:32:00+25:00", "bad date-time");
     bad_why("a = 1979-5-27", "bad date-time");
 }
@@ -496,8 +497,9 @@ fn structure_edges_are_refused() {
     bad_why("[a..b]", "expected a key");
     bad_why("a. = 1", "expected a key");
     bad_why("a = 1 2", "expected a newline or a comment");
-    bad_why("a = { b = 1, }", "trailing comma in inline table");
-    bad_why("a = {\n b = 1 }", "expected a key");  // a newline in an inline table
+    bad_why("a = { b = 1\n c = 2 }", "expected , or }");
+    bad_why("a = { , }", "expected a key");
+    bad_why("a = { b = 1,, }", "expected a key");
     bad_why("a = [1 2]", "expected , or ]");
     bad_why("a = ", "expected a value");
     bad_why("a = 1\rb = 2", "bare carriage return");
@@ -739,4 +741,26 @@ fn a_list_of_strings_is_read_and_anything_else_there_is_an_error_that_names_the_
     assert_eq!(doc.get_strings("no"), Ok(None));
     assert_eq!(doc.get_strings("mixed").unwrap_err().to_string(), "`mixed`: item 2 is not a string");
     assert_eq!(doc.get_strings("plain").unwrap_err().to_string(), "`plain` is not a list of strings");
+}
+
+#[test]
+fn toml_1_1_escapes_inline_tables_and_optional_seconds_are_read() {
+    let doc = ok("esc = \"\\e\\xE9\"\n\
+        t = 07:32\n\
+        dt = 1979-05-27T07:32\n\
+        odt = 1979-05-27 07:32Z\n\
+        tbl = { # comment\n\
+          a = 1,\n\
+          b = 2, # trailing comma\n\
+        }\n");
+    assert_eq!(doc.get_str("esc"), Some("\u{1b}é"));
+    assert_eq!(doc.get_datetime("t"), Some("07:32"));
+    assert_eq!(doc.get_datetime("dt"), Some("1979-05-27T07:32"));
+    assert_eq!(doc.get_datetime("odt"), Some("1979-05-27 07:32Z"));
+    assert_eq!(doc.get_integer("tbl.a"), Some(1));
+    assert_eq!(doc.get_integer("tbl.b"), Some(2));
+    bad_why(r#"a = "\x""#, "bad escape");
+    bad_why(r#"a = "\x1""#, "bad escape");
+    bad_why(r#"a = "\xzz""#, "bad escape");
+    bad_why("a = {\n b\n = 1 }", "expected =");
 }

@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
-use toml::{parse, Value};
+use toml::{parse, Value, MAX_SIZE};
 
 fn main() -> ExitCode {
     match run() {
@@ -24,7 +24,11 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let mut input = Vec::new();
-    io::stdin().read_to_end(&mut input).map_err(|e| format!("stdin: {e}"))?;
+    let limit = (MAX_SIZE as u64).saturating_add(1);
+    io::stdin().take(limit).read_to_end(&mut input).map_err(|e| format!("stdin: {e}"))?;
+    if input.len() > MAX_SIZE {
+        return Err("input too large".to_string());
+    }
     let text = std::str::from_utf8(&input).map_err(|e| format!("utf8: {e}"))?;
     let doc = parse(text).map_err(|e| e.to_string())?;
     let mut out = String::new();
@@ -61,7 +65,7 @@ fn write_value(value: &Value, out: &mut String) {
             typed("float", &text, out);
         }
         Value::Boolean(b) => typed("bool", if *b { "true" } else { "false" }, out),
-        Value::Datetime(s) => typed(datetime_kind(s), s, out),
+        Value::Datetime(s) => typed(datetime_kind(s), &normalize_datetime(s), out),
         Value::Array(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -89,6 +93,26 @@ fn datetime_kind(s: &str) -> &'static str {
         (true, false, _) => "date-local",
         (false, true, _) => "time-local",
         _ => "datetime",
+    }
+}
+
+fn normalize_datetime(s: &str) -> String {
+    // `toml-test` expects `:00` when TOML 1.1 omits seconds; the library keeps
+    // the original text as written.
+    let time_at = if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+        if s.len() >= 16 && matches!(s.as_bytes()[10], b'T' | b't' | b' ') { 11 } else { return s.to_string() }
+    } else {
+        0
+    };
+    let tail = s.as_bytes();
+    if tail.len() >= time_at + 5 && tail[time_at + 2] == b':' && tail.get(time_at + 5) != Some(&b':') {
+        let mut out = String::with_capacity(s.len() + 3);
+        out.push_str(&s[..time_at + 5]);
+        out.push_str(":00");
+        out.push_str(&s[time_at + 5..]);
+        out
+    } else {
+        s.to_string()
     }
 }
 
