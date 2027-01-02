@@ -230,6 +230,7 @@ impl<'f> Server<'f> {
             }
             "textDocument/semanticTokens/full" => self.semantic_tokens(&params),
             "textDocument/hover" => self.hover(&params),
+            "textDocument/completion" => self.completion(&params),
             "textDocument/definition" => self.definition(&params),
             "textDocument/formatting" => self.formatting(&params),
             _ => Err((METHOD_NOT_FOUND, format!("no such method: {method}"))),
@@ -297,6 +298,7 @@ impl<'f> Server<'f> {
                 // `save` is what makes an editor send didSave at all
                 "textDocumentSync": {"openClose": true, "change": 1, "save": true},
                 "hoverProvider": true,
+                "completionProvider": {"triggerCharacters": ["."]},
                 "definitionProvider": true,
                 "documentFormattingProvider": true,
                 "semanticTokensProvider": {
@@ -534,6 +536,46 @@ impl<'f> Server<'f> {
             }
         }
         Ok(json!({"data": data}))
+    }
+
+    fn completion(&self, params: &Value) -> Result<Value, RpcError> {
+        let Some((doc, _)) = self.doc_or_none(params)? else {
+            return Ok(Value::Null);
+        };
+        let Some(at) = Self::offset(doc, params)? else {
+            return Ok(Value::Null);
+        };
+        let path = uri_to_path(params["textDocument"]["uri"].as_str().expect("it is open"));
+        let text = doc.index.text();
+        let result = self
+            .front_ends
+            .iter()
+            .find(|f| f.handles(&path, text))
+            .and_then(|f| f.complete(&path, text, at));
+        let Some((span, items)) = result else {
+            return Ok(Value::Null);
+        };
+        let range = doc.index.range_json(span.start as usize, span.end as usize);
+        let choices = items
+            .into_iter()
+            .map(|item| {
+                let kind = match item.kind {
+                    TokenKind::Variable | TokenKind::Binder => 6,
+                    TokenKind::Constructor => 4,
+                    TokenKind::Module => 9,
+                    TokenKind::Field | TokenKind::Projection => 5,
+                    TokenKind::DataType | TokenKind::Record => 22,
+                    _ => 3,
+                };
+                let mut choice = json!({"label": item.name, "kind": kind,
+                "textEdit": {"range": range, "newText": item.name}});
+                if let Some(detail) = item.detail {
+                    choice["detail"] = Value::String(detail);
+                }
+                choice
+            })
+            .collect();
+        Ok(Value::Array(choices))
     }
 
     fn hover(&mut self, params: &Value) -> Result<Value, RpcError> {

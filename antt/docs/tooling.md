@@ -10,7 +10,10 @@ server now answers for both of AnTT's file formats:
 - **`antt lsp`** (`crates/antt-lsp`) speaks LSP over stdio from the one binary: full-text
   document sync, diagnostics published on every open, change and reload (the file's errors, goals and
   warnings, each at its position, with its kind; of a core file, the first error), semantic tokens, hover, go-to-definition and
-  whole-document formatting.
+  whole-document formatting. In a surface clause body `textDocument/completion` offers names from the scope of a temporary
+  hole, with local types or signatures where available. After a module name and `.` it offers members. It replaces the
+  current word, not the qualifier. This does not edit the open file or publish diagnostics from the hole. There are no
+  suggestions where the front end cannot reach a goal or in the core text format.
   A document is analyzed again when its own text changes, or when it is saved with no edit since it was opened or last saved: that save is the explicit reload.
   Saving a document that has unsaved edits analyzes it again only when a file it read has changed on disk since the last edit, or one of the files named below has come or gone, because each edit was analyzed when it arrived.
   Such an analysis records types only for the declaration that was edited. A hover or jump in another declaration analyzes the document again for that one, and the last such analysis is kept. While what the cache does not hold takes long, all types are recorded at once. In the other declarations the labels of records and `open` lines are colored by their place, and a `_` that binds is not colored.

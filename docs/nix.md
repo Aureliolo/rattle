@@ -22,6 +22,14 @@ This package pins the Linux x86-64 compiler from `v0.1.0-preview.4` by the SHA-2
 
 Choosing this package means trusting the downloaded release compiler as well as the source build's normal inputs; the default package continues to build stage 1 with AnTT. The pinned release must still understand the current compiler sources. If it no longer does, this package fails and needs a compatible release; it does not silently choose a different seed or switch the default bootstrap.
 
+## Continuous integration
+
+The optional [Nix workflow](../.github/workflows/nix.yml) evaluates the flake and builds `rattle-from-release` with `--cores 4 --max-jobs 1` on an Ubuntu x86-64 runner. Automatic pull-request and main-push runs cover the flake, bootstrap, Cargo manifests and lockfile, toolchain and Bazel pins, Rust flags, and LLVM memory input and license. Compiler-only edits are covered by the existing compiler jobs; a weekly run on main checks the current tree with Nix regardless of paths, including root `LICENSE` and `NOTICE` changes, and the workflow can also run by hand. The bootstrap still compares stages 4 and 5, and the package runs its install check; the workflow also prints the installed compiler's version and checksum. It does not build the default AnTT-first package or replace the compiler's proof and test jobs.
+
+The job installs Ubuntu's `nix-bin` and `nix-setup-systemd` packages and enables flakes, the Nix command interface, and sandboxing in `/etc/nix/nix.conf`. It adds the runner to `nix-users` and explicitly activates that group with `sg` for flake evaluation and the build, since existing runner processes do not inherit newly added groups. No additional third-party Action or shared GitHub Nix store cache is used. Each run obtains dependencies from Nix's normal signed substitutes and builds the remaining inputs, so the job measures the release bootstrap without a restored project store cache.
+
+The job summary records elapsed seconds and exit status for the build and smoke check. Logs sample whole-runner memory and free disk space every 30 seconds, including before and after the build; these are capacity observations, not exact per-build peaks. `ci-ok` does not depend on this workflow while its hosted-runner time and resource use are being measured.
+
 ## Reusing AnTT
 
 Nix builds stage 0 separately as `antt-bootstrap` and passes its executable to the compiler bootstrap. Its inputs include the AnTT tree, the bootstrap scripts, the allocator crate under `rattle/bootstrap/image/for-antt` and its parent allocator and memory modules, the LLVM-derived memory implementation and license behind the memory symlink, the musl wrapper, the flags in `rattle/bazel/rust.bzl`, the pinned Rust toolchain, and the vendored Cargo dependencies. Its notices also use this smaller source set. A change confined to `rattle/compiler` therefore reuses AnTT; a change to those AnTT inputs rebuilds it.

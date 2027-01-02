@@ -142,9 +142,12 @@ struct Declared {
     name: Option<String>,
     kind: Type,
     constant: bool,
+    noreturn: bool,
 }
 
 pub struct Parser {
+    /// Whether `struct tag;` in a struct is a member without a name, as `-fms-extensions` has it.
+    has_tagged_members: bool,
     tokens: Vec<Placed>,
     at: usize,
     depth: usize,
@@ -161,7 +164,14 @@ const MAX_DEPTH: usize = 100;
 const MAX_SUFFIXES: usize = 100;
 
 pub fn read(source: &Source) -> Header {
+    read_with_tagged_members(source, false)
+}
+
+/// `read`, where `has_tagged_members` says whether `struct tag;` in a struct is a member without a name, as
+/// `-fms-extensions` has it.
+pub fn read_with_tagged_members(source: &Source, has_tagged_members: bool) -> Header {
     let mut parser = Parser {
+        has_tagged_members,
         tokens: source.tokens.clone(),
         at: 0,
         depth: 0,
@@ -193,7 +203,7 @@ pub fn read(source: &Source) -> Header {
 /// The value of a macro's tokens, or of an array's length.
 pub fn evaluate(tokens: Vec<Token>, header: Header) -> (Option<Value>, Header) {
     let tokens = tokens.into_iter().map(|token| Placed { token, file: 0, line: 0, packed: false }).collect();
-    let mut parser = Parser { tokens, at: 0, depth: 0, by_tag: BTreeMap::new(), seen: BTreeSet::new(), header };
+    let mut parser = Parser { has_tagged_members: false, tokens, at: 0, depth: 0, by_tag: BTreeMap::new(), seen: BTreeSet::new(), header };
     let value = parser.expression(0).ok().filter(|_| parser.at == parser.tokens.len());
     (value, parser.header)
 }
@@ -421,6 +431,7 @@ impl Parser {
         let mut found = Specifiers::default();
         let mut kind: Option<Type> = None;
         let mut words: Vec<String> = Vec::new();
+        let mut atomic = false;
         loop {
             self.attributes(&mut found.attributes)?;
             let Some(word) = self.word() else { break };
@@ -434,11 +445,13 @@ impl Parser {
                 "const" | "__const" | "__const__" => found.constant = true,
                 "_Thread_local" | "__thread" | "thread_local" => {}
                 "_Atomic" => {
+                    // `_Atomic(int)` is a whole type, and `_Atomic int` a qualified one.
                     self.at += 1;
                     if self.is("(") {
                         self.skip_group()?;
+                        kind = Some(Type::Void);
                     }
-                    kind = Some(Type::Refused("an `_Atomic` type".to_string()));
+                    atomic = true;
                     continue;
                 }
                 "_Alignas" | "alignas" => {
@@ -476,6 +489,7 @@ impl Parser {
             None if words.is_empty() => return Err(format!("expected a type, and found {}", self.found())),
             None => number_type(&words)?,
         };
+        let kind = if atomic { Type::Refused("an `_Atomic` type".to_string()) } else { kind };
         Ok((found, kind))
     }
 
@@ -580,8 +594,7 @@ impl Parser {
             }
             let (specifiers, base) = self.specifiers()?;
             let mut attributes = specifiers.attributes;
-            if self.is(";") {
-                // An anonymous struct or union, whose fields are used as the outer one's.
+            if self.is(";") && self.is_anonymous(&base) {
                 fields.push((None, base.clone()));
             }
             while !self.is(";") {
@@ -593,6 +606,9 @@ impl Parser {
                 self.attributes(&mut attributes)?;
                 if let Type::Refused(reason) = &field.kind {
                     refused.get_or_insert(reason.clone());
+                }
+                if self.is_unfinished(&field.kind) {
+                    refused.get_or_insert("a field whose type isn't defined before it".to_string());
                 }
                 fields.push((field.name, field.kind));
                 if !self.take(",") {
@@ -610,6 +626,24 @@ impl Parser {
         })
     }
 
+    /// Whether `kind;` in a struct is a struct or union whose fields are used as the outer one's.
+    /// C ignores one with a tag there, unless the compiler was told otherwise, and an enum only declares its constants.
+    fn is_anonymous(&self, kind: &Type) -> bool {
+        let Type::Tag(index) = self.header.resolve(kind) else { return false };
+        let tag = &self.header.tags[*index];
+        tag.kind != Kind::Enum && (tag.name.is_none() || self.has_tagged_members && tag.body != Body::Unknown)
+    }
+
+    /// Whether a value of this type would hold a struct or union that is only declared so far.
+    /// The struct that is being read is one, so none holds itself. (C takes an enum there only if its type is known.)
+    fn is_unfinished(&self, kind: &Type) -> bool {
+        match self.header.resolve(kind) {
+            Type::Array(of, _) => self.is_unfinished(of),
+            Type::Tag(index) => self.header.tags[*index].kind != Kind::Enum && self.header.tags[*index].body == Body::Unknown,
+            _ => false,
+        }
+    }
+
     fn constants(&mut self, of: Option<Type>) -> Result<Body, String> {
         self.expect("{")?;
         let mut names = Vec::new();
@@ -624,7 +658,9 @@ impl Parser {
             let Some(value) = next else { return Err(format!("the value of `{name}` is too large")) };
             self.header.constants.insert(name.clone(), value);
             names.push((name, value));
-            next = value::binary("+", value, Value::int(1)).or_else(|| Value::of(value.number + 1, false, true));
+            // One that would wrap or overflow gets the next wider type.
+            let more = value::binary("+", value, Value::int(1)).filter(|more| more.number > value.number);
+            next = more.or_else(|| Value::of(value.number + 1, false, true));
             if !self.take(",") && !self.is("}") {
                 return Err(format!("expected `,` or `}}`, and found {}", self.found()));
             }
@@ -659,6 +695,10 @@ impl Parser {
         let mut pointers = 0;
         loop {
             self.attributes(&mut attributes)?;
+            // After the `*` of a pointer to a function, it is that function which never returns.
+            if matches!(&kind, Type::Pointer { to, .. } if matches!(self.header.resolve(to), Type::Function(_))) {
+                attributes.noreturn = false;
+            }
             if self.take("*") {
                 pointers += 1;
                 if pointers > MAX_SUFFIXES {
@@ -746,14 +786,15 @@ impl Parser {
         if let Some(start) = inner {
             let end = self.at;
             self.at = start + 1;
-            let declared = self.declarator(kind, constant)?;
+            let mut declared = self.declarator(kind, constant)?;
             self.expect(")")?;
             self.at = end;
             self.depth -= 1;
+            declared.noreturn |= attributes.noreturn;
             return Ok(declared);
         }
         self.depth -= 1;
-        Ok(Declared { name, kind, constant })
+        Ok(Declared { name, kind, constant, noreturn: attributes.noreturn })
     }
 
     /// `(int count, ...)`, as a function whose result isn't known yet.
@@ -806,6 +847,7 @@ impl Parser {
         loop {
             let declared = self.declarator(base.clone(), specifiers.constant)?;
             let mut attributes = specifiers.attributes.clone();
+            attributes.noreturn |= declared.noreturn;
             let mut label = None;
             if self.word().is_some_and(|word| matches!(word.as_str(), "__asm__" | "__asm" | "asm")) {
                 self.at += 1;

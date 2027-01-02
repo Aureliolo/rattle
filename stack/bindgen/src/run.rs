@@ -165,6 +165,7 @@ pub fn generate(options: &Options) -> Result<write::Written, String> {
     }
     let text = String::from_utf8_lossy(&read.stdout).to_string();
     let source = lex::read(&text);
+    let tagged = options.compiler.iter().any(|word| word == "-fms-extensions" || word == "-fplan9-extensions");
     let wanted = |file: &str| file == options.header || options.allowlist.iter().any(|end| ends_with(file, end));
     for end in &options.allowlist {
         if !source.files.iter().any(|file| ends_with(file, end)) {
@@ -179,7 +180,7 @@ pub fn generate(options: &Options) -> Result<write::Written, String> {
         ));
     }
     let title = Path::new(&options.header).file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-    let written = write::module(&source, &wanted, &title);
+    let written = write::module_with_tagged_members(&source, &wanted, &title, tagged);
     check(&compiler, options, &written.check)?;
     Ok(written)
 }

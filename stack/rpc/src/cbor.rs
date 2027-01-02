@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! CBOR (RFC 8949) for `Value`s.
 //!
 //! Owns: writing and reading the subset of CBOR that a `Value` needs.
@@ -105,9 +108,6 @@ fn half(bits: u16) -> f64 {
 }
 
 fn read(reader: &mut Reader, depth: usize) -> Result<Value, Malformed> {
-    if depth > MAX_DEPTH {
-        return reader.fail("nested too deep");
-    }
     let start = reader.at;
     let initial = reader.byte()?;
     let (major, info) = (initial >> 5, initial & 0x1f);
@@ -121,6 +121,10 @@ fn read(reader: &mut Reader, depth: usize) -> Result<Value, Malformed> {
             27 => Ok(Value::Number(f64::from_bits(reader.uint(8)?))),
             _ => Err(Malformed { at: start, why: "a simple value with no Value" }),
         };
+    }
+    // Refused where json refuses it: the list too many, empty or not.
+    if matches!(major, 4 | 5) && depth == MAX_DEPTH {
+        return Err(Malformed { at: start, why: "nested too deep" });
     }
     let n = argument(reader, info)?;
     match major {

@@ -1,8 +1,11 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! `proxy`: the address parsing, the absolute-form request, `Proxy-Authorization`,
 //! `from_env` (its pure core is `from_vars`), and `send_via` and `open_via`
 //! against an in-process fake proxy.
 
-use crate::proxy::{from_vars, Proxy};
+use crate::proxy::{self, Proxy};
 use crate::request::Request;
 use crate::url::Url;
 use crate::{open_via, send, send_via, Error, Options};
@@ -168,6 +171,11 @@ fn without_a_proxy_the_request_is_unchanged() {
     assert_eq!(request.to_bytes(), request.write_to(None));
 }
 
+/// The proxy that `vars` name for `url`, when they can be read.
+fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
+    proxy::from_vars(url, vars).unwrap()
+}
+
 /// A fake environment holding `vars`, and no other variable.
 fn env(vars: &[(&str, &str)]) -> Vec<(String, String)> {
     vars.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
@@ -175,7 +183,7 @@ fn env(vars: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn http_proxy_and_no_proxy_choose_the_proxy() {
-    // `from_env` reads the environment through `from_vars`; the test gives
+    // `try_from_env` reads the environment through `from_vars`; the test gives
     // `from_vars` a fake environment, so no variable is ever set (setting one
     // is `unsafe` in edition 2024, and this crate uses no unsafe).
     let url = Url::parse("http://example.com/").unwrap();
@@ -221,9 +229,18 @@ fn http_proxy_and_no_proxy_choose_the_proxy() {
     // applies like the bare form.
     let scheme_proxy = from_vars(&url, &env(&[("http_proxy", "http://proxy.corp:3128")])).unwrap();
     assert_eq!((scheme_proxy.host(), scheme_proxy.port()), ("proxy.corp", 3128));
-    // An address that does not parse gives no proxy.
-    assert_eq!(from_vars(&url, &env(&[("http_proxy", "not an address")])), None);
-    assert_eq!(from_vars(&url, &env(&[("http_proxy", "https://proxy:8080")])), None);
+}
+
+#[test]
+fn a_proxy_that_cannot_be_read_is_an_error_and_not_a_direct_connection() {
+    for (name, url) in [("http_proxy", "http://example.com/"), ("https_proxy", "https://example.com/")] {
+        let url = Url::parse(url).unwrap();
+        for bad in ["not an address", "https://proxy:8080", "proxy", "u:%ff@proxy.corp:3128", "u:p@proxy"] {
+            assert!(matches!(proxy::from_vars(&url, &env(&[(name, bad)])), Err(Error::BadUrl(_))), "{name}={bad}");
+            // It does not apply to a host that `no_proxy` names, so nothing is wrong there.
+            assert_eq!(proxy::from_vars(&url, &env(&[(name, bad), ("no_proxy", "example.com")])), Ok(None));
+        }
+    }
 }
 
 #[test]
@@ -240,9 +257,7 @@ fn http_proxy_may_carry_the_user_and_password_of_the_proxy() {
     // The credentials stay with the proxy: the request to the target does not have them, and never the password in clear.
     let bytes = through("http://user:secret@proxy.corp:3128").unwrap();
     assert!(!format!("{bytes:?}").contains("secret"));
-    // Credentials that are not text give no proxy, as an address that does not parse does. A line break in them
-    // is only encoded: it cannot split the request. A plain address has no credentials.
-    assert_eq!(through("u:%ff@proxy.corp:3128"), None);
+    // A line break in the credentials is only encoded: it cannot split the request. A plain address has none.
     let split = through("u:a%0d%0aX-Evil:%20b@proxy.corp:3128").unwrap();
     assert!(split.authorization().unwrap().bytes().all(|b| b.is_ascii_alphanumeric() || b" +/=".contains(&b)));
     assert_eq!(through("proxy.corp:3128").unwrap().authorization(), None);
@@ -456,4 +471,11 @@ fn the_expect_continue_head_goes_over_the_wire_to_the_proxy_in_absolute_form() {
         received,
         "POST http://example.com/up HTTP/1.1\r\nHost: example.com\r\nExpect: 100-continue\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata"
     );
+}
+
+#[test]
+fn from_env_keeps_the_type_it_had() {
+    // Code written for 0.1.0 names this type. The checked form is a function of its own.
+    let _: fn(&Url) -> Option<Proxy> = proxy::from_env;
+    let _: fn(&Url) -> Result<Option<Proxy>, Error> = proxy::try_from_env;
 }
