@@ -5,8 +5,9 @@
 # translate.sh AENEAS WORK: translates the crate kernels/proved/kernel to Lean with the released Charon and Aeneas,
 # builds the result, and checks Level.lean over it. README.md says which versions, and what this shows.
 #
-# AENEAS is the unpacked release of Aeneas, which Lake builds its library in. WORK is a folder for everything else. The
-# first run gets Lean and Mathlib, some 8 GB. The checkout isn't changed.
+# AENEAS is the unpacked release of Aeneas, which Lake builds its library in. WORK is a folder for everything else: a
+# new or empty one, or that of an earlier run, whose results are deleted. The first run gets Lean and Mathlib, some 8 GB.
+# The checkout isn't changed.
 set -euo pipefail
 if [[ $# -ne 2 ]]; then
   echo "usage: translate.sh AENEAS WORK" >&2
@@ -15,7 +16,17 @@ fi
 HERE=$(cd "$(dirname "$0")" && pwd) ANTT=$(cd "$(dirname "$0")/../.." && pwd)
 AENEAS=$(cd "$1" && pwd)
 mkdir -p "$2"
-WORK=$(cd "$2" && pwd)
+WORK=$(cd "$2" && pwd -P)
+# What is deleted below is only ever what this script wrote.
+if [[ ! -e "$WORK/.proved-to-lean" && -n $(ls -A "$WORK") ]]; then
+  echo "translate.sh: $WORK holds other files: name a new folder, an empty one, or that of an earlier run" >&2
+  exit 2
+fi
+if [[ "$WORK/" == "$(cd "$ANTT" && pwd -P)"/* ]]; then
+  echo "translate.sh: $WORK is inside of what gets copied: name a folder outside of $ANTT" >&2
+  exit 2
+fi
+touch "$WORK/.proved-to-lean"
 TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$AENEAS/rust-toolchain")
 export RUSTUP_TOOLCHAIN=$TOOLCHAIN PATH="$AENEAS:$PATH"
 
@@ -36,9 +47,10 @@ echo "== lean"
 cp "$HERE/Level.lean" "$AENEAS/backends/lean/lean-toolchain" "$WORK/project/"
 sed "s|AENEAS|$AENEAS|" "$HERE/lakefile.toml" > "$WORK/project/lakefile.toml"
 cd "$WORK/project"
-if [[ ! -d .lake/packages/mathlib ]]; then
+if [[ ! -e "$WORK/.mathlib-is-here" ]]; then
   lake update
   lake exe cache get
+  touch "$WORK/.mathlib-is-here"
 fi
 lake build Kernel
 lake env lean Level.lean | tee "$WORK/level.log"
