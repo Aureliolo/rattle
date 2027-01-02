@@ -5,6 +5,10 @@ use crate::Error;
 use std::cmp::Ordering;
 use std::fmt;
 
+/// The most digits that a number read from text may have, leading zeroes not
+/// counted. Results of arithmetic are not held to it.
+pub const MAX_DIGITS: usize = 10_000;
+
 /// A signed integer of arbitrary length. Its base-ten digits are stored
 /// least significant first, each in 0..=9. Zero has no digits and no sign;
 /// every nonzero value ends in a nonzero digit.
@@ -32,7 +36,9 @@ impl BigInt {
     }
 
     /// Read ASCII decimal digits with an optional leading '+' or '-'.
-    /// Leading zeroes are accepted, but not whitespace or a bare sign.
+    /// Leading zeroes are accepted, but not whitespace or a bare sign. More
+    /// than `MAX_DIGITS` digits after them are refused: multiplication and
+    /// division take time with the square of the length.
     pub fn parse(text: &str) -> Result<Self, Error> {
         let bytes = text.as_bytes();
         let negative = bytes.first() == Some(&b'-');
@@ -40,13 +46,15 @@ impl BigInt {
         if start == bytes.len() {
             return Err(Error::InvalidNumber);
         }
-        let mut digits = Vec::new();
-        for &byte in bytes[start..].iter().rev() {
-            if !byte.is_ascii_digit() {
-                return Err(Error::InvalidNumber);
-            }
-            digits.push(byte - b'0');
+        let body = &bytes[start..];
+        if !body.iter().all(u8::is_ascii_digit) {
+            return Err(Error::InvalidNumber);
         }
+        let leading = body.iter().take_while(|&&byte| byte == b'0').count();
+        if body.len() - leading > MAX_DIGITS {
+            return Err(Error::TooManyDigits);
+        }
+        let digits = body[leading..].iter().rev().map(|&byte| byte - b'0').collect();
         Ok(Self::from_digits(negative, digits))
     }
 

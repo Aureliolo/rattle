@@ -8,7 +8,7 @@
 pub mod integer;
 pub mod decimal;
 
-pub use integer::BigInt;
+pub use integer::{BigInt, MAX_DIGITS};
 pub use decimal::{Decimal, Rounding, MAX_SCALE};
 
 /// Errors in number parsing or arithmetic.
@@ -17,6 +17,8 @@ pub enum Error {
     InvalidNumber,
     DivisionByZero,
     ScaleTooLarge,
+    /// Text with more than `MAX_DIGITS` digits.
+    TooManyDigits,
 }
 
 #[cfg(test)]

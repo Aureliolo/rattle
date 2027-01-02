@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::{BigInt, Decimal, Error, Rounding, MAX_SCALE};
+use crate::{BigInt, Decimal, Error, Rounding, MAX_DIGITS, MAX_SCALE};
 use std::cmp::Ordering;
 
 fn int(text: &str) -> BigInt {
@@ -196,4 +196,20 @@ fn decimal_scale_limits_are_errors_not_silent_rounding() {
     assert_eq!(dec("1").div(&dec("2"), usize::MAX, ToZero), Err(Error::ScaleTooLarge));
     let too_many = format!("0.{}", "0".repeat(MAX_SCALE + 1));
     assert_eq!(Decimal::parse(&too_many), Err(Error::ScaleTooLarge));
+}
+
+#[test]
+fn text_with_too_many_digits_is_refused() {
+    let most = "9".repeat(MAX_DIGITS);
+    assert_eq!(BigInt::parse(&most).unwrap().format(), most);
+    assert_eq!(Decimal::parse(&format!("-{most}")).unwrap().coefficient().format(), format!("-{most}"));
+    let over = "9".repeat(MAX_DIGITS + 1);
+    assert_eq!(BigInt::parse(&over), Err(Error::TooManyDigits));
+    assert_eq!(BigInt::parse(&format!("-{over}")), Err(Error::TooManyDigits));
+    assert_eq!(Decimal::parse(&format!("1.{most}")), Err(Error::TooManyDigits));
+    // Leading zeroes cost one pass and no room, so they are not counted.
+    let zeroes = "0".repeat(MAX_DIGITS);
+    assert_eq!(BigInt::parse(&format!("{zeroes}{most}")).unwrap().format(), most);
+    // A bad character is named as such, however long the text is.
+    assert_eq!(BigInt::parse(&format!("{over}x")), Err(Error::InvalidNumber));
 }

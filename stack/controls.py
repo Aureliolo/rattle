@@ -10923,6 +10923,9 @@ CONTROLS = [
     ("number", "number/src/decimal.rs",
      "quotient.is_odd()),", "!quotient.is_odd()),",
      ("decimal_rounding_distinguishes_ties_and_signs", "decimal_division_uses_the_full_remainder_and_requested_scale")),
+    ("number", "number/src/integer.rs",
+     "if body.len() - leading > MAX_DIGITS {", "if body.len() - leading > usize::MAX - 1 && MAX_DIGITS == 0 {",
+     "text_with_too_many_digits_is_refused"),
 ]
 
 

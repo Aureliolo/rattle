@@ -35,8 +35,12 @@ a call with fewer rounds. Division rounds once, using the full remainder.
 A zero divisor gives `Error::DivisionByZero`, including a decimal zero
 with a nonzero scale.
 
-A coefficient or integer is not bounded by a machine integer width. Memory
-and time still limit the digits that an application can use. The decimal
+A coefficient or integer is not bounded by a machine integer width. Text
+with more than `MAX_DIGITS = 10_000` digits, leading zeroes not counted,
+is refused with `Error::TooManyDigits`, so a stranger's text can't ask for
+more than about a second of multiplication or division. Results of
+arithmetic are not held to the limit: a caller that multiplies again and
+again has to bound that itself. The decimal
 fractional scale is explicitly bounded by `MAX_SCALE = 10_000`. Parsing,
 construction and operations that exceed it return `Error::ScaleTooLarge`;
 multiplication does not silently discard digits to fit it. Integers use
