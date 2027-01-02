@@ -37,11 +37,13 @@ fn check(path: &str) -> io::Result<u8> {
     // The position is still at the start.
     file.write(&[1])?;
 
+    // The umask decides the old mode. The new one differs in the group's read bit, so a change that is missing shows.
     let old = file.metadata()?;
+    let mode = if old.mode() & 0o040 == 0 { 0o640 } else { 0o600 };
     file.set_owner(None, Some(old.gid()))?;
-    file.set_mode(0o640)?;
+    file.set_mode(mode)?;
     let new = file.metadata()?;
-    if (new.mode() & 0o7777, new.uid(), new.gid()) != (0o640, old.uid(), old.gid()) {
+    if (new.mode() & 0o7777, new.uid(), new.gid()) != (mode, old.uid(), old.gid()) {
         return Ok(5);
     }
     file.close()?;
