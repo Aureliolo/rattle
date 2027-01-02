@@ -16,17 +16,28 @@ const PREFIXES = {
 // The parser's HTML integration points in SVG.
 const HOLDS_HTML = ["foreignObject", "desc", "title"];
 
+// A form has its fields under their names, before what every element has: `form.parentNode` is a field
+// called `parentNode`, and a walk up by it goes round for ever. So a node of the page is asked by the
+// browser's own members. One that only elements have needs an element.
+const member = (node, name) => Reflect.get(Element.prototype, name, node);
+const call = (node, name, ...given) => member(node, name).apply(node, given);
+const parentOf = node => member(node, "parentNode");
+const childrenOf = node => member(node, "childNodes");
+const isElement = node => member(node, "nodeType") === Node.ELEMENT_NODE;
+
 function childSpace(parent) {
-    return parent?.namespaceURI === SVG && !HOLDS_HTML.includes(parent.localName) ? SVG : null;
+    if (!parent || !isElement(parent)) return null;
+    return member(parent, "namespaceURI") === SVG && !HOLDS_HTML.includes(member(parent, "localName")) ? SVG : null;
 }
 
 // On an SVG node `xlink:href`, `xml:space` and `xmlns` live in their own
 // namespaces. On an HTML node the parser keeps them as plain names.
 function setAttr(node, name, value) {
     const prefix = name === "xmlns" ? name : name.split(":")[1] === undefined ? null : name.split(":")[0];
-    const space = node.namespaceURI === SVG && prefix && Object.hasOwn(PREFIXES, prefix) ? PREFIXES[prefix] : null;
-    if (space) node.setAttributeNS(space, name, value);
-    else node.setAttribute(name, value);
+    const svg = member(node, "namespaceURI") === SVG;
+    const space = svg && prefix && Object.hasOwn(PREFIXES, prefix) ? PREFIXES[prefix] : null;
+    if (space) call(node, "setAttributeNS", space, name, value);
+    else call(node, "setAttribute", name, value);
 }
 
 function build(doc, tree, space = null) {
@@ -35,20 +46,20 @@ function build(doc, tree, space = null) {
     const ns = tag === "svg" ? SVG : space;
     const node = ns ? doc.createElementNS(ns, tag) : doc.createElement(tag);
     for (const [name, value] of Object.entries(attrs)) setAttr(node, name, value);
-    for (const child of children) node.appendChild(build(doc, child, childSpace(node)));
+    for (const child of children) call(node, "appendChild", build(doc, child, childSpace(node)));
     return node;
 }
 
 function syncAttrs(node, attrs) {
     let changed = false;
-    for (const name of node.getAttributeNames()) {
+    for (const name of call(node, "getAttributeNames")) {
         if (!Object.hasOwn(attrs, name)) {
-            node.removeAttribute(name);
+            call(node, "removeAttribute", name);
             changed = true;
         }
     }
     for (const [name, value] of Object.entries(attrs)) {
-        if (node.getAttribute(name) !== value) {
+        if (call(node, "getAttribute", name) !== value) {
             setAttr(node, name, value);
             changed = true;
         }
@@ -57,17 +68,17 @@ function syncAttrs(node, attrs) {
 }
 
 function move(parent, from, to) {
-    const child = parent.childNodes[from];
+    const child = childrenOf(parent)[from];
     // The destination is measured after removing the source.
-    const before = parent.childNodes[to + (from < to ? 1 : 0)] ?? null;
-    if (parent.moveBefore) {
-        parent.moveBefore(child, before);
+    const before = childrenOf(parent)[to + (from < to ? 1 : 0)] ?? null;
+    if (member(parent, "moveBefore")) {
+        call(parent, "moveBefore", child, before);
     } else {
         // Older browsers blur the active element when reparenting it.
         // In a shadow tree the document only knows the outer host.
-        const focused = parent.getRootNode().activeElement;
-        const restore = child.contains(focused);
-        parent.insertBefore(child, before);
+        const focused = call(parent, "getRootNode").activeElement;
+        const restore = call(child, "contains", focused);
+        call(parent, "insertBefore", child, before);
         if (restore) focused.focus({preventScroll: true});
     }
 }
@@ -75,13 +86,13 @@ function move(parent, from, to) {
 // During replay a patch can reuse a node for a different field or
 // change an ancestor's input handler. Drop the draft before rebinding.
 function discardReboundEdits(node, attrs, pending) {
-    const changed = name => node.getAttribute(name) !== (attrs[name] ?? null);
+    const changed = name => call(node, "getAttribute", name) !== (attrs[name] ?? null);
     const different = pending.has(node) && (["id", "name", "form"].some(changed) ||
-        (node.localName === "input" && node.type !== (attrs.type || "text").toLowerCase()) ||
+        (member(node, "localName") === "input" && node.type !== (attrs.type || "text").toLowerCase()) ||
         (node.type === "radio" && changed("value")));
     if (!different && !changed("data-on-input")) return;
     for (const field of pending) {
-        if (!node.contains(field)) continue;
+        if (!call(node, "contains", field)) continue;
         pending.delete(field);
         if (field.hasAttribute("data-ui-field")) {
             syncField(field);
@@ -128,48 +139,49 @@ function syncField(field, pending, composing) {
 }
 
 function apply(host, [op, path, a, b], pending, composing) {
-    let node = host.firstChild;
+    let node = member(host, "firstChild");
     for (const index of path) {
         // The outer runtime owns the original children. Restore them if
         // this patch needs to descend into a nested app's host.
         active.get(node)?.();
-        node = node.childNodes[index];
+        node = childrenOf(node)[index];
     }
     if (!node) throw new Error("missing node at " + JSON.stringify(path));
     if (op === "insert" || op === "remove" || op === "move") active.get(node)?.();
     switch (op) {
         case "replace":
             release(node);
-            node.replaceWith(build(host.ownerDocument, a, childSpace(node.parentNode)));
+            call(parentOf(node), "replaceChild", build(host.ownerDocument, a, childSpace(parentOf(node))), node);
             break;
         case "text":
-            if (node.nodeType !== Node.TEXT_NODE) throw new Error("expected a text node");
+            if (member(node, "nodeType") !== Node.TEXT_NODE) throw new Error("expected a text node");
             node.data = a;
-            if (node.parentElement?.localName === "textarea") syncField(node.parentElement, pending, composing);
+            const box = member(node, "parentElement");
+            if (box && member(box, "localName") === "textarea") syncField(box, pending, composing);
             break;
         case "attrs": {
             if (pending?.size) discardReboundEdits(node, a, pending);
             // After an edit, changing the value attribute only changes the
             // default. An explicit new value should also reach the live input.
-            const updateValue = node.localName === "input" && Object.hasOwn(a, "value") &&
-                node.getAttribute("value") !== a.value && !pending?.has(node);
+            const updateValue = member(node, "localName") === "input" && Object.hasOwn(a, "value") &&
+                call(node, "getAttribute", "value") !== a.value && !pending?.has(node);
             syncAttrs(node, a);
             // Check the final type. Avoid resetting the cursor on input echoes.
-            if (node.localName === "option") syncField(node.parentElement, pending, composing);
-            else if (node.hasAttribute("data-ui-field")) syncField(node, pending, composing);
+            if (member(node, "localName") === "option") syncField(member(node, "parentElement"), pending, composing);
+            else if (call(node, "hasAttribute", "data-ui-field")) syncField(node, pending, composing);
             else if (updateValue && node.type !== "file" && node.value !== a.value) node.value = a.value;
             break;
         }
         case "insert":
-            if (a > node.childNodes.length) throw new Error("bad insertion index");
-            node.insertBefore(build(host.ownerDocument, b, childSpace(node)), node.childNodes[a] ?? null);
+            if (a > childrenOf(node).length) throw new Error("bad insertion index");
+            call(node, "insertBefore", build(host.ownerDocument, b, childSpace(node)), childrenOf(node)[a] ?? null);
             break;
         case "remove":
-            release(node.childNodes[a]);
-            node.childNodes[a].remove();
+            release(childrenOf(node)[a]);
+            call(node, "removeChild", childrenOf(node)[a]);
             break;
         case "move":
-            if (b >= node.childNodes.length) throw new Error("bad move index");
+            if (b >= childrenOf(node).length) throw new Error("bad move index");
             move(node, a, b);
             break;
         default:
@@ -183,7 +195,7 @@ const active = new WeakMap();
 function release(node) {
     const stop = active.get(node);
     if (stop) stop();
-    else for (const child of node.childNodes) release(child);
+    else for (const child of childrenOf(node)) release(child);
 }
 
 const events = ["click", "input", "submit", "keydown", "compositionstart", "compositionend"];
@@ -347,7 +359,8 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     const view = host.ownerDocument.defaultView;
     function languagesChanged() {
         sendLanguages();
-        host.firstElementChild?.dispatchEvent(new CustomEvent("languagechange", {detail: navigator.languages}));
+        const root = host.firstElementChild;
+        if (root) call(root, "dispatchEvent", new CustomEvent("languagechange", {detail: navigator.languages}));
     }
 
     // An attribute callback can fire before later moves in the same
@@ -358,10 +371,10 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         if (applying) return;
         // Selecting or dragging text starts at a text node, which has no
         // listeners.
-        const inText = event.target.nodeType === Node.TEXT_NODE && isTyped(event) && !events.includes(event.type);
-        const field = inText ? event.target.parentNode : event.target;
+        const inText = member(event.target, "nodeType") === Node.TEXT_NODE && isTyped(event) && !events.includes(event.type);
+        const field = inText ? parentOf(event.target) : event.target;
         if (event.type === "compositionstart") {
-            if (field.hasAttribute?.("data-ui-field")) composing.add(field);
+            if (isElement(field) && call(field, "hasAttribute", "data-ui-field")) composing.add(field);
             return;
         }
         if (event.type === "compositionend") {
@@ -381,7 +394,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     function handleSelection(event) {
         if (applying || event.target !== page || page.activeElement?.selectionStart != null) return;
         const node = page.getSelection()?.anchorNode;
-        deliver(event.type, node?.nodeType === Node.TEXT_NODE ? node.parentNode : node, event);
+        deliver(event.type, node && member(node, "nodeType") === Node.TEXT_NODE ? parentOf(node) : node, event);
     }
 
     // A custom event need not bubble, but every event passes its target's
@@ -447,13 +460,13 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         let handled = false;
         // event.target is retargeted at a shadow boundary. The component's
         // internal nodes have no indices in the app's tree.
-        for (let node = target; node !== host; node = node.parentNode) {
+        for (let node = target; node !== host; node = parentOf(node)) {
             if (!node || active.has(node)) return; // Event inside another mounted app.
-            if (node.nodeType !== Node.ELEMENT_NODE) return;
-            handled ||= names.some(name => node.hasAttribute("data-on-" + name));
-            const parent = node.parentNode;
+            if (!isElement(node)) return;
+            handled ||= names.some(name => call(node, "hasAttribute", "data-on-" + name));
+            const parent = parentOf(node);
             if (!parent) return;
-            if (parent !== host) path.push(Array.prototype.indexOf.call(parent.childNodes, node));
+            if (parent !== host) path.push(Array.prototype.indexOf.call(childrenOf(parent), node));
         }
         if (!handled) return;
         let emitted = [], scripts = [];
@@ -526,7 +539,8 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     const channels = new Map();
     function run(name, code) {
         const answer = detail => {
-            if (live) host.firstElementChild?.dispatchEvent(new CustomEvent(name, {detail}));
+            const root = live && host.firstElementChild;
+            if (root) call(root, "dispatchEvent", new CustomEvent(name, {detail}));
         };
         let receive = null;
         const waiting = [];
@@ -585,10 +599,10 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
         if (!hydrate) release(host);
-        for (let parent = host.parentNode; parent; parent = parent.parentNode) {
+        for (let parent = parentOf(host); parent; parent = parentOf(parent)) {
             if (active.has(parent)) {
                 if (hydrate) throw new Error("ui-web: hydration needs an independent host");
-                while (host.firstChild) saved.appendChild(host.firstChild);
+                while (member(host, "firstChild")) saved.appendChild(member(host, "firstChild"));
                 break;
             }
         }
@@ -602,7 +616,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         drain();
         if (first) listen(customNames(first, new Set()));
         else for (const node of host.querySelectorAll("*")) {
-            listen(customNames(Object.fromEntries(node.getAttributeNames().map(n => [n, ""])), new Set()));
+            listen(customNames(Object.fromEntries(call(node, "getAttributeNames").map(n => [n, ""])), new Set()));
         }
         // A handler can move or remove another edited field, or suggest a
         // default for it. Keep each draft until its own turn to dispatch.
