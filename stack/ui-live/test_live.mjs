@@ -254,9 +254,9 @@ function editing(kind) {
         getRootNode: () => ({activeElement: globalThis.__active ?? null}),
         addEventListener: (type, listener) => listeners.set(type, listener),
         removeEventListener() {},
-        contains: (node) => node?.parentNode?.parentNode === page,
+        contains: (node) => Boolean(node?.parentNode) && own(node.parentNode).parentNode === page,
         get firstChild() { return page.childNodes[0]; },
-        querySelectorAll: () => page.childNodes[0].childNodes,
+        querySelectorAll: () => own(page.childNodes[0]).childNodes,
         replaceChildren(root) {
             for (const old of page.childNodes ?? []) old.parentNode = null;
             page.childNodes = [root];
@@ -421,6 +421,37 @@ test("a form with fields called like the browser's own names holds up nothing", 
     input(field);
     assert.deepEqual(typed(), ["Ada", "Ada L"], "the next edit is sent as well");
     stop();
+});
+
+// A view whose form has a field called like each name that live.js asks a node by, so `form.parentNode` is
+// that field. The form listens for an edit too, and `row` is the handler around it.
+function named(row) {
+    const view = form("name", "A"), {root, field} = view;
+    let above = null;
+    root.real = {nodeType: 1, hasAttribute: (attribute) => attribute === "data-on-input", getAttribute: () => "form",
+        closest: () => root, parentElement: within(row), childNodes: [field], get parentNode() { return above; }};
+    for (const name of ["getAttribute", "hasAttribute", "closest", "nodeType", "parentElement", "parentNode", "childNodes"]) {
+        const called = {localName: "input", name, closest: () => null};
+        // The page still says where the form is: that is `above`.
+        Object.defineProperty(root, name, {get: () => called, set: (to) => { above = to; }});
+    }
+    field.parentElement = root;
+    return view;
+}
+
+test("a draft finds its field in a form with fields called like the browser's names, in its row alone", () => {
+    for (const [row, kept] of [["row:1", true], ["row:2", false]]) {
+        const {show, input, stop} = editing();
+        drop();
+        const old = show(named("row:1"), {session: "a", seq: 5});
+        drop();
+        old.value = "Ada";
+        input(old);
+        const field = show(named(row), {session: "a", seq: 5});
+        assert.equal(field.value, kept ? "Ada" : "A", row);
+        assert.deepEqual(typed(), kept ? ["Ada"] : [], row);
+        stop();
+    }
 });
 
 test("a draft goes into no other field", () => {
