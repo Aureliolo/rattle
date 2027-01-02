@@ -164,6 +164,7 @@ They are carried by the structure identity principle (`Sip`, above), and not pro
 - `Laws` (generated): the record `CoreNatLaws`, one field for each statement.
 - `Nat` (generated): `std`'s instance of that record, ONE `subst` along the path that `sip` gives, and each lemma exported under `std`'s name and signature. `from native.Nat use add_comm, le_trans, …`.
 - `Decide`: what is run and so is written by hand: the deciders, by the native comparison; the recursors.
+- `WellFounded`: `lt-wf_rel` for native `ℕ`, `measure` for a function into `ℕ`, and an example of Euclid's algorithm with `std.WellFounded.fix`.
 - `Fin`: the record of a number `val` below n, with the bound stored as a negation, so that two with one number are equal by `refl`; `Fin.mk`, `Fin.is_lt`, `Fin.zero`, `Fin.succ` and lemmas. The `Fin` of `Prim.Native.Nat` stores `i < n` and is another type.
 - `Numerals`: laws about small numerals, and the sets `unary_clauses`, `toward_suc`, `toward_numerals`, `bound` and `order`.
 - `OmegaExamples`: what `omega` proves.

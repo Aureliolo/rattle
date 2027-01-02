@@ -672,7 +672,10 @@ half (suc (suc n)) = suc (half n)
 
 For any other recursion, recurse on one more argument that bounds how deep the calls go (fuel).
 Or use well-founded recursion (`WellFounded.fix`, the `fix` of `std.WellFounded`).
-`WellFounded.measure` is over the unary numbers; for the native `<` prove `m < n → Acc ◌<◌ m` by recursion on `n`.
+`std.WellFounded.measure` uses unary numbers. For `Prim.Native.Nat`, import `lt-wf_rel` or `measure`
+from `native.WellFounded`. Use `lt-wf_rel.wf` for recursion on a number or `(measure size).wf` when
+`size` maps your input to a native number. See `gcd` in [native.WellFounded](../lib/native/src/WellFounded.antt):
+the recursive call is on a remainder, and `omega` proves that it is smaller than the nonzero divisor.
 Prove by `fix-eq`. At closed arguments `fix` runs by `refl` under the `unfolding` line that the refusal names.
 Recursion on an argument of type `Acc (length xs)` is refused as not structural: take `n`, `Acc n` and a bound `length xs ≤ n`.
 

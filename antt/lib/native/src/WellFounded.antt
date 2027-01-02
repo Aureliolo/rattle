@@ -1,0 +1,41 @@
+-- Copyright 2027 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Well-founded recursion on Prim.Native.Nat, alongside std.WellFounded.Nat for unary numbers.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌<◌
+from std.Path use refl, ◌≡◌
+from std.WellFounded use Acc, WellFoundedRelation, fix, fix_f, inv_image
+
+-- Recurse on the bound, not on the number whose accessibility we need.
+abbrev below : (bound n : ℕ) → n < bound → Acc ◌<◌ n
+below zero n h = absurd omega
+below (suc k) n h = Acc.intro n λ m p. below k m omega
+
+abbrev pub lt-wf_rel : WellFoundedRelation {0, 0} ℕ
+lt-wf_rel = record { rel = ◌<◌; wf = record { apply = λ n. below (suc n) n omega } }
+
+unfoldable pub measure {ℓ} : {α : Type ℓ} → (α → ℕ) → WellFoundedRelation {ℓ, 0} α
+unfolding inv_image
+measure size = inv_image size lt-wf_rel
+
+-- Euclid's algorithm without a fuel parameter. Only the second argument decreases.
+abbrev divisor : ℕ × ℕ → ℕ
+divisor p = p.1
+
+abbrev step : (p : ℕ × ℕ) → ((q : ℕ × ℕ) → divisor q < divisor p → ℕ) → ℕ
+step (a, zero) recur = a
+step (a, suc b) recur = recur (suc b, a % suc b) omega
+
+abbrev gcd : ℕ → ℕ → ℕ
+unfolding measure inv_image
+gcd a b = fix {C = λ _. ℕ} (measure divisor).wf step (a, b)
+
+example : gcd 48 18 ≡ 6
+unfolding fix fix_f measure inv_image std.WellFounded.InvImage.wf
+    std.WellFounded.InvImage.accessible
+example = refl
+
+at-zero : gcd 7 0 ≡ 7
+unfolding fix fix_f measure inv_image std.WellFounded.InvImage.wf
+    std.WellFounded.InvImage.accessible
+at-zero = refl
