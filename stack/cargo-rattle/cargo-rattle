@@ -734,11 +734,14 @@ def _there(path):
 
 
 def _walk_all(base):
-    """`os.walk` that stops at a folder it cannot list. `os.walk` alone leaves out what is in it, without a word."""
+    """`os.walk` that stops at a folder it cannot list, and goes by name. `os.walk` alone leaves out what is in such a
+    folder, without a word, and takes the order of the disk, so another disk could give another reason for a refusal."""
     def stop(error):
         if not isinstance(error, FileNotFoundError):  # a folder that a crate does not have
             die("cannot read %s: %s" % (error.filename, error.strerror or error))
-    return os.walk(base, onerror=stop)
+    for folder, folders, names in os.walk(base, onerror=stop):
+        folders.sort()
+        yield folder, folders, sorted(names)
 
 
 def _refuse_unreadable(path, error=None):
@@ -19688,7 +19691,8 @@ def _editor_files(base):
             raise error
 
     for parent, dirs, files in os.walk(base, onerror=stop):
-        yield parent, dirs, [name for name in files if not temporary(name)]
+        dirs.sort()
+        yield parent, dirs, sorted(name for name in files if not temporary(name))
 
 
 def _proof_inputs(folders, manifests):

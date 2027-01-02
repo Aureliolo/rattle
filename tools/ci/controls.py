@@ -2444,8 +2444,17 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "        os.stat(path)\n    except FileNotFoundError:\n", "        os.stat(path)\n    except OSError:\n",
      "test_disk_errors", ("test_a_manifest_that_the_disk_cannot_answer_for_is_not_made_up_from_rattle_toml",
                           "test_a_folder_of_a_crate_that_the_disk_cannot_answer_for_stops_prove")),
-    ("stack/cargo-rattle/cargo-rattle", "    return os.walk(base, onerror=stop)\n", "    return os.walk(base)\n",
+    ("stack/cargo-rattle/cargo-rattle", "in os.walk(base, onerror=stop):\n        folders.sort()\n", "in os.walk(base):\n        folders.sort()\n",
      "test_disk_errors", "test_a_folder_of_a_crate_that_cannot_be_listed_stops_prove"),
+    # --- which file of a crate `prove` refuses depends on the disk
+    ("stack/cargo-rattle/cargo-rattle", "        folders.sort()\n        yield folder, folders, sorted(names)\n", "        yield folder, folders, sorted(names)\n",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
+    ("stack/cargo-rattle/cargo-rattle", "yield folder, folders, sorted(names)\n", "yield folder, folders, names\n",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
+    ("stack/cargo-rattle/cargo-rattle", "        dirs.sort()\n        yield parent, dirs, sorted(name for", "        yield parent, dirs, sorted(name for",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
+    ("stack/cargo-rattle/cargo-rattle", "yield parent, dirs, sorted(name for name in files if not temporary(name))", "yield parent, dirs, [name for name in files if not temporary(name)]",
+     "test_prove_strays", "test_the_first_file_by_name_is_refused_on_every_disk"),
     # --- the note on ignored files is lost, or the folder's own settings choose a program that Git starts
     ("stack/cargo-rattle/cargo-rattle", "    if hidden:  # a file with a password", "    if False:  # a file with a password",
      "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started",
