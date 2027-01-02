@@ -130,8 +130,8 @@ fn null_bits_span_bytes_and_consume_no_value() {
 #[test]
 fn integer_widths_control_sign_extension_and_range() {
     for (code, width) in [(1, 1), (2, 2), (9, 4), (3, 4), (8, 8), (13, 2)] {
-        let signed = Column { code, unsigned: false, collation: 63 }.kind().unwrap();
-        let unsigned = Column { code, unsigned: true, collation: 63 }.kind().unwrap();
+        let signed = Column { code, unsigned: false, collation: 63, decimals: 0 }.kind().unwrap();
+        let unsigned = Column { code, unsigned: true, collation: 63, decimals: 0 }.kind().unwrap();
         let mut bytes = vec![0xff; width];
         let mut input = Packet(&bytes);
         assert_eq!(value(&mut input, true, &signed).unwrap(), Value::Int(-1));
@@ -144,9 +144,9 @@ fn integer_widths_control_sign_extension_and_range() {
         let max = if code == 9 { 0xff_ffff } else { u64::MAX >> (64 - width * 8) };
         assert_eq!(value(&mut Packet(&bytes), true, &unsigned).unwrap(), Value::UInt(max));
     }
-    let tiny = Column { code: 1, unsigned: false, collation: 63 }.kind().unwrap();
+    let tiny = Column { code: 1, unsigned: false, collation: 63, decimals: 0 }.kind().unwrap();
     assert!(row(b"\x03128", false, &[tiny]).is_err());
-    let big = Column { code: 8, unsigned: true, collation: 63 }.kind().unwrap();
+    let big = Column { code: 8, unsigned: true, collation: 63, decimals: 0 }.kind().unwrap();
     assert!(row(b"\x1418446744073709551616", false, &[big]).is_err());
 }
 
@@ -210,7 +210,7 @@ fn final_eof_is_required_and_an_error_after_rows_discards_them() {
     assert!(read(&mut reply(&[&[1], &field, EOF, MORE]), false).is_err());
     assert!(read(&mut reply(&[&[1], &field, EOF, &[0xfe, 0, 0, 0]]), false).is_err());
     assert!(read(&mut reply(&[&[1], &field, &[0xfe, 0, 0, 64, 0], END]), false).is_err());
-    assert!(read(&mut reply(&[&[1], &column("t", 10, 0, 63), EOF, END]), true).is_err());
+    assert!(read(&mut reply(&[&[1], &column("t", 14, 0, 63), EOF, END]), true).is_err());
     assert!(read(&mut reply(&[&[0xfb]]), false).is_err());
     assert!(read(&mut reply(&[&[1, 0]]), false).is_err());
 }
@@ -227,4 +227,82 @@ fn limits_apply_before_allocating_columns_rows_or_values() {
     assert!(check_row_count(MAX_ROWS + 1, 1).is_err());
     check_row_count(MAX_VALUES / MAX_COLUMNS, MAX_COLUMNS).unwrap();
     assert!(check_row_count(MAX_VALUES / MAX_COLUMNS + 1, MAX_COLUMNS).is_err());
+}
+
+fn temporal(code: u8, decimals: u8) -> Vec<u8> {
+    let mut bytes = column("t", code, 0x80, 63);
+    let at = bytes.len() - 3;
+    bytes[at] = decimals;
+    bytes
+}
+
+// The binary values are the examples of MySQL's "Binary Protocol Resultset" page, and the shorter
+// forms that it describes. The text values are the same moments as the server's text protocol
+// writes them.
+#[test]
+fn dates_and_times_read_the_same_in_both_protocols() {
+    let date = temporal(10, 0);
+    let datetime = temporal(12, 6);
+    let timestamp = temporal(7, 0);
+    let time = temporal(11, 6);
+    let expected: Vec<Value> = [
+        "2010-10-17", "2010-10-17 19:27:30.000001", "2010-10-17 19:27:30", "-2899:27:30.000001",
+    ]
+    .iter()
+    .map(|text| Value::Text((*text).to_owned()))
+    .collect();
+    let binary: &[u8] = &[
+        0, 0,
+        0x04, 0xda, 0x07, 0x0a, 0x11,
+        0x0b, 0xda, 0x07, 0x0a, 0x11, 0x13, 0x1b, 0x1e, 0x01, 0x00, 0x00, 0x00,
+        0x07, 0xda, 0x07, 0x0a, 0x11, 0x13, 0x1b, 0x1e,
+        0x0c, 0x01, 0x78, 0x00, 0x00, 0x00, 0x13, 0x1b, 0x1e, 0x01, 0x00, 0x00, 0x00,
+    ];
+    let plain = b"\x0a2010-10-17\x1a2010-10-17 19:27:30.000001\x132010-10-17 19:27:30\x12-2899:27:30.000001";
+    for (is_binary, data) in [(true, binary), (false, plain.as_slice())] {
+        let mut wire = reply(&[&[4], &date, &datetime, &timestamp, &time, EOF, data, END]);
+        let (result, _) = read(&mut wire, is_binary).unwrap();
+        assert_eq!(result.rows, vec![expected.clone()]);
+    }
+}
+
+#[test]
+fn the_short_forms_of_a_date_or_time_are_zero_in_the_rest() {
+    let read_one = |bytes: &[u8], kind: Kind| value(&mut Packet(bytes), true, &kind);
+    let text = |text: &str| Ok(Value::Text(text.to_owned()));
+    assert_eq!(read_one(&[0], Kind::Date), text("0000-00-00"));
+    assert_eq!(read_one(&[0], Kind::DateTime { places: 0 }), text("0000-00-00 00:00:00"));
+    assert_eq!(read_one(&[4, 0xda, 7, 10, 17], Kind::DateTime { places: 3 }), text("2010-10-17 00:00:00.000"));
+    assert_eq!(read_one(&[0], Kind::Time { places: 0 }), text("00:00:00"));
+    assert_eq!(read_one(&[8, 1, 0x78, 0, 0, 0, 19, 27, 30], Kind::Time { places: 0 }), text("-2899:27:30"));
+    assert_eq!(read_one(&[8, 0, 0, 0, 0, 0, 5, 6, 7], Kind::Time { places: 2 }), text("05:06:07.00"));
+    // A digit below the column's precision is shown, not dropped.
+    let odd = [11, 0xda, 7, 10, 17, 1, 2, 3, 0x40, 0xe2, 0x01, 0x00];
+    assert_eq!(read_one(&odd, Kind::DateTime { places: 2 }), text("2010-10-17 01:02:03.123456"));
+    assert_eq!(read_one(&odd, Kind::DateTime { places: 6 }), text("2010-10-17 01:02:03.123456"));
+}
+
+#[test]
+fn a_date_or_time_that_cannot_be_is_refused() {
+    let refused = |bytes: &[u8], kind: Kind| assert!(value(&mut Packet(bytes), true, &kind).is_err(), "{bytes:?}");
+    let full = [11, 0xda, 7, 10, 17, 19, 27, 30, 1, 0, 0, 0];
+    for end in 0..full.len() {
+        refused(&full[..end], Kind::DateTime { places: 6 });
+    }
+    for (at, bad) in [(0, 5), (0, 12), (3, 13), (4, 32), (5, 24), (6, 60), (7, 60), (10, 0x10)] {
+        let mut bytes = full.to_vec();
+        bytes[at] = bad;
+        bytes.resize(13, 0);
+        refused(&bytes, Kind::DateTime { places: 6 });
+    }
+    refused(&[4, 0x10, 0x27, 1, 1], Kind::Date); // the year 10000
+    refused(&[7, 0xda, 7, 10, 17, 1, 0, 0], Kind::Date); // a DATE with an hour
+    refused(&[4, 0, 0, 0, 0], Kind::Time { places: 0 });
+    for (at, bad) in [(1, 2), (6, 24), (7, 60), (8, 60), (11, 0x10)] {
+        let mut bytes = vec![12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        bytes[at] = bad;
+        refused(&bytes, Kind::Time { places: 6 });
+    }
+    // The longest that the four bytes of days can say is read without overflow.
+    assert!(value(&mut Packet(&[8, 0, 255, 255, 255, 255, 23, 59, 59]), true, &Kind::Time { places: 0 }).is_ok());
 }

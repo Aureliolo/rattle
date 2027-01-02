@@ -44,9 +44,10 @@ fn example(host: String, port: u16, user: String, password: String, ca: Vec<u8>)
 | Signed or unsigned integer, including YEAR | `Int(i64)` or `UInt(u64)` |
 | FLOAT or DOUBLE | `Float(f64)`, finite values only |
 | Character data, JSON, DECIMAL | `Text(String)` in UTF-8, keeping the digits of a decimal |
+| DATE, DATETIME, TIMESTAMP, TIME | `Text(String)` as the server writes it: `2027-01-02`, `2027-01-02 13:05:09.250`, `-838:59:59`. A TIMESTAMP is in the session's time zone |
 | Binary strings, BLOB, BIT, GEOMETRY | `Bytes(Vec<u8>)` |
 
-Both query paths use this mapping. For prepared parameters, `Text` sends a string and `Bytes` sends binary data. The connection starts in utf8mb4. Keep that character set for the session.
+Both query paths use this mapping. To bind a date or a time, pass it as `Text` in the same form. For prepared parameters, `Text` sends a string and `Bytes` sends binary data. The connection starts in utf8mb4. Keep that character set for the session.
 
 MySQL can round a FLOAT when formatting it as text for `query`. Use `execute` with an empty parameter list to read the stored binary value when the statement has no placeholders.
 
@@ -56,9 +57,9 @@ MySQL can round a FLOAT when formatting it as text for `query`. Use `execute` wi
 - The account must use `caching_sha2_password`, even when the server announces `mysql_native_password` as its default. A full login with a nonempty password requires verified TLS. `Transport::Unencrypted` supports a cached login or an empty password. It leaves traffic unencrypted and does not fetch an RSA key: the password is never sent, but the answer to the server's challenge is, and who reads it can try guesses against it. A cache miss can happen after a server restart.
 - `timeout` covers the whole login, including waiting for DNS. After login it applies to each read or write operation, including partial transfers within it. A query with many packets can take longer.
 - Incoming packets during login are limited to 16 KiB each. With TLS requested, an error in place of the greeting produces a local authentication error without the unverified server text.
-- All other packets hold at most 16,777,214 payload bytes each. Fragmentation, LOCAL INFILE, multiple results, cursors and temporal result types are unsupported.
+- All other packets hold at most 16,777,214 payload bytes each. Fragmentation, LOCAL INFILE, multiple results, cursors are unsupported.
 - The client buffers a result in memory. Limits are 4,096 columns, 65,536 rows, 1,048,576 values and 32 MiB of payload per result. Each prepare metadata block has its own 32 MiB limit.
-- An unsupported column such as the result of `SELECT NOW()` or a limit exceeded while reading a result can leave unread packets. The client then refuses further commands, including `rollback`. Drop the connection and reconnect. Use `SELECT CAST(NOW() AS CHAR)` or limit the result in SQL to avoid losing the session.
+- An unsupported column or a limit exceeded while reading a result can leave unread packets. The client then refuses further commands, including `rollback`. Drop the connection and reconnect. Limit the result in SQL to avoid losing the session.
 
 ## Tests
 

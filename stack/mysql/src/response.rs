@@ -4,7 +4,8 @@
 //! MySQL Protocol 4.1 responses with classic EOF packets. The execute reply
 //! carries its own column definitions, even after a successful prepare.
 //! DECIMAL keeps every digit as text. BIT and GEOMETRY keep their raw bytes.
-//! DATE, TIME, DATETIME, TIMESTAMP and unknown result types are unsupported.
+//! DATE, TIME, DATETIME and TIMESTAMP are text in both protocols, written as the server writes them.
+//! Unknown result types are unsupported.
 
 use crate::wire::Wire;
 use crate::{Error, QueryResult, Value};
@@ -111,6 +112,8 @@ struct Column {
     code: u8,
     unsigned: bool,
     collation: u16,
+    /// The digits of a second's fraction that a temporal column keeps, 0 to 6.
+    decimals: u8,
 }
 
 /// Read a ColumnDefinition41 and borrow its display name.
@@ -128,9 +131,10 @@ fn definition(packet: &[u8]) -> Result<(&str, Column), Error> {
     input.take(4)?; // Display length.
     let code = input.byte()?;
     let unsigned = u16::from_le_bytes(input.fixed()?) & 0x0020 != 0;
-    input.take(3)?; // Decimals and two reserved bytes.
+    let decimals = input.byte()?;
+    input.take(2)?; // Reserved.
     input.end()?;
-    Ok((name, Column { code, unsigned, collation }))
+    Ok((name, Column { code, unsigned, collation, decimals }))
 }
 
 /// Charge each response payload against the budget for this result.
@@ -163,6 +167,9 @@ enum Kind {
     Text,
     Bytes,
     Null,
+    Date,
+    DateTime { places: u8 },
+    Time { places: u8 },
 }
 
 impl Column {
@@ -179,6 +186,9 @@ impl Column {
             4 => return Ok(Kind::Float),
             5 => return Ok(Kind::Double),
             6 => return Ok(Kind::Null),
+            10 => return Ok(Kind::Date),
+            7 | 12 => return Ok(Kind::DateTime { places: self.decimals }), // TIMESTAMP, DATETIME
+            11 => return Ok(Kind::Time { places: self.decimals }),
             0 | 245 | 246 => return Ok(Kind::Text), // DECIMAL, JSON, NEWDECIMAL
             16 | 255 => return Ok(Kind::Bytes), // BIT, GEOMETRY
             15 | 247..=254 => return Ok(if self.collation == 63 { Kind::Bytes } else { Kind::Text }),
@@ -236,6 +246,69 @@ fn text_float(text: &str, single: bool) -> Result<f64, Error> {
     Ok(number)
 }
 
+/// Append a fraction of a second with the column's digits, and with all six if a digit would be lost.
+fn fraction(text: &mut String, microsecond: u32, places: u8) {
+    let six = format!("{microsecond:06}");
+    let mut keep = usize::from(places.min(6));
+    if six[keep..].bytes().any(|b| b != b'0') {
+        keep = 6;
+    }
+    if keep > 0 {
+        text.push('.');
+        text.push_str(&six[..keep]);
+    }
+}
+
+/// A binary DATE, DATETIME or TIMESTAMP: a length of 0, 4, 7 or 11, then year, month, day, hour,
+/// minute, second and microsecond. The parts that are left out are zero.
+fn date_time(input: &mut Packet, places: Option<u8>) -> Result<String, Error> {
+    let invalid = Error::Protocol("invalid date or time in result");
+    let bytes = input.string()?;
+    if !matches!(bytes.len(), 0 | 4 | 7 | 11) {
+        return Err(invalid);
+    }
+    let mut all = [0; 11];
+    all[..bytes.len()].copy_from_slice(bytes);
+    let [y0, y1, month, day, hour, minute, second, u0, u1, u2, u3] = all;
+    let year = u16::from_le_bytes([y0, y1]);
+    let microsecond = u32::from_le_bytes([u0, u1, u2, u3]);
+    if year > 9999 || month > 12 || day > 31 || hour > 23 || minute > 59 || second > 59 || microsecond > 999_999 {
+        return Err(invalid);
+    }
+    let mut text = format!("{year:04}-{month:02}-{day:02}");
+    match places {
+        Some(places) => {
+            text.push_str(&format!(" {hour:02}:{minute:02}:{second:02}"));
+            fraction(&mut text, microsecond, places);
+        }
+        None if hour != 0 || minute != 0 || second != 0 || microsecond != 0 => return Err(invalid),
+        None => {}
+    }
+    Ok(text)
+}
+
+/// A binary TIME: a length of 0, 8 or 12, then the sign, days, hours, minutes, seconds and
+/// microseconds. The text counts the days into the hours, as the server's text does.
+fn time(input: &mut Packet, places: u8) -> Result<String, Error> {
+    let invalid = Error::Protocol("invalid date or time in result");
+    let bytes = input.string()?;
+    if !matches!(bytes.len(), 0 | 8 | 12) {
+        return Err(invalid);
+    }
+    let mut all = [0; 12];
+    all[..bytes.len()].copy_from_slice(bytes);
+    let [sign, d0, d1, d2, d3, hour, minute, second, u0, u1, u2, u3] = all;
+    let microsecond = u32::from_le_bytes([u0, u1, u2, u3]);
+    if sign > 1 || hour > 23 || minute > 59 || second > 59 || microsecond > 999_999 {
+        return Err(invalid);
+    }
+    let hours = u64::from(u32::from_le_bytes([d0, d1, d2, d3])) * 24 + u64::from(hour);
+    let sign = if sign == 1 { "-" } else { "" };
+    let mut text = format!("{sign}{hours:02}:{minute:02}:{second:02}");
+    fraction(&mut text, microsecond, places);
+    Ok(text)
+}
+
 /// Decode a non-NULL field using the format of this command.
 fn value(input: &mut Packet, binary: bool, kind: &Kind) -> Result<Value, Error> {
     let number = match kind {
@@ -243,6 +316,12 @@ fn value(input: &mut Packet, binary: bool, kind: &Kind) -> Result<Value, Error> 
         Kind::Text => return Ok(Value::Text(utf8(input.string()?)?.to_owned())),
         Kind::Bytes => return Ok(Value::Bytes(input.string()?.to_vec())),
         Kind::Null => return Err(Error::Protocol("non-NULL value in NULL column")),
+        Kind::Date if binary => return Ok(Value::Text(date_time(input, None)?)),
+        Kind::DateTime { places } if binary => return Ok(Value::Text(date_time(input, Some(*places))?)),
+        Kind::Time { places } if binary => return Ok(Value::Text(time(input, *places)?)),
+        Kind::Date | Kind::DateTime { .. } | Kind::Time { .. } => {
+            return Ok(Value::Text(utf8(input.string()?)?.to_owned()));
+        }
         Kind::Float if binary => f32::from_le_bytes(input.fixed()?) as f64,
         Kind::Double if binary => f64::from_le_bytes(input.fixed()?),
         Kind::Float => text_float(utf8(input.string()?)?, true)?,

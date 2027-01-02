@@ -11160,6 +11160,21 @@ CONTROLS = [
      "Ok(_) | Err(Error::Server { .. }) | Err(Error::Invalid(_))",
      "Ok(_) | Err(Error::Server { .. }) | Err(Error::Invalid(_)) | Err(Error::TooLarge(_))",
      "a_timeout_or_oversized_packet_after_a_row_prevents_reuse"),
+    ("mysql", "mysql/src/response.rs",
+     "10 => return Ok(Kind::Date),", "10 => return Ok(Kind::Bytes),",
+     "dates_and_times_read_the_same_in_both_protocols"),
+    ("mysql", "mysql/src/response.rs",
+     '    if six[keep..].bytes().any(|b| b != b\'0\') {\n        keep = 6;\n    }\n', '    keep += 0;\n',
+     "the_short_forms_of_a_date_or_time_are_zero_in_the_rest"),
+    ("mysql", "mysql/src/response.rs",
+     "u64::from(u32::from_le_bytes([d0, d1, d2, d3])) * 24", "u64::from(u32::from_le_bytes([d0, d1, d2, d3])) * 1",
+     ("dates_and_times_read_the_same_in_both_protocols", "the_short_forms_of_a_date_or_time_are_zero_in_the_rest")),
+    ("mysql", "mysql/src/response.rs",
+     "if sign > 1 || hour > 23 ||", "if hour > 23 ||",
+     "a_date_or_time_that_cannot_be_is_refused"),
+    ("mysql", "mysql/src/response.rs",
+     "None if hour != 0 || minute != 0", "None if hour != hour || minute != 0",
+     "a_date_or_time_that_cannot_be_is_refused"),
 ]
 
 
