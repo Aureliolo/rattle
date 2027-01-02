@@ -696,7 +696,8 @@ fn a_struct_holds_only_what_c_puts_into_it() {
 
 #[test]
 fn a_typedef_may_be_repeated() {
-    assert_eq!(lines("typedef int a; typedef a b; typedef a a; typedef b a; b f(a x);", "pub "), ["pub type a = c_int;", "pub type b = a;", "pub fn f(x: a) -> b;"]);
+    let text = within(|| lines("typedef int a; typedef a b; typedef a a; typedef b a; b f(a x);", "pub "));
+    assert_eq!(text, ["pub type a = c_int;", "pub type b = a;", "pub fn f(x: a) -> b;"]);
 }
 
 #[test]
@@ -705,6 +706,8 @@ fn a_name_that_the_module_uses_itself_gets_an_underscore() {
     has("typedef int Option; void f(Option x);", "pub fn f(x: Option_);");
     has("void f(int _, int a$b, int yield, int Self);", "pub fn f(__: c_int, a_b: c_int, yield_: c_int, Self_: c_int);");
     has("enum { match = 1 };", "pub const match_: c_uint = 1;");
+    has("enum { _ = 1, a$b = 2 };", "pub const __: c_uint = 1;");
+    has("enum { _ = 1, a$b = 2 };", "pub const a_b: c_uint = 2;");
     has("typedef unsigned char u8; void f(u8 x);", "pub fn f(x: c_uchar);");
     let both = "typedef int c_short; typedef int c_short_; struct a$b { int n; }; enum { a_b = 1, yield = 2, yield_ = 3 }; void f(c_short x, c_short_ y, struct a$b z); void match(void); void match_(void);";
     for line in [
@@ -1081,6 +1084,8 @@ fn a_struct_that_holds_itself_is_opaque() {
         ("struct a { struct a x; }; void f(struct a *p);", 0),
         ("struct a { struct a x[2]; }; void f(struct a *p);", 0),
         ("struct a { struct b x; }; struct b { struct a y; }; void f(struct a *p);", 0),
+        // C refuses a second definition. It is the one way to a field whose type already holds the struct.
+        ("struct a { int n; }; struct b { struct a x; }; struct a { struct b y; }; void f(struct a *p);", 0),
     ] {
         let parsed = parse::read(&lex::read(&format!("# 1 \"a.h\"\n{header}\n")));
         assert!(matches!(parsed.tags[held].body, parse::Body::Refused(_)), "{header}: {:?}", parsed.tags[held].body);
