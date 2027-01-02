@@ -22,7 +22,7 @@ The build is `--offline`.
 1. It copies the tree, and plants every fault of the files that are asked for, all at once. Each sleeps until the environment variable `ANTT_KERNEL_FAULT` names it, so one build serves every run. AnTT itself has no such switch.
 2. It builds, and leaves out what rustc refuses. `DIR/left-out.json` has those with the reason.
 3. It runs the tests with no fault awake. If one fails, the run ends there.
-4. For each fault it runs the tests until one fails: those of `antt-judge`, then `fixture_gate` and `native_fixture_gate`. A test that takes too long or more than 3 GiB counts as failed.
+4. For each fault it runs the tests until one fails: those of `antt-judge`, then `fixture_gate` and `native_fixture_gate`. A test that takes too long or more than 3 GiB counts as failed, and so does one whose memory the system doesn't tell.
 5. `DIR/faults.jsonl` has a row for each. The faults that nothing saw are printed, and then one last line:
 
 ```
@@ -31,12 +31,13 @@ KERNEL-FAULTS: found F, planted P, left out L; seen S, not seen N
 
 ## What it takes
 
-The build takes some 3 minutes. A fault that is seen takes some 5 to 20 seconds, and one that isn't about 2 minutes, since it goes through every test.
-So `cof.rs` with 184 faults takes a quarter of an hour, eight at a time, and the whole crate with some 8,300 about half a day. It is made to be run on the files that change.
+Measured on one machine with 12 threads, in the runs that are written down in #1601: the build took some 3 minutes, a fault that was seen 5 to 20 seconds, and one that wasn't about 2 minutes, since it goes through every test.
+With eight at a time `cof.rs` took a quarter of an hour.
+At that rate the whole crate would take about half a day; nobody has run it. So it is made to be run on the files that change.
 
 ## How to read what is left
 
-Most faults that nothing sees are no gap. In `cof.rs`, 49 of 52 change what work costs, take another way to the same answer, or are the same program.
+Most faults that nothing sees are no gap. In the run over `cof.rs` in #1601, 49 of 52 change what work costs, take another way to the same answer, or are the same program.
 Three kinds are worth a look:
 
 - **A check that is gone.** Look for a text that is wrong for that reason alone, and add it under `fixtures/reject`. Then run the fault's number again.

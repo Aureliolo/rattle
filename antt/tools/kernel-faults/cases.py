@@ -52,10 +52,40 @@ CASES = [
         "(if on(1) {a + b} else if on(2) {a / b} else {a - b})",
     ),
     (
-        "a fault inside another's operand stands in each of its copies",
+        "a fault inside another's operand stands where that one sleeps",
         "fn f() -> bool { a * b == c }",
         [("BinaryOperator", "==", "!="), ("BinaryOperator", "*", "+")],
-        "(if on(1) {(if on(2) {a + b} else {a * b}) != c} else {(if on(2) {a + b} else {a * b}) == c})",
+        "(if on(1) {a * b != c} else {(if on(2) {a + b} else {a * b}) == c})",
+    ),
+    (
+        "an operator that becomes a weaker one takes its place among the others",
+        "fn f() { x(a - 2 * b) }",
+        [("BinaryOperator", "*", "+"), ("BinaryOperator", "-", "+")],
+        "x((if on(1) {a - 2 + b} else if on(2) {a + 2 * b} else {a - 2 * b}))",
+    ),
+    (
+        "and one that becomes a stronger one",
+        "fn f() { x(a - b + c) }",
+        [("BinaryOperator", "+", "*")],
+        "x((if on(1) {a - b * c} else {a - b + c}))",
+    ),
+    (
+        "so do `and` and `or`",
+        "fn f() { x(a || b && c) }",
+        [("BinaryOperator", "&&", "||"), ("BinaryOperator", "||", "&&")],
+        "x((if on(1) {a || b || c} else if on(2) {a && b && c} else {a || b && c}))",
+    ),
+    (
+        "the block of an `if` is no struct",
+        "fn f() { if a > MOST { b } }",
+        [("BinaryOperator", ">", "<")],
+        "if (if on(1) {a < MOST} else {a > MOST}) { b } }",
+    ),
+    (
+        "a struct elsewhere is an operand",
+        "fn f() { x(a == S { b }) }",
+        [("BinaryOperator", "==", "!=")],
+        "x((if on(1) {a != S { b }} else {a == S { b }}))",
     ),
     (
         "a guard that is one comparison has the faults of both",

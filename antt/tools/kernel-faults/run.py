@@ -187,8 +187,19 @@ def programs(tree, env):
     return found
 
 
+def resident(pid):
+    """KiB in memory, or None if the system doesn't say."""
+    try:
+        with open("/proc/%d/status" % pid) as f:
+            found = re.search(r"VmRSS:\s+(\d+)", f.read())
+    except OSError:
+        said = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
+        found = re.search(r"(\d+)", said)
+    return int(found[1]) if found else None
+
+
 def watched(command, cwd, env, seconds):
-    """Status, output, and what stopped it: 'time', 'memory' or None."""
+    """Status, output, and what stopped it: 'time', 'memory', 'unwatched' or None."""
     process = subprocess.Popen(
         command,
         cwd=cwd,
@@ -204,11 +215,12 @@ def watched(command, cwd, env, seconds):
 
     def look():
         while not over.wait(0.2):
-            try:
-                with open("/proc/%d/status" % process.pid) as f:
-                    used = int(re.search(r"VmRSS:\s+(\d+)", f.read())[1])
-            except (OSError, TypeError):  # it has ended, or the system has no such file
-                used = 0
+            used = resident(process.pid)
+            if used is None:  # it has ended, and if it hasn't, nobody watches it
+                if process.poll() is None:
+                    why.append("unwatched")
+                    process.kill()
+                return
             if used > KIBIBYTES or time.time() > end:
                 why.append("memory" if used > KIBIBYTES else "time")
                 process.kill()

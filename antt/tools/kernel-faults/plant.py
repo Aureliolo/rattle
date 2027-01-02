@@ -112,8 +112,22 @@ def left(toks, op, prec):
     return first
 
 
+def in_condition(toks, i):
+    """Whether token `i` stands in the head of an `if`, a `while` or a `match`, where `X { .. }` is no struct."""
+    i -= 1
+    while i >= 0:
+        t = toks[i]
+        if t.kind == "id" and t.text in ("if", "while", "match"):
+            return True
+        if t.text in OPEN or t.text in (";", "=>", ",") or t.text == "}" and toks[i + 1].text != "=":
+            return False
+        i = t.pair - 1 if t.pair is not None and t.pair < i else i - 1
+    return False
+
+
 def right(toks, op, prec):
     """The last token of the operand that starts after token `op`, or None."""
+    condition = in_condition(toks, op)
     i, last = op + 1, None
     while i < len(toks) and toks[i].unary:
         i += 1
@@ -123,7 +137,7 @@ def right(toks, op, prec):
         t = toks[i]
         if t.text == "{" and t.pair is not None:
             named = last is not None and toks[last].kind == "id" and toks[last].text[0].isupper()
-            if not named or toks[t.pair + 1].text not in (")", ",", ";", ".", "}"):
+            if condition or not named or toks[t.pair + 1].text not in (")", ",", ";", ".", "}"):
                 break
         if t.pair is not None and t.pair > i:
             last = t.pair
@@ -155,18 +169,21 @@ def nodes(src, mutants):
         i = by_start.get(start)
         if genre == "BinaryOperator" and i is not None and toks[i].text == src[start:end]:
             old = toks[i].text
-            if old in ASSIGN:
+            sets = old in ASSIGN
+            if sets:
                 a = left(toks, i, 0)
                 j, b = i + 1, None
                 while j < len(toks) and toks[j].text not in CLOSE | {",", ";"}:
                     b = toks[j].pair if toks[j].pair is not None else j
                     j = b + 1
             else:
-                a, b = left(toks, i, PREC[old]), right(toks, i, PREC[old])
+                # Only the operator changes, so `a - 2 * b` becomes `a - 2 + b`: what it is then part of begins at `a`.
+                weaker = min(PREC[old], PREC[new])
+                a, b = left(toks, i, weaker), right(toks, i, weaker)
             if a is None or b is None:
                 lost[n] = "operands"
                 continue
-            ops.setdefault((toks[a].start, toks[b].end, start, end), []).append((n, new))
+            ops.setdefault((toks[a].start, toks[b].end, sets), []).append((n, start, end, new))
         elif genre == "UnaryOperator" and i is not None:
             b = right(toks, i, 12)
             if b is None:
@@ -191,7 +208,7 @@ def nodes(src, mutants):
             bodies.setdefault(start, []).append((n, new))
         else:
             lost[n] = genre
-    out = [(a, b, "op", (s, e, l)) for (a, b, s, e), l in ops.items()]
+    out = [(a, b, "op", (sets, l)) for (a, b, sets), l in ops.items()]
     out += [(a, b, "not", (e, l)) for (a, b, e), l in nots.items()]
     with_arm = {}
     for n, (a, b) in arms.items():
@@ -238,13 +255,16 @@ def planted(src, mutants, on="crate::fault::on"):
     def one(n, sub):
         a, b, kind, data = n
         if kind == "op":
-            s, e, l = data
-            x, y, old = part(a, s, sub), part(e, b, sub), src[s:e]
-            if " as " in src[a:s]:  # `a as usize < b` would begin a list of types
-                x = f"({x})"
-            end, wrap = (";", "{%s}") if old in ASSIGN else ("", "(%s)")
-            text = "".join(f"if {on}({n}) {{{x}{new}{y}{end}}} else " for n, new in l)
-            return f"/*<{ids(l)}*/" + wrap % f"{text}{{{x}{old}{y}{end}}}" + "/*>*/"
+            sets, l = data
+            end, wrap = (";", "{%s}") if sets else ("", "(%s)")
+            text = ""
+            # One fault is awake at a time, so with this one the others needn't stand in the text.
+            for n, s, e, new in l:
+                x = src[a:s]
+                if " as " in x and new in ("<", "<<"):  # `a as usize < b` would begin a list of types
+                    x = f"({x})"
+                text += f"if {on}({n}) {{{x}{new}{src[e:b]}{end}}} else "
+            return f"/*<{','.join(str(n) for n, *_ in l)}*/" + wrap % f"{text}{{{render(a, b, sub)}{end}}}" + "/*>*/"
         if kind == "not":
             e, l = data
             x = part(e, b, sub)
