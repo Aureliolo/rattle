@@ -90,7 +90,8 @@
 use crate::error::Error;
 use crate::reuse::{self, Next, PoolOptions};
 use crate::message::TxStatus;
-use crate::{Config, Connection, Options};
+use crate::{check_token, Config, Connection, Options, TokenSource};
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::collections::VecDeque;
 use std::fmt;
 use std::ops::{Deref, DerefMut};
@@ -149,6 +150,8 @@ struct State {
 
 struct Shared {
     config: Config,
+    /// Set by `Pool::with_token`: every new connection signs in with a token of its own.
+    token: Option<TokenSource>,
     options: Options,
     pool: PoolOptions,
     state: Mutex<State>,
@@ -179,9 +182,26 @@ impl Pool {
     /// Makes a pool. It opens nothing yet: connections are opened by `get`
     /// when it needs one. `options` are those of each `Connection`.
     pub fn new(config: &Config, options: &Options, pool: &PoolOptions) -> Result<Pool, Error> {
+        Pool::made(config, options, pool, None)
+    }
+
+    /// `new` for a server that takes a short-lived token in place of a password: every new connection asks `token` for
+    /// one, so a token that has run out is never used again. The rules of `Connection::connect_with_token` hold, and a
+    /// `config` that breaks them is refused here.
+    pub fn with_token(
+        config: &Config,
+        options: &Options,
+        pool: &PoolOptions,
+        token: impl Fn() -> Result<String, &'static str> + Send + Sync + UnwindSafe + RefUnwindSafe + 'static,
+    ) -> Result<Pool, Error> {
+        check_token(config)?;
+        Pool::made(config, options, pool, Some(Arc::new(token)))
+    }
+
+    fn made(config: &Config, options: &Options, pool: &PoolOptions, token: Option<TokenSource>) -> Result<Pool, Error> {
         pool.check()?;
         let state = State { idle: VecDeque::new(), open: 0, closed: false };
-        let shared = Shared { config: config.clone(), options: *options, pool: *pool, state: Mutex::new(state), free: Condvar::new() };
+        let shared = Shared { config: config.clone(), token, options: *options, pool: *pool, state: Mutex::new(state), free: Condvar::new() };
         Ok(Pool { shared: Arc::new(shared) })
     }
 
@@ -256,7 +276,7 @@ impl Pool {
             Err(PoolError::Timeout { waited: start.elapsed(), max_size: shared.pool.max_size })
         } else {
             let options = Options { connect_timeout: shared.options.connect_timeout.min(left), ..shared.options };
-            Connection::connect(&shared.config, &options).map_err(PoolError::Connect)
+            Connection::connect_as(&shared.config, &options, shared.token.as_ref()).map_err(PoolError::Connect)
         };
         match result {
             Ok(conn) => Ok(PooledConnection { conn: Some(conn), born: Instant::now(), shared: self.shared.clone() }),
