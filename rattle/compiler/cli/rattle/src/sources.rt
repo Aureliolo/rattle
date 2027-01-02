@@ -118,7 +118,7 @@ impl<'a> Sources<'a> {
                 // The same type mismatch may be reported again after unfolding the slice model.
                 let key = (self.krate.place(*location), help);
                 if projections.contains(&key) {
-                    count -= 1;
+                    count = count.saturating_sub(1);
                     continue;
                 }
                 report.push_str(&self.diagnostic(*location, &key.1));
@@ -362,6 +362,7 @@ impl<'a> Sources<'a> {
 
     /// AnTT checks both the named slice model and its unfolding. Only advise on the
     /// argument of `length` itself, not a list expected by an unrelated function.
+    #[never_panics]
     fn length_projection(&self, at: Location, message: &str) -> Option<String> {
         if !message.starts_with("expected type `List ") || !message.contains("of `length` (introduced at") {
             return None;
@@ -385,7 +386,10 @@ impl<'a> Sources<'a> {
             return None;
         }
         let before = file.as_str().get(..place.span().start() as usize)?.trim_end();
-        if before.split_whitespace().last()? != "length" {
+        let prefix = before.strip_suffix("length")?;
+        if let Some(c) = prefix.chars().next_back()
+            && !c.is_whitespace() && c != '(' && c != '{'
+        {
             return None;
         }
         if mutable {
