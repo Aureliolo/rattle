@@ -260,7 +260,7 @@ const cases = {
     },
     // A form's own selected text and scroll position, in a form whose fields are named like them.
     async reads() {
-        const {host, stop, shown, packed} = await mounted(form({"data-on-scroll": "go", "data-on-select": "go"}));
+        const {host, stop, shown, packed} = await mounted(form({"data-on-scroll": "go", "data-on-select": "go", "data-on-reset": "go"}));
         const read = (type) => {
             host.heard.get(type)({type, target: shown, eventPhase: 1, bubbles: false});
             const view = new DataView(packed.bytes);
@@ -275,6 +275,9 @@ const cases = {
         };
         assert.deepEqual(read("scroll"), [[12, 3], []]);
         assert.deepEqual(read("select"), [[0, 6], ["picked"]]);
+        // A browser answers `form.files` with a list, if two fields have that name.
+        Object.defineProperty(shown, "files", {value: [{size: 20, name: "files", type: "checkbox"}]});
+        assert.deepEqual(read("reset"), [[], [""]]);
         stop();
     },
     // A server's page with such a form hydrates: one that is what the view says, and one where

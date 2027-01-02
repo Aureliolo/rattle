@@ -33,6 +33,11 @@ fn wired(element: &Element) -> Element {
         "item" => &[("click", &item), ("keydown", "key"), ("focusout", "leave")],
         _ => &[],
     };
+    // Safari gives a button no focus as the mouse goes down: the open menu would lose it, close, and
+    // the click would open it again.
+    if part == "trigger" {
+        copy = copy.attr("data-ui-keep-focus", "").unwrap();
+    }
     for (event, name) in handlers {
         copy = copy.attr(&format!("data-on-{event}"), name).unwrap();
     }
