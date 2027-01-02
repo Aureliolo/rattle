@@ -85,11 +85,15 @@ stack_crates:
   - middleware
   - migrate
   - monitoring
+  - mysql
   - no-panic
   - notes
+  - number
   - object-store
   - postgres
+  - protobuf
   - redis
+  - regex
   - rpc
   - runtime
   - secrets
@@ -112,3 +116,4 @@ stack_crates:
   - vulkan
   - ws
   - x509
+  - yaml

@@ -66,10 +66,14 @@ words:
   - {"word": "middleware", "meaning": "Layers around request handlers"}
   - {"word": "migrate", "meaning": "Schema migrations (the word sqlx and Diesel use for the command)"}
   - {"word": "monitoring", "meaning": "Cloud logs and metrics ingestion"}
+  - {"word": "mysql", "meaning": "The MySQL database server, and clients for its protocol"}
   - {"word": "no", "meaning": "Not, as in `no-panic` (no panic)"}
   - {"word": "notes", "meaning": "The example notes app"}
+  - {"word": "number", "meaning": "Numbers, including large integers and exact decimals"}
   - {"word": "panic", "meaning": "A panic, the abort of a program"}
   - {"word": "object", "meaning": "An object in object storage, a named piece of data"}
+  - {"word": "protobuf", "meaning": "Protocol Buffers binary messages"}
+  - {"word": "regex", "meaning": "Regular expressions"}
   - {"word": "store", "meaning": "A place that keeps data, as in Rust's object_store crate"}
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
@@ -102,6 +106,7 @@ words:
   - {"word": "words", "meaning": "The words that Starlark and Python read alike (rattle/bazel/words.bzl), and the words of a command line, as the compiler is given them"}
   - {"word": "ws", "meaning": "WebSockets"}
   - {"word": "x", "meaning": "X.509 certificates, as in TLS (the folder is `x509`; the script drops trailing digits, so its word is `x`)"}
+  - {"word": "yaml", "meaning": "YAML, a text format for configuration files"}
 retired:
   - {"name": "buzztail", "instead": "`cargo rattle`, crates, `Rattle.json`, `crates.bzl`", "kept_only_in": ["rfcs/0000-packages.md", "docs/project/MISTAKES.yaml", ".github/scripts/test_naming.py"]}
   - {"name": "rattle-pkg", "instead": "`cargo rattle`", "kept_only_in": ["rfcs/0000-packages.md"]}
