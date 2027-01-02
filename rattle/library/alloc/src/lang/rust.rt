@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2027.
 // SPDX-License-Identifier: Apache-2.0
 
 //! A vector's methods that compare, for types with no laws.
@@ -16,6 +17,7 @@ impl<T: Drop, A: Allocator> Vec<T, A> {
     pub fn dedup(&mut self)
     where
         T: LoosePartialEq,
+        ensures { length self.new ≤ length self.old }
     {
         self.dedup_by(|later, earlier| T::eq(later, earlier));
     }
@@ -26,6 +28,7 @@ impl<T: Drop, A: Allocator> Vec<T, A> {
     where
         K: LoosePartialEq + Drop,
         F: FnMut(&mut T) -> K + Unconditional + Drop,
+        ensures { length self.new ≤ length self.old }
     {
         self.dedup_by(|later, earlier| K::eq(&key_of(later), &key_of(earlier)));
     }
