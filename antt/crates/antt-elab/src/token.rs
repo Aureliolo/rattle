@@ -1030,7 +1030,7 @@ const ASCII_IN_A_NAME: [bool; 128] = {
 /// mirror the rule exactly. After any other character it does not. That is a name character, `«`, or a character that
 /// no text of antt's may hold (`is_forbidden`). In antt's text that one is refused wherever it stands, whatever the dashes
 /// after it are taken for. A host's own text may hold one.
-fn dashes_begin_a_comment(src: &str, at: usize) -> bool {
+pub(crate) fn dashes_begin_a_comment(src: &str, at: usize) -> bool {
     (src[..at].chars().next_back())
         .is_none_or(|c| c == ' ' || c == '\n' || (is_delimiter(c) && c != ESCAPE_OPEN))
 }

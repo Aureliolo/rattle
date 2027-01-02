@@ -128,12 +128,23 @@ pub(super) fn recursion<'v>(teller: Teller<'_, '_, '_, '_, 'v>, why: Why<K>) -> 
                 }
                 _ => false,
             };
-            let path_constructor = (r.judge.members.iter().flat_map(|member| member.clauses))
+            let patterns = (r.judge.members.iter().flat_map(|member| member.clauses))
                 .filter(|it| it.span.start <= call.at.start && call.at.end <= it.span.end)
-                .filter_map(|clause| match &clause.lhs {
+                .find_map(|clause| match &clause.lhs {
                     crate::scope::ClauseLhs::Patterns { pats, .. } => Some(pats),
                     crate::scope::ClauseLhs::Alias => None,
-                })
+                });
+            // The elaborated case may have split a variable which the clause never took apart.
+            let only_variables = patterns.is_some_and(|pats| {
+                !pats.is_empty()
+                    && pats
+                        .iter()
+                        .all(|(ArgPat::Explicit(p) | ArgPat::Named(_, p))| {
+                            matches!(p, Pat::Var(_) | Pat::Anon(_))
+                        })
+            });
+            let path_constructor = patterns
+                .into_iter()
                 .flatten()
                 .flat_map(|(ArgPat::Explicit(p) | ArgPat::Named(_, p))| {
                     super::super::scan::pat_walk(p)
@@ -152,6 +163,7 @@ pub(super) fn recursion<'v>(teller: Teller<'_, '_, '_, '_, 'v>, why: Why<K>) -> 
                 ns::Finding::MatchNotStructural {
                     of,
                     path_constructor,
+                    only_variables,
                     parted: (r.member.filter(|_| of_a_sibling))
                         .and_then(|caller| cut_before(&r, call.of.0 as usize, caller)),
                     call: r.call(call),

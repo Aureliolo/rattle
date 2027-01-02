@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! HTTP/2 with prior knowledge on the same port: the client's bytes (preface,
 //! SETTINGS, HEADERS, DATA) go in, and the frames that come back are read
 //! with a client's HPACK decoder. Most cases run over an in-memory stream;
@@ -620,6 +623,19 @@ fn connection_fields_stay_out_of_a_response_and_names_are_lower_case() {
     assert_eq!(reply.field("set-cookie"), Some("a=b"));
     assert_eq!(reply.field("content-length"), Some("5"));
     assert!(reply.fields.iter().all(|(n, _)| *n == n.to_ascii_lowercase()));
+}
+
+#[test]
+fn spaces_and_tabs_around_a_value_are_not_sent() {
+    let fields = [("X-Around", " \t a\t b \t"), ("X-Blank", " \t "), ("X-Empty", "")];
+    let router = Router::new().route("GET", "/around", Box::new(move |_: &Call| {
+        fields.into_iter().fold(Response::text(200, "ab"), |response, (name, value)| response.header(name, value).unwrap())
+    }) as Handler);
+    let reply = Client::new().get(1, "/around").answer(&router);
+    let reply = reply.on(1);
+    for (name, value) in [("x-around", "a\t b"), ("x-blank", ""), ("x-empty", "")] {
+        assert_eq!(reply.field(name), Some(value), "{name}");
+    }
 }
 
 #[test]

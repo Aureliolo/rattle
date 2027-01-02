@@ -426,6 +426,15 @@ pub struct Caught {
     pub what: String,
 }
 
+/// A name offered by the front end at a position, nearest bindings first.
+#[derive(Debug)]
+pub struct Completion {
+    pub name: String,
+    pub kind: TokenKind,
+    /// A local type or a declared signature, when the front end has it.
+    pub detail: Option<String>,
+}
+
 /// A language front end, as the server sees it.
 pub trait FrontEnd {
     /// A short name for logs (`"core"`, `"surface"`).
@@ -440,6 +449,11 @@ pub trait FrontEnd {
     /// [`Self::analyze`], but hovers and definitions may be missing away from byte `at` ([`Analysis::answers_at`]). With `asked`, they are all there at `at`.
     fn analyze_near(&self, path: &str, text: &str, _at: u32, _asked: bool) -> Box<dyn Analysis> {
         self.analyze(path, text)
+    }
+    /// The name to replace, in bytes, and the names in scope. `None` outside a term
+    /// or for a front end without name completion.
+    fn complete(&self, _path: &str, _text: &str, _at: u32) -> Option<(Span, Vec<Completion>)> {
+        None
     }
     /// The canonically formatted text. `None`: this front end has no formatter, or `text` does not
     /// parse, which a diagnostic says. `Err`: why a text that parses is not formatted.

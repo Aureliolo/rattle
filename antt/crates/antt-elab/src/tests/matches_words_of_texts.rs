@@ -3963,6 +3963,47 @@ fn a_call_on_what_a_case_of_an_elim_binds_is_told_to_write_clauses() {
 }
 
 #[test]
+fn a_call_with_only_variables_can_first_try_a_pattern() {
+    let t = refused_and_mended(
+        "pred : ℕ → ℕ\npred zero = zero\npred (suc m) = m\ndown : ℕ → ℕ\ndown zero = zero\ndown n = down (pred n)\n",
+        "down (pred n)",
+        &["match on the argument", "`suc m` in the pattern", "fuel"],
+        &["down : ℕ → ℕ\ndown zero = zero\ndown (suc m) = down m\n"],
+    );
+    assert!(
+        t.words.find("match on") < t.words.find("fuel"),
+        "{}",
+        t.words
+    );
+}
+
+#[test]
+fn a_call_with_only_variables_can_also_recur_on_fuel() {
+    let t = refused_and_mended(
+        "step : ℕ → ℕ → ℕ\nstep a zero = a\nstep a b = step b (a + b)\n",
+        "step b (a + b)",
+        &["fuel", "`fix` of `std.WellFounded`"],
+        &[
+            "step : ℕ → ℕ → ℕ → ℕ\nstep zero a b = a\nstep (suc k) a zero = a\nstep (suc k) a b = step k b (a + b)\n",
+        ],
+    );
+    assert!(!t.words.contains("pattern's own variable"), "{}", t.words);
+}
+
+#[test]
+fn a_sibling_cannot_take_a_pattern_part_from_a_variable_either() {
+    let t = refused_and_mended(
+        "mutual\n  f : ℕ → ℕ\n  f zero = zero\n  f n = g n\n  g : ℕ → ℕ\n  g zero = zero\n  g (suc n) = f n\n",
+        "g n",
+        &["fuel", "`fix` of `std.WellFounded`"],
+        &[
+            "mutual\n  f : ℕ → ℕ\n  f zero = zero\n  f (suc n) = g n\n  g : ℕ → ℕ\n  g zero = zero\n  g (suc n) = f n\n",
+        ],
+    );
+    assert!(!t.words.contains("at a recursive field"), "{}", t.words);
+}
+
+#[test]
 fn a_call_at_which_only_a_size_gets_smaller_is_told_to_match_on_the_size() {
     let advice = "if only a size gets smaller, match on an index or an added number that counts it, and pass the smaller number at the call";
     let no = "no : {n : ℕ} → Even n → Odd n → ⊥\n";

@@ -670,6 +670,11 @@ impl Worded for Finding {
                     }
                     Some(NotRead::OfAKind { kind }) => {
                         to.words(": it is ").clause(kind).words(".").words(by_hand);
+                        if let KindOfType::DataType { name } = kind
+                            && name.whole() == Some("std.Nat.◌≤◌")
+                        {
+                            to.words(" This order is on the unary `ℕ` of `std.Nat`. Use induction or a lemma of `std.Nat`, or, if you meant native numbers, import `ℕ` and its operations from `Prim.Native.Nat`.");
+                        }
                     }
                     Some(NotRead::HasAPrivateField { kind, field }) => {
                         if let Some(kind) = kind {

@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Schema migrations for `stack/postgres`.
 //!
 //! Owns: the migration list, the `schema_migrations` bookkeeping table, the
@@ -103,6 +106,10 @@ WHERE c.oid OPERATOR(pg_catalog.=) pg_catalog.to_regclass($1)::pg_catalog.oid";
 /// with the rights of this connection. After `SET ROLE` to the owner it has the owner's rights and no more, and the
 /// table is this role's own.
 ///
+/// The schema's owner is believed not to race: every statement finds the table by its name, and a schema can be
+/// renamed while a table in it is locked. A role that owns the schema and may also create schemas could put another
+/// one in its place between the look and the statement. Keep the table in a schema whose owner you trust.
+///
 /// Rules, defaults and policies are the owner's alone to make. Rows are not looked at: a role that was granted
 /// `INSERT` can write them.
 pub fn trusted_table(conn: &mut Connection, name: &str) -> Result<Option<String>, Error> {
@@ -126,16 +133,30 @@ pub fn trusted_table(conn: &mut Connection, name: &str) -> Result<Option<String>
 /// the look after the lock would still see the catalog of the transaction's first statement, and not a trigger that
 /// was made since. Any other level is refused.
 pub fn lock_trusted_table(conn: &mut Connection, name: &str) -> Result<String, Error> {
-    let missing = Error::BadRequest("the table is gone");
+    // (`CREATE TRIGGER` waits for this lock, and an `INSERT` takes the same.)
+    locked(conn, name, "ROW EXCLUSIVE")?.ok_or(GONE)
+}
+
+/// `trusted_table` for one whose rows are about to be read, inside a transaction, which must be `READ COMMITTED`
+/// as for `lock_trusted_table`. The owner of the schema can drop the table and put another in its place: before this
+/// that one is refused, and after it the drop waits for the end of the transaction. `None` if there is no such table.
+pub fn lock_trusted_table_to_read(conn: &mut Connection, name: &str) -> Result<Option<String>, Error> {
+    // (Any `SELECT` takes this lock, and `DROP TABLE` and `ALTER TABLE ... RENAME` wait for it.)
+    locked(conn, name, "ACCESS SHARE")
+}
+
+const GONE: Error = Error::BadRequest("the table is gone");
+
+/// Looks at the table, locks it, and looks again.
+fn locked(conn: &mut Connection, name: &str, mode: &str) -> Result<Option<String>, Error> {
     let level = conn.query("SELECT pg_catalog.current_setting('transaction_isolation')", &[])?;
     let level = level.get(0).map(|row| row.get_text(0)).transpose()?.flatten();
     if !matches!(level, Some("read committed" | "read uncommitted")) {
         return Err(Error::BadRequest("the table can only be locked in a READ COMMITTED transaction: run SET TRANSACTION ISOLATION LEVEL READ COMMITTED as its first statement"));
     }
-    let Some(table) = trusted_table(conn, name)? else { return Err(missing) };
-    // (`CREATE TRIGGER` waits for this lock, and an `INSERT` takes the same.)
-    conn.execute(&format!("LOCK TABLE {table} IN ROW EXCLUSIVE MODE"), &[])?;
-    trusted_table(conn, &table)?.ok_or(missing)
+    let Some(table) = trusted_table(conn, name)? else { return Ok(None) };
+    conn.execute(&format!("LOCK TABLE {table} IN {mode} MODE"), &[])?;
+    trusted_table(conn, &table)?.map(Some).ok_or(GONE)
 }
 
 /// How a transaction that locks the table begins: not left to the database's or the role's default.
@@ -177,8 +198,11 @@ fn migrate_locked(conn: &mut Connection, migrations: &[Migration]) -> Result<Vec
         &[],
     )?;
     // Before a row is read. By its full name from here on, whatever a migration does to the `search_path`.
-    let table = trusted_table(conn, "schema_migrations")?.ok_or(Error::BadRequest("the table schema_migrations is not on the search_path"))?;
-    let rows = conn.query(&format!("SELECT version, name, sql_sha256 FROM {table} ORDER BY version"), &[])?;
+    let mut tx = conn.transaction_with(BEGIN_READ_COMMITTED)?;
+    let table = lock_trusted_table_to_read(tx.conn, "schema_migrations")?
+        .ok_or(Error::BadRequest("the table schema_migrations is not on the search_path"))?;
+    let rows = tx.query(&format!("SELECT version, name, sql_sha256 FROM {table} ORDER BY version"), &[])?;
+    tx.commit()?;
     let mut applied: Vec<i64> = Vec::new();
     for row in &rows {
         let version = row.get_i64(0)?.ok_or(Error::BadValue("a migration version is NULL"))?;
