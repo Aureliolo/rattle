@@ -4,7 +4,7 @@
 So it is a second check, though not an independent one, of `antt check`, whose verdicts are the main kernel's (`kernels/judge`).
 With `--kernel new` the main kernel checks them in its place, and with `--kernel both` each does. "The kernel" below is the one that was chosen.
 It links no part of the elaborator, its cache or its loader; the gate holds it to that. `antt check` does not call it.
-A program that links the elaborator gets the second check while it runs if it is built by `tools/cfg/recheck.toml`; the theorem doesn't cover that.
+A program that links the elaborator gets the second check while it runs if it is built by `tools/cfg/recheck.toml`; the theorem doesn't cover that. The theorem is about the code at commit `3237c1496b` of this repository; later changes are not covered (see [`kernel/proved.md`](kernel/proved.md)).
 
 ```
 cargo build --release -p antt -p antt-core

@@ -3,6 +3,8 @@
 `kernels/proved` and the three crates below it are the second kernel behind the wire (`wire.md`). `antt-core` runs it, and a build by `tools/cfg/recheck.toml` asks it after each yes of `antt-judge`.
 Charon and Aeneas translate its rules to Lean, where that translation is proved sound. The proof is not published, and is kept outside this tree. Paths of Lean files below are from the proof's folder `Antt`.
 
+The theorem is about the code at commit `3237c1496b` of this repository. Later changes are not covered. Since that commit, `antt/kernels/proved` has changed in 24 files (1,085 lines added, 55 removed), among them `kernel/src/wire.rs`, `kernel/src/advice/` and `src/lib.rs` — files that the claim below rests on. `git diff 3237c1496b HEAD -- antt/kernels/proved` in this repository lists every changed file; nobody here can rerun the proof.
+
 ## What is proved
 
 `Main.lean`, on Lean's three axioms. Suppose that the translated kernel says yes to a sequence of parts. Take a set of items that holds all that its items mention and the types of literals, none of it on trust.
@@ -29,7 +31,7 @@ Charon and Aeneas translate its rules to Lean, where that translation is proved 
 - Charon, Aeneas and its models of std, both with patches of ours; the two scripts that drive them; Lean's kernel; rustc. Overflow checks must be on, which `Kernel::open` tests for the four crates and not for `num-bigint`.
 - The statements themselves: `Main`, `Session`, `Exchanges`, `Wire/`, `Rules/`, `Syntax/`, `Model/`, and the definitions that these take from `Refine/` (`StoreSpec`, `Store/Inst`, `Door/Abs`, `Data/Wire`) and `Meta/`. Read a change to them as a change to the claim.
 
-A script, which is not published, translates the crates, builds the proof from nothing, checks its axioms, has Lean's kernel check it again, and then records the sums of what it checked. A check of ours, which is not published, fails if the crates have changed since, or the proof where it is laid over this tree. The translation is made at each run and is not kept; the record has its sum and the proof's.
+A script, which is not published, translates the crates, builds the proof from nothing, checks its axioms, has Lean's kernel check it again, and then records the sums of what it checked. A check of ours, which is not published, fails if the crates have changed since that proof was made (at commit `3237c1496b`), or the proof where it is laid over this tree. The translation is made at each run and is not kept; the record has its sum and the proof's.
 
 The released Charon and Aeneas can translate `kernels/proved/kernel` too, all but `advice/`: [`tools/proved-to-lean`](../../tools/proved-to-lean/README.md) does it and proves one property of one function. It is no part of the proof above.
 
