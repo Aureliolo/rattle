@@ -10926,7 +10926,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for job in range(jobs):
             work = os.path.join(tmp, str(job), "stack")
-            shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
+            # (not the links that Bazel leaves in a crate: a copy would follow them into all that it built)
+            shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out", "bazel-*"))
             copies.put(work)
         # The clean libraries, built once from the first copy: those that the controls of this run can reach (the crates
         # they test and what these use), and not the whole stack.
