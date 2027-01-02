@@ -1,4 +1,4 @@
-// Copyright 2026 Rattle Foundation contributors
+// Copyright 2027 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `roots`: loading trusted root certificates from PEM text, a file, or the system bundle.
@@ -115,6 +115,30 @@ fn from_pem_refuses_empty_missing_or_broken_certificates() {
     let oversized = "a".repeat(roots::MAX_BUNDLE_BYTES + 1);
     let err = roots::from_pem(&oversized).unwrap_err();
     assert!(err.contains("exceeds"), "{err}");
+
+    // Strict `from_pem` refuses a valid SEQUENCE that `x509` rejects as NotACertificate.
+    let mixed = format!("{}\n{}", pem_of(&root_der("Good Root", 5)), pem_of(&[0x30, 0x00]));
+    let err = roots::from_pem(&mixed).unwrap_err();
+    assert!(err.contains("cannot be used"), "{err}");
+}
+
+#[test]
+fn first_bundle_skips_unusable_certs_but_refuses_empty_result() {
+    let dir = temp_dir("skip");
+    let mixed = dir.join("mixed.crt");
+    let only_bad = dir.join("only_bad.crt");
+    fs::write(&mixed, format!("{}\n{}", pem_of(&root_der("Good Root", 6)), pem_of(&[0x30, 0x00]))).unwrap();
+    fs::write(&only_bad, pem_of(&[0x30, 0x00])).unwrap();
+
+    // One good + one refused by x509 (`NotACertificate`) gives one root.
+    let loaded = roots::first_bundle(&[&mixed]).unwrap();
+    assert_eq!(loaded.len(), 1);
+
+    // Only refused certificates left: error (never an empty trust store).
+    let err = roots::first_bundle(&[&only_bad]).unwrap_err();
+    assert!(err.contains("no usable certificate"), "{err}");
+
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
