@@ -55,7 +55,7 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-def combobox(chrome, click, press, wait):
+def combobox(chrome, click, press, wait, mouse):
     click("[data-part=button]", "none open  city", "the button first: the box takes the focus")
     click("#outside", "none closed  outside", "and a click elsewhere leaves it")
     click("#city", "none closed  city", "the box takes the focus")
@@ -69,7 +69,7 @@ def combobox(chrome, click, press, wait):
     click("#outside", "2 closed Lisbon outside", "a click elsewhere leaves the box")
 
 
-def select(chrome, click, press, wait):
+def select(chrome, click, press, wait, mouse):
     click("[data-part=trigger]", "none open Any size trigger", "a click opens the list")
     click("#size-option-2", "2 closed Large trigger", "a click on an option chooses it")
     click("[data-part=trigger]", "2 open Large trigger", "the box opens the list again")
@@ -77,12 +77,17 @@ def select(chrome, click, press, wait):
     click("#outside", "2 closed Large outside", "a click elsewhere leaves the box")
 
 
-def menu(chrome, click, press, wait):
+def menu(chrome, click, press, wait, mouse):
     click("#file-button", "none file file-0", "a click opens the menu on its first item")
     click("#file-2", "2 closed file-button", "a click on an item chooses it")
     click("#file-button", "2 file file-0", "the button opens the menu again")
     click("#file-1", "2 file file-0", "a click on a disabled item leaves all as it is")
-    click("#file-button", "2 closed file-button", "the button closes the menu")
+    # The button is marked so: where a button gets no focus as the mouse goes down, as in WebKit, the
+    # menu would lose the focus, close, and open again with the click.
+    mouse("mousePressed", "#file-button")
+    wait("2 file file-0", "the mouse on the button leaves the focus on the item")
+    mouse("mouseReleased", "#file-button")
+    wait("2 closed file-button", "the button closes the menu")
     click("#file-button", "2 file file-0", "and opens it")
     click("#outside", "2 closed outside", "a click elsewhere leaves the menu")
     chrome.evaluate('document.getElementById("file-button").focus()')
@@ -96,7 +101,7 @@ def menu(chrome, click, press, wait):
     press("Tab", "0 closed outside", "Tab leaves the menu and closes it")
 
 
-def menubar(chrome, click, press, wait):
+def menubar(chrome, click, press, wait, mouse):
     file, edit = "edit-menu-0", "edit-menu-1"
     click(f"#{file}-button", f"none {file} {file}-0", "a click on a title opens its menu")
     click(f"#{file}-2", f"0.2 closed {file}-button", "a click on an item chooses it")
@@ -148,11 +153,14 @@ def run(site, name):
         time.sleep(0.1)
         chrome.wait(shows, want, f"{name}: {what}, a moment later")
 
-    def click(selector, want, what):
+    def mouse(kind, selector):
         x, y = chrome.evaluate(f"""(box => [box.x + box.width / 2, box.y + box.height / 2])(
             document.querySelector({selector!r}).getBoundingClientRect())""")
+        chrome.page("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+
+    def click(selector, want, what):
         for kind in ("mousePressed", "mouseReleased"):
-            chrome.page("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+            mouse(kind, selector)
         wait(want, what)
 
     def press(key, want, what):
@@ -167,7 +175,7 @@ def run(site, name):
     try:
         chrome.page("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/index.html"})
         chrome.wait("window.ready === true", True, "the app starts")
-        steps(chrome, click, press, wait)
+        steps(chrome, click, press, wait, mouse)
         print(f"ok {name}: used with the mouse, and leaving still closes it")
     finally:
         chrome.close()
