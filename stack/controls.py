@@ -1584,6 +1584,7 @@ CONTROLS = [
      'a11y::widget_roles_are_named_and_tabs_say_which_is_selected'),
     ('ui-primitives', 'ui-primitives/src/dialog.rs', '                next_focus(&stops, focus, key == Key::BackTab)', '                next_focus(&focus_order(page), focus, key == Key::BackTab)', ('dialog::focus_is_trapped_inside_and_returned_on_close', 'command_palette::the_dialog_starts_on_search_traps_tab_and_restores_its_opener')),
     ('ui-primitives', 'ui-primitives/src/dialog.rs', '        self.opener.take()', '        self.opener.clone()', ('dialog::an_open_dialog_is_a_named_modal_in_the_tree', 'command_palette::the_dialog_starts_on_search_traps_tab_and_restores_its_opener')),
+    ('ui-primitives', 'ui-primitives/src/menu.rs', '.attr("role", "menu")\n            .attr("data-ui-keep-focus", "")', '.attr("role", "menu")', 'menu::the_list_does_not_take_the_focus_from_the_button'),
     ('ui-primitives', 'ui-primitives/src/menu.rs', '.attr("tabindex", if active { "0" } else { "-1" })', '.attr("tabindex", "0")', ('menu::the_tree_has_a_button_a_menu_and_its_items', 'menubar::tab_from_a_popup_uses_neighboring_controls', 'menubar::the_tree_names_the_bar_and_one_popup_with_no_extra_tab_stops')),
     ('ui-primitives', 'ui-primitives/src/menu.rs',
      '            (Key::Tab | Key::BackTab, _) => {\n                self.close();\n                Reply::default()', '            (Key::Tab | Key::BackTab, _) => {\n                self.close();\n                Reply::focus(Target::Trigger)',

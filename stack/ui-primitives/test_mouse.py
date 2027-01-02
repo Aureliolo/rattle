@@ -1,7 +1,8 @@
 # Copyright 2027 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Run the combobox and select examples in headless Chrome and use them with the mouse: an app that
-closes the list when the box loses the focus still gets the click on an option."""
+"""Run the combobox, select, menu and menu bar examples in headless Chrome and use them with the
+mouse: an app that closes the list or menu when the box or button loses the focus still gets the
+click on what is in it."""
 
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,11 @@ from chrome import Chrome  # noqa: E402
 PAGE = """<!doctype html>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
+<style>
+    /* A bar is a row, and its menus lie over what follows. */
+    [data-part="menubar"] { display: flex; gap: 4em; list-style: none; }
+    [data-part="menubar"] [data-part="menu"] { position: absolute; }
+</style>
 <main></main>
 <script type="module">
     import {mount} from "./ui.js";
@@ -33,6 +39,12 @@ def state(box, shown):
     return f"""[chosen.textContent, document.getElementById("{box}-list").hidden ? "closed" : "open",
         {shown}, document.activeElement.id || document.activeElement.dataset.part
         || document.activeElement.localName].join(" ")"""
+
+
+def menus():
+    """The chosen item, the menus that are shown and what has the focus."""
+    return """[chosen.textContent, Array.from(document.querySelectorAll("[role=menu]"), menu => menu.hidden
+        ? "" : menu.id).join("") || "closed", document.activeElement.id || document.activeElement.localName].join(" ")"""
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -64,15 +76,41 @@ def select(chrome, click, wait):
     click("#outside", "2 closed Large outside", "a click elsewhere leaves the box")
 
 
-# Each example: its page's steps, and what of the box the state shows.
+def menu(chrome, click, wait):
+    click("#file-button", "none file file-button", "a click opens the menu")
+    click("#file-2", "2 closed file-button", "a click on an item chooses it")
+    click("#file-button", "2 file file-button", "the button opens the menu again")
+    click("#file-1", "2 file file-button", "a click on a disabled item leaves all as it is")
+    click("#file-button", "2 closed file-button", "the button closes the menu")
+    click("#file-button", "2 file file-button", "and opens it")
+    click("#outside", "2 closed outside", "a click elsewhere leaves the button")
+
+
+def menubar(chrome, click, wait):
+    file, edit = "edit-menu-0", "edit-menu-1"
+    click(f"#{file}-button", f"none {file} {file}-button", "a click on a title opens its menu")
+    click(f"#{file}-2", f"0.2 closed {file}-button", "a click on an item chooses it")
+    click(f"#{file}-button", f"0.2 {file} {file}-button", "the title opens the menu again")
+    click(f"#{file}-1", f"0.2 {file} {file}-button", "a click on a disabled item leaves all as it is")
+    click(f"#{edit}-button", f"0.2 {edit} {edit}-button", "a click on the next title moves to its menu")
+    click(f"#{edit}-0", f"1.0 closed {edit}-button", "and an item of that menu is chosen")
+    click(f"#{edit}-button", f"1.0 {edit} {edit}-button", "the title opens its menu")
+    click(f"#{edit}-button", f"1.0 closed {edit}-button", "and closes it")
+    click(f"#{edit}-button", f"1.0 {edit} {edit}-button", "and opens it")
+    click("#outside", "1.0 closed outside", "a click elsewhere leaves the bar")
+
+
+# Each example: its page's steps, and the state they wait for.
 EXAMPLES = {
-    "combobox": (combobox, "city", 'document.getElementById("city").value'),
-    "select": (select, "size", 'document.querySelector("[data-part=trigger]").textContent'),
+    "combobox": (combobox, state("city", 'document.getElementById("city").value')),
+    "select": (select, state("size", 'document.querySelector("[data-part=trigger]").textContent')),
+    "menu": (menu, menus()),
+    "menubar": (menubar, menus()),
 }
 
 
 def run(site, name):
-    steps, box, shown = EXAMPLES[name]
+    steps, shows = EXAMPLES[name]
     site.mkdir()
     build(HERE / f"examples/{name}.rs", site / f"{name}.wasm", extra=("ui-primitives",))
     shutil.copyfile(HERE.parent / "ui-web/src/ui.js", site / "ui.js")
@@ -82,7 +120,7 @@ def run(site, name):
     chrome = Chrome(site / "profile")
 
     def wait(want, what):
-        chrome.wait(state(box, shown), want, f"{name}: {what}")
+        chrome.wait(shows, want, f"{name}: {what}")
 
     def click(selector, want, what):
         x, y = chrome.evaluate(f"""(box => [box.x + box.width / 2, box.y + box.height / 2])(
@@ -95,7 +133,7 @@ def run(site, name):
         chrome.page("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/index.html"})
         chrome.wait("window.ready === true", True, "the app starts")
         steps(chrome, click, wait)
-        print(f"ok {name}: used with the mouse, and leaving still closes the list")
+        print(f"ok {name}: used with the mouse, and leaving still closes it")
     finally:
         chrome.close()
         server.shutdown()
