@@ -260,7 +260,9 @@ for (const [names, fields] of [
     ["scroll scrollend", (e, _, target) => [scrolled(target, "scrollTop"), scrolled(target, "scrollLeft")]],
     ["selectstart select selectionchange", (e, _, target) => selected(target)],
     ["change beforeinput invalid reset",
-        (e, _, target) => [typeof target.value === "string" ? inputValue(target) : "", ...fileFields(target.files)]],
+        // A form is reset itself, and answers with its fields called `files`: checkboxes are no files.
+        (e, _, target) => [typeof target.value === "string" ? inputValue(target) : "",
+            ...fileFields(member(target, "localName") === "form" ? null : target.files)]],
 ]) for (const name of names.split(" ")) typed.set(name, [5 + typed.size, fields]);
 
 // What fingers do goes to `ui_state::gestures`, which answers with one of
