@@ -34,6 +34,9 @@ use json::Value;
 pub const WORKER: &str = "sw.js";
 /// The manifest's file name in the site's folder.
 pub const MANIFEST: &str = "manifest.webmanifest";
+/// The page a link of one of the app's schemes opens, relative to the
+/// manifest. The browser puts the link, percent-encoded, where `%s` is.
+pub const OPEN: &str = "./open?link=%s";
 /// Every cache the worker makes starts with this and the folder it serves
 /// (its scope), so it deletes no other: caches belong to the whole origin.
 pub const CACHE_PREFIX: &str = "ui-pwa-";
@@ -106,6 +109,11 @@ impl Manifest {
 
     /// The manifest as JSON. A field left as `None` is left out.
     pub fn to_json(&self) -> String {
+        json::encode(&Value::Object(self.entries()))
+    }
+
+    /// The members of the manifest, in order.
+    fn entries(&self) -> Vec<(String, Value)> {
         let text = |s: &str| Value::String(s.to_owned());
         let mut entries = vec![("name".to_owned(), text(&self.name))];
         if let Some(short) = &self.short_name {
@@ -134,8 +142,50 @@ impl Manifest {
                 .collect();
             entries.push(("icons".to_owned(), Value::Array(icons)));
         }
-        json::encode(&Value::Object(entries))
+        entries
     }
+}
+
+/// What the installed app does with links from outside. [`write_with_links`]
+/// writes it into the manifest. Start from `Links::default()`, which asks for
+/// nothing.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Links {
+    /// Whether a link that opens the installed app goes to its open window,
+    /// which hears of it through `ui_web::opened`. Otherwise the browser
+    /// chooses, and may open a second window.
+    pub one_window: bool,
+    /// The app's own schemes, such as `web+notes` for `web+notes://blog/42`:
+    /// `web+` and then lowercase letters. The browser may ask the person
+    /// first, and then opens `OPEN` with the link in it, which
+    /// `ui_state::app_links` takes out again. That works only for a site
+    /// served at its root, not under a folder.
+    pub schemes: Vec<String>,
+}
+
+/// The manifest of `manifest` with what `links` asks for.
+fn linked_json(manifest: &Manifest, links: &Links) -> String {
+    let text = |s: &str| Value::String(s.to_owned());
+    let mut entries = manifest.entries();
+    if links.one_window {
+        let mode = ("client_mode".to_owned(), text("focus-existing"));
+        entries.push(("launch_handler".to_owned(), Value::Object(vec![mode])));
+    }
+    if !links.schemes.is_empty() {
+        let handler = |scheme: &String| {
+            Value::Object(vec![("protocol".to_owned(), text(scheme)), ("url".to_owned(), text(OPEN))])
+        };
+        let handlers = links.schemes.iter().map(handler).collect();
+        entries.push(("protocol_handlers".to_owned(), Value::Array(handlers)));
+    }
+    json::encode(&Value::Object(entries))
+}
+
+/// Whether a browser lets a site make up `scheme`. It would drop another one
+/// from the manifest without a word.
+fn own_scheme(scheme: &str) -> bool {
+    scheme.strip_prefix("web+").is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 /// Why nothing was written.
@@ -236,6 +286,43 @@ self.addEventListener(\"fetch\", (event) => {{\n\
 /// files (paths relative to `dir`), with `shell` the page a navigation gets
 /// when the network is gone. Returns the two files written.
 pub fn write(dir: &Path, manifest: &Manifest, shell: &str, files: &[&str]) -> Result<Vec<PathBuf>, PwaError> {
+    write_text(dir, manifest.to_json(), shell, files)
+}
+
+/// Why `write_with_links` wrote nothing.
+#[non_exhaustive]
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinksError {
+    /// A scheme that is not `web+` and then lowercase letters.
+    BadScheme { scheme: String },
+    /// What stops `write` too.
+    Pwa(PwaError),
+}
+
+impl std::fmt::Display for LinksError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LinksError::BadScheme { scheme } => write!(f, "`{scheme}` is not `web+` and then lowercase letters"),
+            LinksError::Pwa(error) => write!(f, "{error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for LinksError {}
+
+/// `write`, with what `links` asks for in the manifest. Nothing is written
+/// when a scheme is one that browsers would drop.
+pub fn write_with_links(
+    dir: &Path, manifest: &Manifest, links: &Links, shell: &str, files: &[&str],
+) -> Result<Vec<PathBuf>, LinksError> {
+    if let Some(scheme) = links.schemes.iter().find(|scheme| !own_scheme(scheme)) {
+        return Err(LinksError::BadScheme { scheme: scheme.clone() });
+    }
+    write_text(dir, linked_json(manifest, links), shell, files).map_err(LinksError::Pwa)
+}
+
+/// Writes the worker and `manifest_text` as the manifest.
+fn write_text(dir: &Path, manifest_text: String, shell: &str, files: &[&str]) -> Result<Vec<PathBuf>, PwaError> {
     if files.is_empty() {
         return Err(PwaError::NoFiles);
     }
@@ -253,7 +340,6 @@ pub fn write(dir: &Path, manifest: &Manifest, shell: &str, files: &[&str]) -> Re
     if !files.contains(&shell) {
         return Err(PwaError::ShellNotListed { shell: shell.to_owned() });
     }
-    let manifest_text = manifest.to_json();
     // The manifest is cached too, and its bytes are part of the version.
     let mut versioned = read.clone();
     versioned.push((MANIFEST.to_owned(), manifest_text.clone().into_bytes()));

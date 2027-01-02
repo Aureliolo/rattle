@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Hook rules and server-only references. A hook (a function whose name
 //! starts with `use_`) is called the same number of times, in the same order,
 //! on every render. A call inside a condition, a loop or a closure, or after
@@ -185,7 +188,7 @@ fn parenthesized_call_at(source: &str, tokens: &[Token], index: usize) -> bool {
     }
     matches!(
         token_text(source, tokens, index - 2),
-        "{" | "}" | ";" | "=" | "," | "(" | "[" | "=>" | "return" | ":"
+        "{" | ";" | "=" | "," | "(" | "[" | "=>" | "return" | ":"
     )
 }
 
@@ -586,7 +589,7 @@ impl<'a> Checker<'a> {
                     i = self.closure(i);
                     continue;
                 }
-                _ if self.tokens[i].kind == Kind::Ident && text.starts_with("use_") && self.is_call(i) => self.hook(i),
+                _ if self.tokens[i].kind == Kind::Ident && text.starts_with("use_") && call_at(self.source, self.tokens, i) => self.hook(i),
                 _ => {}
             }
             i += 1;
@@ -624,32 +627,6 @@ impl<'a> Checker<'a> {
             self.frames.push(Frame { bracket: None, depth, ..Frame::new(Scope::Closure, None) });
         }
         body
-    }
-
-    fn is_call(&self, i: usize) -> bool {
-        if i > 0 && self.text(i - 1) == "fn" {
-            return false;
-        }
-        let mut next = i + 1;
-        if self.text(next) == "::" && self.text(next + 1) == "<" {
-            let mut nesting = 0usize;
-            next += 1;
-            while next < self.tokens.len() {
-                match self.text(next) {
-                    "<" => nesting += 1,
-                    ">" => {
-                        nesting -= 1;
-                        if nesting == 0 {
-                            next += 1;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-                next += 1;
-            }
-        }
-        self.text(next) == "("
     }
 
     fn hook(&mut self, i: usize) {

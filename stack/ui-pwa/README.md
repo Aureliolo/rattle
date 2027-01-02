@@ -1,5 +1,7 @@
 # ui-pwa
 
+<!-- Parts of this file: Copyright 2026 Open Rattle contributors, Apache-2.0. -->
+
 Makes a site an installable app that keeps working offline: a web app manifest and a service worker written from the list of the site's files, and `pwa.js`, which registers the worker and offers each new version. Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 Set `STACK_OUT` first. Without it, `test.sh` builds into a new temporary folder, and `$STACK_OUT/ui_pwa` is not found.
@@ -30,6 +32,21 @@ app.theme_color = Some("#1f6feb".into());
 app.icons.push(Icon { src: "icon-192.png".into(), sizes: "192x192".into(), kind: "image/png".into() });
 write(Path::new("site"), &app, "index.html", &["index.html", "app.js", "pwa.js", "icon-192.png"])?;
 ```
+
+What links from outside do is set beside the manifest, in a `Links`, and `write_with_links` writes both:
+
+```rust
+use ui_pwa::{write_with_links, Links};
+
+let mut links = Links::default();
+links.one_window = true;
+links.schemes = vec!["web+notes".into()];
+write_with_links(Path::new("site"), &app, &links, "index.html", &["index.html", "app.js", "pwa.js"])?;
+```
+
+With `one_window`, a link that opens the installed app goes to its open window, which hears of it through [`ui_web::opened`](../ui-web/README.md#links-that-open-the-app). A browser that does not know the setting opens a window as it likes.
+
+With a scheme, or `--scheme web+notes` on the command line, links such as `web+notes://blog/42` open the installed app. A site's own scheme is `web+` and then lowercase letters, or browsers ignore it; another one is `LinksError::BadScheme`, and nothing is written. Such a link opens `/open?link=...` with the link in it, and [`AppLinks`](../ui-state/README.md#links-that-open-the-app) goes to the page it names, so the server answers `/open` with the app's HTML. This works only for a site served at its root: under a folder the browser opens `/notes/open?link=...`, which `AppLinks` does not take apart.
 
 | The worker | Why |
 |---|---|
