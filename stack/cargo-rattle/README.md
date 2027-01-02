@@ -1595,6 +1595,13 @@ finds the `rattle_test` targets of the Bazel module that you are in (it looks fo
 leaving out those tagged `manual`) and runs `bazel test` on them. It proves and runs
 nothing itself. Install Bazelisk as `bazel`, or name the program in `$BAZEL`.
 
+A package can be a Bazel module for its proofs alone, with its tests left to `Rattle.json`.
+So when the folder of a `Rattle.json` that lists `crates` is also the module's root, and no
+`BUILD`, `BUILD.bazel` or `.bzl` file of the module names `rattle_test`, `test` runs the
+package's own tests, as without the `MODULE.bazel`, and needs no Bazel. `--target` and
+arguments after `--` still mean Bazel, and so does a package in a folder below the module's
+root: there the module says how its parts are built.
+
 It behaves like `cargo test` where Rattle lets it:
 
 - **FILTER** keeps the test targets whose label contains it. This is not Cargo's rule:

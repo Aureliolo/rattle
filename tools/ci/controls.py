@@ -1314,6 +1314,17 @@ CONTROLS = [
      "test_import_bazel", "test_program_library_and_proofs_stay_where_they_are"),
     ("stack/cargo-rattle/cargo-rattle", 'os.walk(here / "target", onerror', 'os.walk(here / "target" / "none", onerror',
      "test_import_bazel", "test_a_package_in_a_folder_called_target_is_named"),
+    # --- cargo-rattle: a package that is a Bazel module too, without a `rattle_test`, runs its own tests
+    ("stack/cargo-rattle/cargo-rattle", "bazel_module_root(here) == package and not args.target", "bazel_module_root(here) is None and not args.target",
+     "test_test_command", ("test_without_a_rattle_test_the_package_runs_its_own_tests", "test_so_from_a_folder_of_the_package",
+                           "test_a_rattle_test_that_bazel_leaves_out_does_not_count",
+                           "test_a_linked_folder_is_not_followed_and_a_linked_build_file_may_name_one",
+                           "test_offline_and_without_bazel_it_still_runs_them")),
+    ("stack/cargo-rattle/cargo-rattle", 'line.split(b"#", 1)[0]', "line",
+     "test_test_command", ("test_without_a_rattle_test_the_package_runs_its_own_tests", "test_so_from_a_folder_of_the_package",
+                           "test_a_rattle_test_that_bazel_leaves_out_does_not_count",
+                           "test_a_linked_folder_is_not_followed_and_a_linked_build_file_may_name_one",
+                           "test_offline_and_without_bazel_it_still_runs_them")),
     # --- cargo-rattle: no foreign marker for a program that was saved while it was built
     ("stack/cargo-rattle/cargo-rattle", "                if self.unchanged(order):\n                    self.mark_foreign",
      "                if True:\n                    self.mark_foreign", "test_libc_image",

@@ -5412,6 +5412,28 @@ def bazel_module_root(start):
     return None
 
 
+def _may_have_rattle_test(root):
+    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test`, comments aside. If none
+    does, Bazel has no test target to run. What Bazel leaves out is not read: links, folders where another
+    module starts, what .bazelignore lists, and `target`. A file that cannot be read may name it."""
+    ignored = _bazel_ignored(root)
+    unread = []
+    for folder, dirs, files in os.walk(root, onerror=unread.append):
+        here = Path(folder)
+        if here != root and any(marker in files for marker in _BAZEL_ROOTS):
+            dirs.clear()
+            continue
+        dirs[:] = [d for d in dirs if d not in (".git", "target") and not is_link(here / d)
+                   and (here / d).relative_to(root).as_posix() not in ignored]
+        for filename in files:
+            if filename in ("BUILD", "BUILD.bazel") or filename.endswith(".bzl"):
+                data = read_regular(here / filename, MOST_MANIFEST)
+                if data is None or any(re.search(rb"\brattle_test\b", line.split(b"#", 1)[0])
+                                       for line in data.splitlines()):
+                    return True
+    return bool(unread)
+
+
 def find_test_targets(root, offline=False):
     """The labels of the `rattle_test` targets of a module, as `bazel test //...` would pick
     them: those tagged `manual` are left out."""
@@ -6254,6 +6276,10 @@ def cmd_test(args):
     package = package_root(here)
     if manifest or (bazel_module_root(here) is None and package is not None
                     and not {"crates", "workspace"}.isdisjoint(_json_object(package / MANIFEST))):
+        return run_package_tests(args)
+    # A package may be a Bazel module too, for its proofs alone: then the tests are still the package's.
+    if (package is not None and bazel_module_root(here) == package and not args.target and not args.rest
+            and "crates" in _json_object(package / MANIFEST) and not _may_have_rattle_test(package)):
         return run_package_tests(args)
     if args.doc:
         list_only = _doc_list_only(args)
