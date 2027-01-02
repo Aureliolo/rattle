@@ -34,6 +34,8 @@ pub enum Finding in NotStructural {
         bound_by_a_local_elim: bool,
         /// the call is the bare name, and the clauses take an explicit argument
         has_no_argument: bool,
+        /// The written clause has arguments and all are variables or blanks.
+        only_variables: bool,
         /// a path constructor in the patterns of the clause in which the call stands
         path_constructor: Option<Box<NamedItem>>,
         /// if the function that is called never calls the caller: the cut that puts it first
@@ -202,6 +204,7 @@ impl Worded for Finding {
                 passed,
                 bound_by_a_local_elim,
                 has_no_argument,
+                only_variables,
                 path_constructor,
                 parted,
             } => {
@@ -349,6 +352,8 @@ impl Worded for Finding {
                         });
                 } else if no_pattern {
                     to.words("write the function by clauses that match on the argument that gets smaller; or, if its body is an `elim [ … ]`, name the hypothesis in the case, `(r → h)`, and write `h` for the call");
+                } else if *only_variables && !*bound_by_a_local_elim && path_constructor.is_none() {
+                    to.words("match on the argument that gets smaller and pass its part (`suc m` in the pattern, `m` in the call); if none gets smaller that way, use an extra argument (fuel) and pass its predecessor, or use well-founded recursion (`fix` of `std.WellFounded`)");
                 } else if let (true, Some(callee)) = (*of_a_sibling, &call.callee) {
                     if *bound_by_a_local_elim {
                         to.words("write the match by clauses, and ");
