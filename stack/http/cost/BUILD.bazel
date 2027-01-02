@@ -1,0 +1,12 @@
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A twin of ../src/head.rt that counts turns; see README.md. `bazel build //cost` in stack/http proves the bounds.
+rattle_library(
+    name = "cost",
+    srcs = ["src/cost.rt"],
+    root = "src/cost.rt",
+    deps = ["@rattle//library/std"],
+)

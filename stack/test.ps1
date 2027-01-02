@@ -10,7 +10,7 @@
 # Variables, as in test.sh: STACK_OUT (build folder), STACK_RUSTFLAGS (extra flags, split at
 # spaces), STACK_BUILD_ONLY=1 (build, run no tests), STACK_KEEP_GOING=1 (see below). controls.py's
 # reuse variables are not here.
-# The proof check of the HTTP heads (http/heads.py) runs if python is on the path.
+# The proof check of the HTTP heads (http/heads.py) and the twin that counts turns (http/cost.py) run if python is on the path.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Crates = @())
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -80,6 +80,10 @@ foreach ($s in $specs) {
     }
     if ($s.Folder -eq 'http' -and (Test-Path -LiteralPath '..\rattle\examples\http') -and (Get-Command python -ErrorAction SilentlyContinue)) {
         $null = Run $name 'http/heads.py' { python -B http\heads.py }
+    }
+    if ($s.Folder -eq 'http' -and (Get-Command python -ErrorAction SilentlyContinue)) {
+        $null = Run $name 'http/cost.py' { python -B http\cost.py }
+        $null = Run $name 'http/test_cost.py' { python -B http\test_cost.py }
     }
     if (Test-Path -LiteralPath "$($s.Folder)\src\main.rs") {
         $main = "$($s.Folder)\src\main.rs"
