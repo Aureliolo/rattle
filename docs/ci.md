@@ -518,6 +518,8 @@ The steps that every job repeated are composite actions in `.github/actions/`: `
 the cache that only `main` writes), `bazel` (pinned Bazel, a compiler), `compiler` (builds it) and `lean` (the pinned Lean
 release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, no input inside a script, a `shell:` on every step.
 
+Bazel tries a test a second time only if `tools/ci/flaky_tests.txt` lists it, with why (at most 10; `tools/ci/flaky.py`). A listed test that needed the second try is named in the step summary, also when the run is green. The list is read from the base of the change.
+
 ## What a job checks out
 
 A full checkout writes some 63,000 files (890 MB on disk; `antt/mathlib` is 45% of it), and a job that needs one folder

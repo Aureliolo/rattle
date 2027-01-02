@@ -3181,6 +3181,16 @@ CONTROLS += [
      "test_workflow_rules", "test_the_action_registers_it_when_it_sets_up_rust"),
 ]
 
+# Only listed tests get a second try, and it is said.
+CONTROLS += [
+    (CI + "flaky.py", 'out = ["--flaky_test_attempts=1"]', 'out = ["--flaky_test_attempts=2"]',
+     "test_flaky", ("test_with_an_empty_list_every_test_has_one_try", "test_only_the_listed_tests_have_two_and_their_flag_comes_last")),
+    (CI + "flaky.py", 're.escape(l) + "$" for l', 're.escape(l) for l',
+     "test_flaky", "test_only_the_listed_tests_have_two_and_their_flag_comes_last"),
+    (CI + "bazel_select.py", "    if again:\n        print(flaky.note(again))", "    if False:\n        print(flaky.note(again))",
+     "test_flaky", "test_a_green_shard_says_so_in_the_summary"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [
