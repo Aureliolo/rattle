@@ -53,9 +53,9 @@ class NixWorkflow(unittest.TestCase):
     def test_build_failure_survives_reporting_and_success_runs_stub_smoke_commands(self):
         bash = shutil.which("bash")
         script = next(body for _, body in W.run_blocks(self.text) if "nix build .#rattle-from-release" in body)
-        for build_status, trace in ((19, True), (0, False), (0, True)):
+        for build_status, trace, final_df_fails in ((19, True, False), (43, True, True), (0, False, False), (0, True, True), (0, True, False)):
             status = build_status or (0 if trace else 1)
-            with self.subTest(build_status=build_status, trace=trace), tempfile.TemporaryDirectory(prefix="nix-ci-") as directory:
+            with self.subTest(build_status=build_status, trace=trace, final_df_fails=final_df_fails), tempfile.TemporaryDirectory(prefix="nix-ci-") as directory:
                 root = Path(directory)
                 tools = root / "tools"
                 tools.mkdir()
@@ -75,6 +75,15 @@ while IFS= read -r line; do
 done
 ''',
                 }
+                if final_df_fails:
+                    commands["df"] = '''#!/bin/sh
+if [ -f "$DF_CALLED" ]; then
+  echo disk-sample-failed >&2
+  exit 1
+fi
+: > "$DF_CALLED"
+echo disk-sample
+'''
                 for name, content in commands.items():
                     path = tools / name
                     path.write_text(content)
@@ -88,7 +97,7 @@ done
                 summary = root / "summary"
                 args = root / "args"
                 env = dict(os.environ, PATH=str(tools), RUNNER_TEMP=directory,
-                           GITHUB_STEP_SUMMARY=str(summary), ARGS=str(args))
+                           GITHUB_STEP_SUMMARY=str(summary), ARGS=str(args), DF_CALLED=str(root / "df-called"))
                 done = subprocess.run([bash, "-euo", "pipefail", "-c", script], cwd=root, env=env,
                                       capture_output=True, text=True, timeout=10)
                 self.assertEqual(done.returncode, status, done.stderr)
@@ -97,7 +106,8 @@ done
                 self.assertEqual("smoke-check-ran" in summary.read_text(), status == 0)
                 self.assertEqual("fixture-sha256 result/bin/rattle" in summary.read_text(), status == 0)
                 self.assertGreaterEqual(done.stdout.count("memory-sample"), 2)
-                self.assertGreaterEqual(done.stdout.count("disk-sample"), 2)
+                self.assertGreaterEqual(done.stdout.count("disk-sample"), 1 if final_df_fails else 2)
+                self.assertEqual("disk-sample-failed" in done.stderr, final_df_fails)
 
 
 if __name__ == "__main__":

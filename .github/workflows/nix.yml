@@ -95,7 +95,7 @@ jobs:
             trap - EXIT
             kill "$monitor" 2>/dev/null || true
             wait "$monitor" 2>/dev/null || true
-            resources
+            resources || true
             {
               echo "Nix release bootstrap: exit $status, $((SECONDS - start)) seconds (build and smoke check)."
               echo "Four cores, one derivation at a time. Whole-runner memory and free disk space are logged every 30 seconds; these are samples, not exact build peaks."
