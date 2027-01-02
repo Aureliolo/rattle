@@ -11,8 +11,6 @@ rules:
   drop-when-upstream-takes-it: When upstream takes one of these changes, the entry goes away.
   check: python3 -B .github/scripts/fork_changes.py refs/upstream/main
 files:
-  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/editing.rt", "change": "edited", "why": "State the index bound after VecDeque::insert (#1754)"}
-  - {"path": "rattle/library/std/tests/collections/elements/src/checked.rt", "change": "edited", "why": "Check that successful insertions give their bounds to callers (#1754)"}
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
@@ -1213,6 +1211,7 @@ files:
   - {"path": "rattle/library/std/src/collections/linked_list/extracting.rt", "change": "edited", "why": "What `LinkedList::extract_if` yields and leaves on drop (#17)"}
   - {"path": "rattle/library/std/proofs/Invariants/Linked.antt", "change": "edited", "why": "Carry the skipped elements through `ExtractIf::next` (#17)"}
   - {"path": "rattle/library/std/tests/collections/elements/src/lib.rt", "change": "edited", "why": "Include callers of `LinkedList::extract_if` (#17)"}
+  - {"path": "rattle/library/std/tests/collections/elements/src/checked.rt", "change": "edited", "why": "Check that successful insertions give their bounds to callers (#1754)"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Export a `#[kernel]` function for the host under `KERNEL_PREFIX` and its name, so that safe code can't replace a function of the C library (#297)"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Add `KERNEL_PREFIX`, which the host's symbol of a `#[kernel]` function has; `emit_ptx` takes it off (#297)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A row in \"What is trusted\" for what a GPU kernel trusts"}
@@ -1410,6 +1409,7 @@ files:
   - {"path": "rattle/tools/format/src/lib.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
   - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
+  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/editing.rt", "change": "edited", "why": "State the index bound after VecDeque::insert (#1754)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
   - {"path": "rattle/library/alloc/specs/Retaining.antt", "change": "edited", "why": "Describe the comparisons and writes of Vec::dedup_by (#17)"}
   - {"path": "rattle/library/third_party/rust/alloc/src/vec/removing.rt", "change": "edited", "why": "Give Vec::dedup_by its comparison contract (#17)"}
