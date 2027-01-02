@@ -67,6 +67,7 @@ pub mod pool;
 pub mod proxy;
 pub mod request;
 pub mod response;
+pub mod roots;
 pub mod url;
 pub mod websocket;
 
