@@ -25,6 +25,7 @@ Use a full clone: in a `--depth 1` clone the history that the fork-changes step 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -59,14 +60,87 @@ def run(step):
     return code, out, time.time() - start
 
 
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+RUST_FAILED = re.compile(r"^test .+ \.\.\. FAILED$")
+UNITTEST = re.compile(r"^(FAIL|ERROR): ")
+ERROR = re.compile(r"^(error(\[\w+\])?: |Caused by:$)")
+RULE = re.compile(r"^(={20,}|-{20,})$")
+BLOCK = 16    # the most lines of one failure
+
+
+def failed_lines(rows):
+    """Where the output says what failed: a list of (rank, line numbers). Rank 0 is a panic or a traceback, 1 the name of a
+    failed test, 2 an error of a tool. Colors are not looked at."""
+    plain = [ANSI.sub("", r).rstrip() for r in rows]
+    found, i = [], 0
+    while i < len(plain):
+        row, end = plain[i], i + 1
+        if row.startswith("---- ") and row.endswith(" ----"):    # the part of one Rust test: its own prints, then the panic
+            while end < len(plain) and not plain[end].startswith(("---- ", "failures:", "test result:")):
+                end += 1
+            panic = next((n for n in range(i + 1, end) if "panicked at" in plain[n]), None)
+            first = panic if panic is not None else max(i + 1, end - BLOCK + 1)
+            found.append((0, [i, *range(first, min(end, first + BLOCK - 1))]))
+        elif "panicked at" in row:    # a panic that no test part holds: the program died
+            found.append((0, list(range(i, min(len(plain), i + 4)))))
+            end = i + 4
+        elif row == "failures:" and end < len(plain) and plain[end].startswith("    "):    # the names, at the end
+            while end < len(plain) and plain[end].startswith("    "):
+                end += 1
+            found.append((1, list(range(i, end))))
+        elif RUST_FAILED.match(row):
+            found.append((1, [i]))
+        elif UNITTEST.match(row) and any(RULE.match(r) for r in plain[i + 1:i + 3]):
+            # the header, the first line of a docstring if there is one, a rule, the traceback, then the next rule
+            end = i + 2 if RULE.match(plain[i + 1]) else i + 3
+            while end < len(plain) and not RULE.match(plain[end]) and not UNITTEST.match(plain[end]):
+                end += 1
+            body = list(range(i + 1, end))
+            found.append((0, [i, *body[-(BLOCK - 1):]]))    # the exception stands at the end
+        elif ERROR.match(row):
+            while end < len(plain) and plain[end] and end - i < BLOCK and not ERROR.match(plain[end]):
+                end += 1
+            found.append((2, list(range(i, end))))
+        i = end
+    return found
+
+
+def what_failed(rows, room):
+    """The line numbers to show of failed_lines(rows), at most `room`: panics and tracebacks first, then names, then errors."""
+    picked = set()
+    for _, numbers in sorted(failed_lines(rows), key=lambda it: it[0]):
+        more = [n for n in numbers if n not in picked]
+        picked.update(more[:room - len(picked)])
+        if len(picked) >= room:
+            break
+    return sorted(picked)
+
+
 def tail(out, lines=60, width=400):
-    """The last lines of a step's output, each cut to a width, with a note when anything was left out.
+    """What to show of a failed step's output: the lines that say what failed, if the end does not hold them, then the last
+    lines, `lines` in all, each cut to a width, with a note when anything was left out.
     GitHub takes 1,024 KB of summary and drops all of it past that, so a step that prints one huge line must not."""
     rows = out.rstrip().splitlines()
-    kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]
-    cut = len(rows) - len(kept)
-    if cut > 0:
-        kept.insert(0, f"... ({cut} earlier lines left out)")
+    cut_line = lambda r: r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)"    # noqa: E731
+    # two thirds for what failed, at most, so that the end is always there
+    picked = what_failed(rows[:-lines // 3], lines * 2 // 3) if len(rows) > lines else []
+    while True:
+        start = max(0, len(rows) - (lines - len(picked)))
+        before = [n for n in picked if n < start]
+        if len(before) == len(picked):
+            break
+        picked = before    # the rest is in the end, which grows by as much
+    kept = [cut_line(r) for r in rows[start:]]
+    left_out = start - len(picked)
+    if left_out > 0:
+        kept.insert(0, f"... ({left_out} earlier lines left out)")
+    if picked:
+        shown = []
+        for before_n, n in zip([None, *picked], picked):
+            if before_n is not None and n != before_n + 1:
+                shown.append("...")
+            shown.append(cut_line(rows[n]))
+        kept = ["... (what failed, from the lines before the end)", *shown, *kept]
     return kept or [""]
 
 

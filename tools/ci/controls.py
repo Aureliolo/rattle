@@ -216,10 +216,24 @@ CONTROLS = [
      "test_plan", "test_only_the_shards_that_can_wait_wait_for_the_libraries"),
 
     # --- check.py: a failing step must not fill the summary past what GitHub takes
-    ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
-     "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
-    ("tools/check.py", "rows[-lines:]]\n    cut =", "rows]\n    cut =",
+    ("tools/check.py", 'cut_line = lambda r: r if len(r) <= width else', 'cut_line = lambda r: r if True else',
      "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
+    ("tools/check.py", "kept = [cut_line(r) for r in rows[start:]]", "kept = [cut_line(r) for r in rows]",
+     "test_steps", ("test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes", "test_a_failure_in_the_last_lines_is_shown_once_and_nothing_is_lost",
+                    "test_a_rust_failure_far_above_the_end_is_shown", "test_a_python_failure_far_above_the_end_is_shown",
+                    "test_an_error_of_a_tool_far_above_the_end_is_shown", "test_many_failures_fill_two_thirds_and_the_end_stays",
+                    "test_the_panic_of_a_test_comes_before_the_names",
+                    "test_the_traceback_of_a_test_with_a_docstring_is_shown", "test_a_line_that_only_looks_like_a_header_hides_no_later_error")),
+    # --- check.py: a failed step shows what failed, also when it is far above the end
+    ("tools/check.py", "picked = what_failed(rows[:-lines // 3], lines * 2 // 3) if len(rows) > lines else []", "picked = []",
+     "test_steps", ("test_a_rust_failure_far_above_the_end_is_shown", "test_a_python_failure_far_above_the_end_is_shown",
+                    "test_an_error_of_a_tool_far_above_the_end_is_shown", "test_many_failures_fill_two_thirds_and_the_end_stays",
+                    "test_the_panic_of_a_test_comes_before_the_names", "test_a_failure_in_the_last_lines_is_shown_once_and_nothing_is_lost",
+                    "test_the_traceback_of_a_test_with_a_docstring_is_shown", "test_a_line_that_only_looks_like_a_header_hides_no_later_error")),
+    ("tools/check.py", "end = i + 2 if RULE.match(plain[i + 1]) else i + 3", "end = i + 2",
+     "test_steps", "test_the_traceback_of_a_test_with_a_docstring_is_shown"),
+    ("tools/check.py", "elif UNITTEST.match(row) and any(RULE.match(r) for r in plain[i + 1:i + 3]):", "elif UNITTEST.match(row):",
+     "test_steps", "test_a_line_that_only_looks_like_a_header_hides_no_later_error"),
     # --- steps.py: a folder of tests that no job runs is not noticed, as those of cargo-rattle were not
     (CI + "steps.py", "    left = folders - run - set(BY_HAND)\n", "    left = set()\n",
      "test_steps", ("test_a_folder_of_tests_that_nobody_runs_is_found", "test_a_workflow_that_only_names_the_folder_does_not_run_its_tests")),
