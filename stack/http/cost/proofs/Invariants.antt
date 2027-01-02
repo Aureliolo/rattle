@@ -1,0 +1,111 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.cost.crate.given use
+    tchar_end-given, vchar_end-given, field_end-given, blank_end-given, name_end-given, address_end-given, digits_end-given, blank_start-given, find_end-given, number_from-given, impl-Turns-new-given, impl-Turns-next-given
+from Rattle.cost.types use Line
+from RattleGenerated.Prelude use List, length, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≡◌, ◌≤◌
+from RattleOwnership.Model use number
+from RattleOwnership.References use MutValue, RefValue
+
+abbrev pub impl-Turns-new {𝓁} : impl-Turns-new-given {𝓁}
+impl-Turns-new = record { new-ghosts = record { part = number 0 } }
+
+abbrev pub impl-Turns-next {𝓁} : impl-Turns-next-given {𝓁}
+impl-Turns-next = record { new-ghosts = λ args. record { part = number (args.self + 1) } }
+
+abbrev pub tchar_end {𝓁} : tchar_end-given {𝓁, _}
+tchar_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub vchar_end {𝓁} : vchar_end-given {𝓁, _}
+vchar_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub field_end {𝓁} : field_end-given {𝓁, _}
+field_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub blank_end {𝓁} : blank_end-given {𝓁, _}
+blank_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub name_end {𝓁} : name_end-given {𝓁, _}
+name_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub address_end {𝓁} : address_end-given {𝓁, _}
+address_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub digits_end {𝓁} : digits_end-given {𝓁, _}
+digits_end = record {
+  loop-i = λ now.
+      (now.start ≤ now.i) × (now.i ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (now.i - now.start));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub blank_start {𝓁} : blank_start-given {𝓁, _}
+blank_start = record {
+  loop-end = λ now.
+      (now.end ≤ length now.text.now) × (now.t.old ≡ now.args.t.old + (length now.text.now - now.end));
+  loop-end-measure = λ now. now.end;
+}
+
+abbrev pub number_from {𝓁} : number_from-given {𝓁, _}
+number_from = record {
+  loop-i = λ now. (now.at ≤ now.i) × (now.i ≤ now.end) × (now.t.old ≡ now.args.t.old + (now.i - now.at));
+  loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub find_end {𝓁} : find_end-given {𝓁, _}
+find_end = record {
+  loop-rest = λ now.
+      (length now.rest.now ≤ length now.text.now)
+      × (now.t.old + length now.rest.now ≤ now.args.t.old + (length now.text.now - now.from));
+  loop-rest-measure = λ now. length now.rest;
+  loop-rest-2 = λ now.
+      (length now.rest.now ≤ length now.text.now)
+      × (now.t.old + length now.rest.now ≤ now.args.t.old + (length now.text.now - now.from));
+  loop-rest-2-measure = λ now. length now.rest;
+}
+
+abbrev pub field_lines-size {𝓁} : RefValue (List ℕ) → ℕ → ℕ → ℕ → MutValue (List Line) → MutValue ℕ → ℕ
+field_lines-size text at most limit fields t = most
+
+abbrev pub no_host-size {𝓁} : RefValue (List ℕ) → RefValue (List Line) → MutValue ℕ → ℕ
+no_host-size text fields t = length fields.now
+
+abbrev pub host_rule-size {𝓁} : RefValue (List ℕ) → ℕ → ℕ → RefValue (List Line) → MutValue ℕ → ℕ
+host_rule-size text major minor fields t = length fields.now
+
+abbrev pub ci_eq-size {𝓁} : RefValue (List ℕ) → ℕ → ℕ → RefValue (List ℕ) → ℕ → MutValue ℕ → ℕ
+ci_eq-size text at end lit k t = end - at
+
+abbrev pub content_length-size {𝓁} : RefValue (List ℕ) → RefValue (List Line) → MutValue ℕ → ℕ
+content_length-size text fields t = length fields.now
+
+abbrev pub coding_state-size {𝓁} : RefValue (List ℕ) → RefValue (List Line) → MutValue ℕ → ℕ
+coding_state-size text fields t = length fields.now
