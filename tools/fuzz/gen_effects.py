@@ -75,7 +75,8 @@ class Effects:
 
     def suspensions(self, scope):
         # Stop a fresh future at every poll boundary, including before the first
-        # poll. A write through a borrow and two different drops reveal its state.
+        # poll. The second suspension is in a child that reborrows the parent's
+        # state. Dropping the parent there must also unwind the child's locals.
         rng = self.async_rng
         var, _, _ = rng.choice(scope.scalars)
         first, second = rng.randint(1, 3), rng.randint(1, 3)
@@ -90,13 +91,19 @@ class Effects:
             "        std::task::Poll::Pending",
             "    }).await;",
             "}",
+            "async fn update(slot: &mut u32, _child: Ticket) {",
+            "    let _inner = Ticket(4);",
+            "    *slot += 8;",
+            f"    pause({second}).await;",
+            "    *slot += 16;",
+            "}",
             "async fn advance(state: &mut u32, held: Ticket) -> u32 {",
             "    let _local = Ticket(2);",
             "    *state += 1;",
             f"    pause({first}).await;",
             "    drop(held);",
             "    *state += 2;",
-            f"    pause({second}).await;",
+            "    update(&mut *state, Ticket(3)).await;",
             "    *state += 4;",
             "    *state",
             "}",
@@ -115,6 +122,7 @@ class Effects:
                 "                answer = Some(n);",
                 "                break;",
                 "            }",
+                '            println!("pending");',
                 "        }",
                 "        drop(task);",
                 '        println!("stopped {} {} {:?}", polls, state, answer);',
