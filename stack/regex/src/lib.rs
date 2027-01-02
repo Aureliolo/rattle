@@ -28,6 +28,7 @@ pub const MAX_DEPTH: usize = 200;
 
 /// Why a pattern was refused, and at which byte of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Refused {
     pub at: usize,
     pub why: &'static str,
@@ -43,6 +44,7 @@ impl std::error::Error for Refused {}
 
 /// Where a match is, as byte offsets into the text. Both lie between characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Match {
     pub start: usize,
     pub end: usize,

@@ -57,6 +57,8 @@ assert_eq!(swapped, "1=a, 2=b");
 
 Nothing here is proved. The tests compare more than 22 000 random searches and their groups with a slow matcher that tries one way after the other (up to 24 000, less those on which it gives up), and count the steps of patterns that take such a matcher exponential time.
 
+`Refused` and `Match` are `#[non_exhaustive]`: a later 0.1 version may add a field.
+
 ```sh
 stack/test.sh regex
 ```
