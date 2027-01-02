@@ -8,7 +8,8 @@
 //! `build.rs` and `Cargo.toml`; the workspace's `Cargo.toml` and `Cargo.lock`, if they lie
 //! beside `crates/` (of a manifest, only [`what_cargo_reads`]); the compiler's `rustc -vV`; and what cargo tells a build
 //! script of this build's profile, target, flags, cfgs and features (and, when the script runs
-//! under them, any `CARGO_PROFILE_*` variables).
+//! under them, any `CARGO_PROFILE_*` variables). A folder that `--remap-path-prefix` replaces is left out
+//! ([`what_flags_say`]), so that this flag does not give the same sources another stamp in another folder.
 //!
 //! The stamp says what was on disk when cargo last ran this script, which cargo decides by
 //! modification times, as it decides separately for each crate whether to compile it again.
@@ -103,6 +104,24 @@ fn what_cargo_reads(manifest: &str) -> String {
     Vec::from_iter(manifest.lines().map(str::trim).filter(counts)).join("\n")
 }
 
+/// The flags of `CARGO_ENCODED_RUSTFLAGS` without the folders that `--remap-path-prefix=FROM=TO` replaces. FROM is a folder
+/// of the machine. It can change only the paths that the program names, and not what it accepts. TO stays.
+fn what_flags_say(encoded: &[u8]) -> Vec<u8> {
+    let mut is_value = false;
+    let flags = encoded.split(|b| *b == 0x1f).map(|flag| {
+        let (name, value) = match flag.strip_prefix(b"--remap-path-prefix=") {
+            Some(value) => (&flag[..flag.len() - value.len()], value),
+            None if is_value => (&flag[..0], flag),
+            None => (flag, &flag[..0]),
+        };
+        is_value = flag == b"--remap-path-prefix";
+        // (rustc parts the two at the last `=`)
+        let to = value.iter().rposition(|b| *b == b'=').unwrap_or(0);
+        [name, &value[to..]].concat()
+    });
+    Vec::from_iter(flags).join(&0x1f)
+}
+
 fn main() {
     let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let crates = here.parent().expect("crates/").to_path_buf();
@@ -188,7 +207,11 @@ fn main() {
             ) || ["CARGO_FEATURE_", "CARGO_CFG_", "CARGO_PROFILE_"]
                 .iter()
                 .any(|p| k.starts_with(p));
-            wanted.then(|| (k, v.as_encoded_bytes().to_vec()))
+            let said = match k.as_str() {
+                "CARGO_ENCODED_RUSTFLAGS" => what_flags_say(v.as_encoded_bytes()),
+                _ => v.as_encoded_bytes().to_vec(),
+            };
+            wanted.then_some((k, said))
         })
         .collect();
     settings.sort();
