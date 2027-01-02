@@ -9,13 +9,13 @@ mod check;
 fn text_is_that_of_der_rt() {
     let rust = include_str!("der.rs").replace("\r\n", "\n");
     let error = include_str!("error.rs").replace("\r\n", "\n");
-    let rt = include_str!("der.rt").replace("\r\n", "\n");
+    let rt = include_str!("../der/src/der.rt").replace("\r\n", "\n");
 
     // The proof crate contains the types from both modules and just one method.
     let (_, errors) = error.split_once("use std::fmt;\n\n").unwrap();
     let (errors, _) = errors.split_once("\n\nimpl Error").unwrap();
     let alias = error.lines().last().unwrap();
-    let (_, types) = rust.split_once("// Types shared with src/der.rt.\n").unwrap();
+    let (_, types) = rust.split_once("// Types shared with der/src/der.rt.\n").unwrap();
     let (types, _) = types.split_once("    pub fn new(").unwrap();
     let (_, definitions) = rt.split_once("#![targets(\"x86_64-linux\")]\n\n").unwrap();
     let read = definitions.strip_prefix(&format!("{errors}\n\n{alias}\n\n{types}")).unwrap();
@@ -25,7 +25,7 @@ fn text_is_that_of_der_rt() {
     let lines: Vec<_> = read.lines().filter(|line| {
         !(line.trim_start().starts_with("prove! { ") && line.ends_with(" };"))
     }).collect();
-    check::same_text(&rust, &lines.join("\n"), "src/der.rt");
+    check::same_text(&rust, &lines.join("\n"), "der/src/der.rt");
 }
 
 #[test]

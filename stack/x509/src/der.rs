@@ -68,7 +68,7 @@ pub const fn context_primitive(number: u8) -> u8 {
     0x80 | number
 }
 
-// Types shared with src/der.rt.
+// Types shared with der/src/der.rt.
 /// One element: its tag, its content, and all of its bytes with the header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tlv<'a> {
@@ -99,7 +99,7 @@ impl<'a> Reader<'a> {
         self.data.get(self.pos).copied()
     }
 
-// BEGIN src/der.rt, without its clauses and proof hints.
+// BEGIN der/src/der.rt, without its clauses and proof hints.
     /// Reads the next element, whatever its tag.
     #[inline]
     pub fn read(&mut self) -> Result<Tlv<'a>> {
@@ -157,7 +157,7 @@ impl<'a> Reader<'a> {
         self.pos = end;
         Ok(Tlv { tag, content: &payload[..len], raw: &rest[..2 + n + len] })
     }
-// END src/der.rt
+// END der/src/der.rt
 
     /// Reads the next element and requires this tag.
     pub fn expect(&mut self, tag: u8) -> Result<Tlv<'a>> {

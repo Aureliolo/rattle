@@ -15,8 +15,8 @@ The rules that the tests hold it to:
 
 ## Proof of one DER element
 
-Start with the encoder in [`specs/Lib.antt`](specs/Lib.antt) and the four clauses on
-[`Reader::read`](src/der.rt). On x86_64-linux the method terminates without panic or
+Start with the encoder in [`der/specs/Lib.antt`](der/specs/Lib.antt) and the four clauses on
+[`Reader::read`](der/src/der.rt). On x86_64-linux the method terminates without panic or
 overflow for every byte slice and cursor position. It leaves the input bytes unchanged.
 It succeeds exactly when the remaining input starts with
 
@@ -27,7 +27,7 @@ It succeeds exactly when the remaining input starts with
 
 On success it returns the identifier, content and exact bytes of this element and
 advances past just those bytes. On failure the cursor stays put.
-[`accepts` and `unique`](proofs/Unique.antt) show why refusing all inputs would fail
+[`accepts` and `unique`](der/proofs/Unique.antt) show why refusing all inputs would fail
 the contract and why equal tags and contents imply equal consumed bytes. For example,
 `05 00` and `05 00 FF` have the same first element. Call `finish` to reject a suffix.
 
@@ -35,7 +35,7 @@ The proof says nothing about the choice of error, slice addresses, the meaning o
 the content, the certificate parser or trust. For example, `02 00` passes this read
 and fails the separate INTEGER check.
 
-Run `bazel build //:der` here to check the proof. Nightly CI builds this target.
+Run `bazel build //der` here to check the proof. Nightly CI builds this target.
 Rattle checks the `.rt` file. Rustc builds [`src/der.rs`](src/der.rs).
 Change the marked method and its Rattle copy together. In `stack/test.sh x509`,
 [`der::proved::text_is_that_of_der_rt`](src/proved.rs) compares them without proof

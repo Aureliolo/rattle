@@ -67,8 +67,8 @@ fn a_read_borrows_just_one_element_and_an_error_consumes_nothing() {
     let mut r = Reader::new(&data);
     assert_eq!(r.read().unwrap().raw, &data[..2]);
     let x = r.read().unwrap();
-    assert!(std::ptr::eq(x.raw, &data[2..5]));
-    assert!(std::ptr::eq(x.content, &data[4..5]));
+    assert_eq!(x.raw.as_ptr_range(), data[2..5].as_ptr_range());
+    assert_eq!(x.content.as_ptr_range(), data[4..5].as_ptr_range());
     assert_eq!(r.read(), Err(Error::HighTagNumber));
     assert_eq!(r.peek_tag(), Some(0x1f));
 }
