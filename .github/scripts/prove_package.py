@@ -121,10 +121,8 @@ def outside(members, top="rattle-x86_64-linux"):
     return None
 
 
-def fetch(args):
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    releases = json.loads(get(f"https://api.github.com/repos/{args.repo}/releases?per_page=30", token))
-    release = newest_release(releases, args.tag)
+def archive_of(release, token=None):
+    """The Linux asset and each of the published checksums that the download has to match."""
     asset = next(a for a in release["assets"] if a["name"] in ARCHIVES)
     wanted = []
     digest = asset.get("digest") or ""
@@ -137,6 +135,14 @@ def fetch(args):
             wanted.append(("SHA256SUMS of the release", value))
     if not wanted:
         fail(f"the release {release['tag_name']} names no sha256 for {asset['name']}: nothing to check the download against")
+    return asset, wanted
+
+
+def fetch(args):
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    releases = json.loads(get(f"https://api.github.com/repos/{args.repo}/releases?per_page=30", token))
+    release = newest_release(releases, args.tag)
+    asset, wanted = archive_of(release, token)
     dest = Path(args.dest)
     dest.mkdir(parents=True, exist_ok=True)
     archive = dest / asset["name"]
