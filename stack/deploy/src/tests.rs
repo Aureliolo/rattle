@@ -945,6 +945,7 @@ true
 
 /// Runs the function in Node.
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn a_static_site_answers_a_page_at_its_link() {
     let template = static_site::cloudfront_template("docs").unwrap();
     assert!(template.contains(&format!("\"FunctionCode\": \"{}\"", static_site::PAGE_FILE)));

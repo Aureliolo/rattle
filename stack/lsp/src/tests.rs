@@ -1563,6 +1563,7 @@ fn node(folder: &Path, words: &[&str]) {
 
 #[cfg(unix)]
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn the_editor_extension_shows_what_the_server_says() {
     let folder = Folder::new(&[("src/lib.rt", "")]);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1587,6 +1588,7 @@ fn the_editor_extension_shows_what_the_server_says() {
 
 #[cfg(unix)]
 #[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn the_editor_grammar_knows_the_words_of_the_language() {
     let words: Vec<&str> = ["grammar"].into_iter().chain(crate::source::KEYWORDS).collect();
     node(Path::new("."), &words);

@@ -105,6 +105,7 @@ fn send_from_script(url: &str) -> String {
 
 #[test]
 #[cfg(panic = "unwind")]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
 fn a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     SAVED.lock().unwrap().clear();
