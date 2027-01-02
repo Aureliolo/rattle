@@ -3963,7 +3963,7 @@ fn a_call_on_what_a_case_of_an_elim_binds_is_told_to_write_clauses() {
 }
 
 #[test]
-fn a_call_with_only_variables_has_no_pattern_part_to_pass() {
+fn a_call_with_only_variables_can_first_try_a_pattern() {
     let t = refused_and_mended(
         "step : ℕ → ℕ → ℕ\nstep a zero = a\nstep a b = step b (a + b)\n",
         "step b (a + b)",

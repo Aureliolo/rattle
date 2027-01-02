@@ -353,7 +353,7 @@ impl Worded for Finding {
                 } else if no_pattern {
                     to.words("write the function by clauses that match on the argument that gets smaller; or, if its body is an `elim [ … ]`, name the hypothesis in the case, `(r → h)`, and write `h` for the call");
                 } else if *only_variables && !*bound_by_a_local_elim && path_constructor.is_none() {
-                    to.words("use an extra argument (fuel) and pass its predecessor, or use well-founded recursion (`fix` of `std.WellFounded`)");
+                    to.words("match on the argument that gets smaller and pass its part (`suc m` in the pattern, `m` in the call); if none gets smaller that way, use an extra argument (fuel) and pass its predecessor, or use well-founded recursion (`fix` of `std.WellFounded`)");
                 } else if let (true, Some(callee)) = (*of_a_sibling, &call.callee) {
                     if *bound_by_a_local_elim {
                         to.words("write the match by clauses, and ");
