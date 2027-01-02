@@ -1244,21 +1244,32 @@ CONTROLS = [
     # of a run with the switch, and removes it only after the new compiler is installed at the end of a
     # run without it; release.sh refuses while it is there beside the compiler it takes, whatever the
     # later shell's environment says.
-    ("rattle/bootstrap/release.sh", '[ ! -e "$kept" ] || fail', '[ ! -e "$kept.nothing" ] || fail',
+    ("rattle/bootstrap/release.sh", '[ ! -e "$path.kept-image" ] || fail', '[ ! -e "$path.kept-image.nothing" ] || fail',
      "test_release_sh", ("test_a_kept_image_trace_is_refused_even_without_the_switch",
                          "test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused",
                          "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
                          "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too")),
     # The trace is looked for beside the compiler that is taken, not at a fixed path: with RATTLE naming a
     # compiler of another checkout, the trace lying beside that file is the one that matters.
-    ("rattle/bootstrap/release.sh", 'for kept in "$compiler.kept-image" "$(realpath -m "$compiler").kept-image"; do', 'for kept in build/rattle.kept-image; do',
+    ("rattle/bootstrap/release.sh", 'for path in "$compiler" "$(realpath -m "$compiler")"; do', 'for path in "$here/build/rattle"; do',
      "test_release_sh", ("test_a_kept_image_trace_beside_a_compiler_from_another_checkout_is_refused",
                          "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
-                         "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too")),
-    ("rattle/bootstrap/release.sh", ' "$(realpath -m "$compiler").kept-image"; do', '; do',
-     "test_release_sh", "test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names"),
-    ("rattle/bootstrap/release.sh", 'for kept in "$compiler.kept-image" ', 'for kept in ',
-     "test_release_sh", "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too"),
+                         "test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too",
+                         "test_a_supplied_antt_trace_beside_another_checkouts_compiler_is_refused",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
+    ("rattle/bootstrap/release.sh", ' "$(realpath -m "$compiler")"; do', '; do',
+     "test_release_sh", ("test_a_kept_image_trace_is_found_beside_the_compiler_that_a_link_names",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
+    ("rattle/bootstrap/release.sh", 'for path in "$compiler" ', 'for path in ',
+     "test_release_sh", ("test_a_kept_image_trace_beside_a_link_to_the_compiler_is_refused_too",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
+    # Supplied AnTT has the same release guard, both in the environment and beside the compiler.
+    ("rattle/bootstrap/release.sh", '[ -z "${RATTLE_BOOTSTRAP_ANTT:-}" ] || fail', '[ -z "${RATTLE_UNUSED_BOOTSTRAP_ANTT:-}" ] || fail',
+     "test_release_sh", "test_the_supplied_antt_switch_is_refused"),
+    ("rattle/bootstrap/release.sh", '[ ! -e "$path.given-antt" ] || fail', '[ ! -e "$path.given-antt.nothing" ] || fail',
+     "test_release_sh", ("test_a_supplied_antt_trace_is_refused_without_the_switch",
+                         "test_a_supplied_antt_trace_beside_another_checkouts_compiler_is_refused",
+                         "test_a_supplied_antt_trace_is_found_beside_a_link_and_its_target")),
     ("rattle/bootstrap.sh", ": > build/rattle.kept-image", ": > build/rattle.kept-image.nothing",
      "test_bootstrap_image", ("test_bootstrap_leaves_a_trace_when_the_switch_is_on",
                               "test_a_run_with_the_switch_leaves_the_trace_from_the_start")),
@@ -1266,6 +1277,17 @@ CONTROLS = [
     # leaves the build/rattle of the run before, and the trace must still be there for it.
     ("rattle/bootstrap.sh", "rm -f build/rattle.kept-image", "rm -f build/rattle.kept-image.nothing",
      "test_bootstrap_image", "test_bootstrap_leaves_a_trace_when_the_switch_is_on"),
+    # --- an AnTT that is given to bootstrap.sh
+    ("rattle/bootstrap.sh", '[ ! -f "$prepared_antt" ] || ', "", "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", ' || [ ! -x "$prepared_antt" ]', "", "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", 'realpath -- "$RATTLE_BOOTSTRAP_ANTT"', 'realpath "$RATTLE_BOOTSTRAP_ANTT"',
+     "test_bootstrap_antt", "test_a_relative_filename_can_start_with_a_dash"),
+    ("rattle/bootstrap.sh", '  echo "Using AnTT from $prepared_antt"\n', "",
+     "test_bootstrap_antt", "test_the_log_says_which_antt_was_taken"),
+    ("rattle/bootstrap.sh", '  echo "bootstrap.sh: RATTLE_BOOTSTRAP_ANTT must name an executable file" >&2\n', "",
+     "test_bootstrap_antt", "test_bad_inputs_fail_before_removing_an_existing_compiler"),
+    ("rattle/bootstrap.sh", "build_antt antt ${given:+", "build_antt antt ${nothing:+",
+     "test_bootstrap_antt", "test_only_a_supplied_compiler_gets_the_lighter_profile"),
     # --- the tests of another package: left out unless `-p` names it, and said
     ("stack/cargo-rattle/cargo-rattle", "        return package is not self.project.package and package.name not in", "        return False and package.name not in",
      "test_prove", ("test_they_are_left_out_and_said", "test_the_json_line_names_them", "test_a_macro_call_is_said_without_a_count",

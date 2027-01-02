@@ -12,6 +12,26 @@ The build uses the repository's pinned Rust nightly and musl target, vendors the
 
 The compiler is installed at `result/bin/rattle`. Its repository, Cargo dependency, and Rust runtime license notices are under `result/share/doc/rattle/`. This package contains the compiler; the source tree supplies the standard library, contracts, and examples used when developing Rattle projects.
 
+## Starting from a release compiler
+
+```sh
+nix build .#rattle-from-release --cores 20
+```
+
+This package pins the Linux x86-64 compiler from `v0.1.0-preview.4` by the SHA-256 of its release archive and passes it to `bootstrap.sh` to build stage 1. AnTT is still built for source generation, using the bootstrap's existing lighter profile for a supplied compiler. Stages 2 through 5 and the final byte-for-byte comparison remain unchanged. The release compiler and its license notices are available as `rattle-from-release.bootstrapCompiler`.
+
+Choosing this package means trusting the downloaded release compiler as well as the source build's normal inputs; the default package continues to build stage 1 with AnTT. The pinned release must still understand the current compiler sources. If it no longer does, this package fails and needs a compatible release; it does not silently choose a different seed or switch the default bootstrap.
+
+## Reusing AnTT
+
+Nix builds stage 0 separately as `antt-bootstrap` and passes its executable to the compiler bootstrap. Its inputs include the AnTT tree, the bootstrap scripts, the allocator crate under `rattle/bootstrap/image/for-antt` and its parent allocator and memory modules, the LLVM-derived memory implementation and license behind the memory symlink, the musl wrapper, the flags in `rattle/bazel/rust.bzl`, the pinned Rust toolchain, and the vendored Cargo dependencies. Its notices also use this smaller source set. A change confined to `rattle/compiler` therefore reuses AnTT; a change to those AnTT inputs rebuilds it.
+
+The default package keeps AnTT's existing release profile. `rattle-from-release` uses a separate cached AnTT with the lighter profile that `bootstrap.sh` already selects when a compiler is supplied. The runtime image is still built separately with its existing release settings.
+
+For a direct invocation outside Nix, `RATTLE_BOOTSTRAP_ANTT=PATH rattle/bootstrap.sh` explicitly trusts an executable AnTT at that path and skips only its Cargo build. Relative paths are resolved from the caller's directory. Without the variable, the script builds AnTT as before. Source generation and stages 1 through 5 still run, and stages 4 and 5 must still match before the compiler is installed.
+
+The bootstrap leaves `build/rattle.given-antt` when AnTT is supplied, including by Nix. The Nix package preserves the trace beside `result/bin/rattle`. The release packaging script refuses this trace or a nonempty `RATTLE_BOOTSTRAP_ANTT`, just as it refuses a kept runtime image. A successful bootstrap without the variable removes the trace after installing its new compiler; a failed build preserves it. Nix packages remain usable, but this shortcut cannot silently feed the separate release packaging process.
+
 ## Parallelism
 
 ```sh
