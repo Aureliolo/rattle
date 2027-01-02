@@ -56,11 +56,11 @@ The key words MUST and MUST NOT have their [BCP 14](https://www.rfc-editor.org/i
 
 ABI means application binary interface. SDK means software development kit. `V` is the minimum iOS version of a build.
 
-Statements about `main` were checked at `358577b81`, and those about the Mac port at `683d68b92`, the Mac branch on 2026-12-30. Check both again once the port has landed. Links to lines of source code name a commit or a release tag. Apple's web pages have no versions, and were read on 2026-12-30.
+Statements about `main` were checked at `358577b81`, and those about the Mac port at `683d68b92`, the Mac branch on 2026-12-30. Check both again once the port has landed. What 0.1.0 does was tried on 2027-01-02 with its published package for x86-64 Linux. Links to lines of source code name a commit or a release tag. Apple's web pages have no versions, and were read on 2026-12-30.
 
 ## Order of work
 
-1. This RFC can be discussed now. [Alex plans to review it after 0.1.0](https://github.com/rattle-foundation/rattle/issues/1160#issuecomment-8196217389). No iOS release is scheduled.
+1. This RFC comes first. No iOS release is scheduled.
 2. Backend work for iOS MUST NOT start before the Mac port is on `main`. The changes collected in #1134 [are in the Mac branch](https://github.com/rattle-foundation/rattle/pull/1134#issuecomment-8197024188), `test/mac-joined-3`, merged one by one. That branch comes to `main` after 0.1.0.
 3. After that merge and RFC acceptance, review target selection, SDK discovery and proof refusals first. Then add relocatable output and the archive together with both halves of the first test below. Keep the target unavailable until both pass.
 4. Consider additional signatures and runtime calls separately. A device library needs its own build, app signing and tests on hardware. Packaging variants together and proving a runtime are independent later decisions.
@@ -146,17 +146,19 @@ The target is `aarch64-apple-ios-sim`, and the file `NAME.aarch64-apple-ios-sim.
 
 The root crate and its dependencies MUST support the Simulator explicitly. Carry the target through file selection, configuration, the mid-level intermediate representation (MIR), code generation and packaging, and refuse a missing implementation. The new name also extends the [encoding of targets in interfaces](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/resolve/src/collect/options.rt#L457-L476), which has a specification. Change the two together.
 
+**A package that lists the Simulator needs the first compiler that knows the name.** An older one refuses the package's `#![targets]` line, also when it builds or proves for Linux. 0.1.0 answers `unknown target`. The release notes of the first version that knows the name MUST say so.
+
 `core` needs another way. It has no `#![targets]` line, so it supports [the two x86-64 targets that its edition fixes](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/resolve/src/collect/options.rt#L49-L55). Adding a line would [make every goal assume a 64-bit `usize`](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/docs/REFERENCE.md?plain=1#L50), and `core`'s goals hold for a 32-bit one too. So `core` MUST NOT get a `#![targets]` line for this, and the edition's targets stay as they are.
 
 Instead, the compiler has a fixed list of the library crates that support the Simulator, at first only `core`. The list counts wherever support for the Simulator is checked: for [the names on a dependent's line](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/resolve/src/collect/options.rt#L386-L392) and for [the crate being compiled](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/driver/src/outputs.rt#L470-L478). The first of these checks every name on the line whichever target is being built. A list that only a Simulator build read would therefore break the Linux build and the proof of a crate that names both targets. Test that
 
-- a crate that lists `x86_64-linux` and the Simulator still builds and proves for Linux,
+- a crate that lists `x86_64-linux` and the Simulator still builds and proves for Linux with the changed compiler,
 - a crate that needs `std` is refused for the Simulator, and
 - `core`, checked again with the changed compiler, has the same contracts and theorem statements, for both widths of `usize`. Leave the [hash of the compiler's source](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/cli/src/header.rt#L36-L44) and recorded paths out of that comparison, since any change to the compiler alters the hash.
 
 ### Entry without a Rattle runtime
 
-The first library MUST have exactly one exported C function with two unsigned 64-bit arguments and an unsigned 64-bit result. Its name is the crate's choice. The build inlines its calls at every optimization level, so the command in the guide needs no level. After inlining, the compiler MUST reject any remaining call, global access, panic path, thread state or runtime initialization. It MUST lower the eligible body directly with Apple C argument and return locations and MUST NOT enter the normal export trampoline or assume Rattle's internal register assignments. Test the guide's command exactly as printed, and with `--baseline` and `-O3`. Test that an export whose helper can't be inlined is refused.
+The first library MUST have exactly one exported C function with two unsigned 64-bit arguments and an unsigned 64-bit result. Its name is the crate's choice. The build inlines its calls at every optimization level, so the command in the guide needs no level. After inlining, the compiler MUST reject any remaining call, global access, panic path, thread state or runtime initialization. It MUST lower the eligible body directly with Apple C argument and return locations and MUST NOT enter the normal export trampoline or assume Rattle's internal register assignments. Test the guide's command exactly as printed, and with `--baseline` and `-O3`. Test that an export whose helper can't be inlined is refused. Test the same for one that returns `a + b`, at each of these levels: without `--unchecked`, an unproved build [keeps that sum's overflow check](https://github.com/rattle-foundation/rattle/blob/v0.1.0/rattle/docs/REFERENCE.md?plain=1#L78), which is a panic path.
 
 Check the final machine code as well as MIR. For this milestone the entry MUST be a straight-line sequence of integer register arithmetic and moves ending in a single return through the unchanged link register. Except for the return through the link register, operands MUST come from the arguments, zero register, immediate constants or values already computed in the leaf. That includes implicit operands: refuse an instruction like `adc` if it reads condition flags that no earlier instruction in the leaf has set. Writes MUST be confined to `x0`–`x15`, their 32-bit aliases and condition flags. Reject memory access, stack adjustment, other control transfers and unrecognized instructions. A failed check MUST identify the export and failing operation.
 
@@ -224,10 +226,11 @@ The test runner MUST require the named test to run, every comparison against the
 
 # Soundness and the trusted base
 
-This note changes no checker, axiom or trusted component. The proposed path produces no theorem. The current [prover's `for_the_build`](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/proving/prover/src/target.rt#L30-L39) selects `x86_64`. A proof for those sources on Linux cannot certify the Simulator selection. Requests for a proof are refused in two places.
+This note changes no checker, axiom or trusted component. The proposed path produces no theorem. The current [prover's `for_the_build`](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/compiler/proving/prover/src/target.rt#L30-L39) selects `x86_64`. A proof for those sources on Linux cannot certify the Simulator selection. Requests for a proof are refused in two places, and `cargo rattle` doesn't offer the target.
 
 - **The command line.** In this milestone only `build` takes the target, only with `--unproved`, and it compiles every crate from source. Every other step MUST refuse the target, which includes `logic`, `contracts`, `theorem`, `typing` and `verdict`. So no interface, bodies or MIR made for the Simulator exist that another step could read. This matters because a verdict [reads bodies made for any target](https://github.com/rattle-foundation/rattle/blob/683d68b92709bd86b55e6015ae4c2171564a353d/rattle/compiler/cli/rattle/src/bodies.rt#L334-L343), and a file of MIR [doesn't say which target it was made for](https://github.com/rattle-foundation/rattle/blob/683d68b92709bd86b55e6015ae4c2171564a353d/rattle/compiler/cli/src/header.rt#L49-L56). Before a later milestone writes such files, every step for another target MUST refuse them, whatever `--target` says. Test that each refusal leaves no usable output.
 - **Bazel.** `proved` is an attribute of the Bazel rules, which the compiler never sees, and it [defaults to `True`](https://github.com/rattle-foundation/rattle/blob/358577b814c6221969db4e3bbbb386978d425f01/rattle/bazel/proofs.bzl#L317). No Bazel rule offers this target in the first milestone. A rule that offers it later MUST fail unless `proved = False` is written out, and needs a test of its own for that.
+- **`cargo rattle`.** It does not get the target in this milestone. It [builds for the system that it runs on](https://github.com/rattle-foundation/rattle/blob/v0.1.0/stack/cargo-rattle/README.md?plain=1#L217-L218), and `prove` proves the program for `x86_64-linux`. `prove` also [refuses a package's own crate that lists only other targets](https://github.com/rattle-foundation/rattle/blob/v0.1.0/stack/cargo-rattle/README.md?plain=1#L677-L679). If `cargo rattle` ever gets the target, `cargo rattle prove` MUST refuse it, and needs a test for that. One thing changes in this milestone: `cargo rattle status` names the files that no proof covers by [a list of their endings](https://github.com/rattle-foundation/rattle/blob/v0.1.0/stack/cargo-rattle/cargo-rattle#L12772-L12773). Add `.aarch64-apple-ios-sim.rt` to it, since a file with an ending that isn't there is left out of the report without a word.
 
 `rattle build` prints the target, `V`, the SDK, the archive's SHA-256 and that there is no proof. A cached archive or test result MUST NOT satisfy a request for a proof. A later milestone that claims more needs the full record of [RFC 0672](0672-target-identity.md).
 
@@ -253,6 +256,8 @@ The test needs Apple silicon, Xcode and a compatible runtime. Its tiny export ca
 - Reuse a Mac archive. Identical instruction bytes leave the platform mismatch intact. Rebuild for each destination.
 - Give `core` a `#![targets]` line and prove it again for 64 bits only. This needs no list, but takes the 32-bit case away from every crate that relies on it.
 - Require `-O3 --no-fallback` for the export's inlining. This uses the port's optimizer as it is, but a plain build of the example would fail.
+- Name the target `arm64-ios-sim`, after the Mac port's `arm64-macos`. Rust's name is the one that the LLVM proposal uses too.
+- Let a separate packaging step make the archive from a checked object. With `--crate-type staticlib`, `build` leaves no object behind that another step could read.
 - Wait for a proved backend or do nothing. Either leaves Swift developers without a way to exercise this boundary today.
 
 # Prior art
@@ -277,9 +282,7 @@ The other links in the text explain design choices and implementation history.
 
 # Unresolved questions
 
-- Should `build` expose `--crate-type staticlib` or should a separate packaging step consume a checked relocatable object?
-- This proposal and the LLVM one use Rust's name, `aarch64-apple-ios-sim`. The Mac port's `arm64-macos` would suggest `arm64-ios-sim`. Which should the option and the file names use?
-- At implementation time, which Xcode, deployment minimum and Simulator runtime can the Mac runner keep installed?
+- Which Xcode, deployment minimum and Simulator runtime can the Mac runner keep installed? This is decided when the work starts.
 
 # Revisions
 
@@ -287,3 +290,4 @@ The other links in the text explain design choices and implementation history.
 - 2026-12-29: Specify direct C entry, deployment selection, ABI controls and validation requirements. Add security considerations and distinguish normative references.
 - 2026-12-30: Put the ABI, system calls and SDK first. Keep `core`'s proofs as they are and let a crate list both Linux and the Simulator. Inline the export at every level. Order the validator's checks and allow one section without relocations. Require the test bundle to use the app's copy. List what the target must not inherit from the Mac port, leave the target to `build` alone, bound the deployment minimum and pin references.
 - 2026-12-30: From the reviews by oxura and saadfikri: check the order of the arguments with a second build, take the highest minimum from the SDK, say that the link admits every call, and build the macOS object with `-ffreestanding`.
+- 2027-01-02: From the reviews by oxura and AlxcBTW: run the subtraction with both values of the carry flag, and add a pair for the high word. Say which compilers can read a package that lists the Simulator, and that `cargo rattle` doesn't get the target. Refuse a sum with an overflow check. Settle the target's name and `--crate-type staticlib`.
