@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! The errors of the client, and what each one means for the connection.
 
 use std::fmt;
@@ -78,6 +81,16 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether the server ended the transaction only because it met another
+    /// one, so that running it again from the start can work: SQLSTATE `40001`
+    /// (serialization failure) and `40P01` (deadlock). Nothing of it was kept.
+    pub fn is_conflict(&self) -> bool {
+        match self {
+            Error::Server(e) => !e.is_fatal() && (e.sqlstate == "40001" || e.sqlstate == "40P01"),
+            _ => false,
+        }
+    }
+
     /// Whether the connection can carry on after this error. The server
     /// errors that are not fatal leave it at `ReadyForQuery`; our own
     /// refusals send nothing. Everything else leaves it unusable.

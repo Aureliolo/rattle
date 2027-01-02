@@ -564,7 +564,9 @@ mod tests {
         assert!(error.leaves_connection_usable());
         let Error::Untrusted(text) = error else { panic!("{error}") };
         assert!(text.starts_with("the table public.schema_migrations belongs to the role mallory, and "), "{text}");
-        assert!(text.contains("SET ROLE") && text.contains("ALTER TABLE ... OWNER TO"), "{text}");
+        assert!(text.contains("log in as its owner") && text.contains("ALTER TABLE ... OWNER TO"), "{text}");
+        // A trigger function of the owner can leave the role again, so this is no way out.
+        assert!(!text.contains("SET ROLE"), "{text}");
         drop(conn);
         fake.finish();
     }

@@ -59,6 +59,7 @@ stack_crates:
   - csv
   - datetime
   - db
+  - db-token
   - deploy
   - docs
   - files

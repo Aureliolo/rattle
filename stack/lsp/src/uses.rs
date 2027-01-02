@@ -437,6 +437,8 @@ fn is_bound_by_antt(source: &Source, token: usize) -> bool {
 /// Whether a string's text has `{name}`, `{name:..}`, or the name as a width or a
 /// precision: `{:name$}`, `{:.name$}` and, filled with zeros, `{:0name$}`.
 fn prints(text: &str, name: &str) -> bool {
+    // A brace before `<`, `^` or `>` fills the room, as in `{:{<width$}`, and two braces are a brace of the text.
+    let text = [":{<", ":{^", ":{>"].iter().fold(text.to_owned(), |text, fill| text.replace(fill, ":_<")).replace("{{", "");
     text.split('{').skip(1).any(|part| {
         let part = part.split_once('}').map_or(part, |(inside, _)| inside);
         let (value, format) = part.split_once(':').unwrap_or((part, ""));

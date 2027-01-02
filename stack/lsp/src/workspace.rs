@@ -13,6 +13,7 @@ use std::time::SystemTime;
 
 use json::Value;
 
+use crate::lexer::{lex, Kind};
 use crate::lookup::Found;
 use crate::place::may_look;
 use crate::source::{Decl, Source, What};
@@ -275,7 +276,12 @@ impl Workspace {
         let is_around = |d: &&Decl| d.what == What::Mod && d.at != decl.at && d.whole.contains(&decl.at.start);
         let around: Vec<&Decl> = source.decls.iter().filter(is_around).collect();
         // In Rust, `#[path]` gives such a module another folder, which is not looked at here.
-        let has_path = |d: &&Decl| source.text[d.whole.start..d.at.start].split("#[").any(|part| part.trim_start().starts_with("path"));
+        // (by its words: `# [path = ..]` and `#[cfg_attr(.., path = ..)]` move it too)
+        let has_path = |d: &&Decl| {
+            let text = &source.text[d.whole.start..d.at.start];
+            let tokens = lex(text).tokens;
+            tokens.windows(2).any(|pair| &text[pair[0].start..pair[0].end] == "path" && pair[1].kind == Kind::Mark(b'='))
+        };
         if path.extension().is_some_and(|e| e == "rs") && around.iter().any(has_path) {
             return None;
         }
