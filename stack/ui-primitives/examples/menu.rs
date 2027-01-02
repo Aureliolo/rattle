@@ -1,11 +1,12 @@
 // Copyright 2027 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// A menu button in the browser, with the handlers an app gives its parts: the button's keys, clicks
-// and leaving, and each item. Leaving closes the menu without choosing, as Escape does.
+// A menu button in the browser, with the handlers an app gives its parts: the keys, clicks and
+// leaving of the button and of each item. The app moves the focus where a reply says. A focus outside
+// the menu closes it without choosing, as Escape does.
 
 use ui::element::{Element, Node};
-use ui_primitives::{menu::Menu, Key};
+use ui_primitives::{menu::Menu, Key, Target};
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 
@@ -29,7 +30,7 @@ fn wired(element: &Element) -> Element {
     let item = format!("pick-{}", id.rsplit('-').next().unwrap_or_default());
     let handlers: &[(&str, &str)] = match part {
         "trigger" => &[("click", "button"), ("keydown", "key"), ("focusout", "leave")],
-        "item" => &[("click", &item)],
+        "item" => &[("click", &item), ("keydown", "key"), ("focusout", "leave")],
         _ => &[],
     };
     for (event, name) in handlers {
@@ -37,6 +38,16 @@ fn wired(element: &Element) -> Element {
     }
     Element::node(copy.with_children(node.children().iter().map(wired)).unwrap())
 }
+
+/// Gives the element `id` the focus, once the view is patched.
+fn focus(id: String) {
+    let _ = ui_web::script::run("widget-focus", &format!("document.getElementById('{id}').focus();"));
+}
+
+/// Asks the page whether the focus is outside the menu, once it has settled: a focus event of
+/// `ui-web` does not say where the focus goes. The answer comes back to `data-on-widget-left`.
+const LEFT: &str = "await new Promise(done => setTimeout(done));
+    return !document.getElementById('file-button').parentElement.contains(document.activeElement);";
 
 /// A button over a menu of actions, and the number of the one last chosen.
 struct Actions;
@@ -58,12 +69,25 @@ impl App for Actions {
                 reply
             }
             ("button", _) => app.0.toggle(),
-            ("leave", _) if app.0.is_open() => app.0.key(Key::Escape),
+            ("leave", _) => {
+                let _ = ui_web::script::run("widget-left", LEFT);
+                return;
+            }
+            // `Escape` would give the focus back to the button, and it is elsewhere by now.
+            ("left", Event::Custom { detail, .. }) if detail == r#"{"result":true}"# && app.0.is_open() => {
+                app.0.key(Key::Escape);
+                return;
+            }
             _ => match name.strip_prefix("pick-").map(str::parse) {
                 Some(Ok(item)) => app.0.click(item),
                 _ => return,
             },
         };
+        match reply.focus {
+            Some(Target::Trigger) => focus("file-button".to_owned()),
+            Some(Target::Item(item)) => focus(format!("file-{item}")),
+            None => {}
+        }
         if let Some(item) = reply.chose {
             app.1 = item.to_string();
         }
@@ -75,7 +99,8 @@ impl App for Actions {
         let outside = node("button", "outside").attr("type", "button").unwrap();
         let outside = Element::node(outside.child(Element::text("Elsewhere")).unwrap());
         let menu = wired(&app.0.view("File").unwrap());
-        Element::node(Node::new("div").unwrap().with_children([menu, chosen, outside]).unwrap())
+        let page = Node::new("div").unwrap().attr("data-on-widget-left", "left").unwrap();
+        Element::node(page.with_children([menu, chosen, outside]).unwrap())
     }
 
     fn message(_: &str) -> Option<()> {

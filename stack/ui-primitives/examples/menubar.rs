@@ -1,8 +1,9 @@
 // Copyright 2027 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// A menu bar in the browser, with the handlers an app gives its parts: each title's keys, clicks
-// and leaving, and each item.
+// A menu bar in the browser, with the handlers an app gives its parts: the keys, clicks and leaving
+// of each title and item. The app moves the focus where a reply says, and closes the menu when the
+// focus is outside the bar.
 
 use ui::element::{Element, Node};
 use ui_primitives::{menubar::Focus, menubar::Menubar, Key};
@@ -31,14 +32,31 @@ fn wired(element: &Element) -> Element {
     let click = format!("{part} {place}");
     let keys = format!("key {place}");
     let handlers: &[(&str, &str)] = match part {
-        "trigger" => &[("click", &click), ("keydown", &keys), ("focusout", "leave")],
-        "item" => &[("click", &click)],
+        "trigger" | "item" => &[("click", &click), ("keydown", &keys), ("focusout", "leave")],
         _ => &[],
     };
     for (event, name) in handlers {
         copy = copy.attr(&format!("data-on-{event}"), name).unwrap();
     }
     Element::node(copy.with_children(node.children().iter().map(wired)).unwrap())
+}
+
+/// Gives the element `id` the focus, once the view is patched.
+fn focus(id: String) {
+    let _ = ui_web::script::run("widget-focus", &format!("document.getElementById('{id}').focus();"));
+}
+
+/// Asks the page whether the focus is outside the bar, once it has settled: a focus event of
+/// `ui-web` does not say where the focus goes. The answer comes back to `data-on-widget-left`.
+const LEFT: &str = "await new Promise(done => setTimeout(done));
+    return !document.querySelector('[role=menubar]').contains(document.activeElement);";
+
+/// The id of what a reply gives the focus.
+fn id_of(target: Focus) -> String {
+    match target {
+        Focus::Menu(menu) => format!("edit-menu-{menu}-button"),
+        Focus::Item { menu, item } => format!("edit-menu-{menu}-{item}"),
+    }
 }
 
 /// A row of two menus, and the menu and item last chosen.
@@ -55,9 +73,10 @@ impl App for Commands {
         let what = words.next().unwrap_or_default();
         let mut number = || words.next().and_then(|word| word.parse().ok());
         let reply = match (what, event, number(), number()) {
-            ("key", Event::KeyDown { key }, Some(menu), _) => {
+            ("key", Event::KeyDown { key }, Some(menu), item) => {
                 let Some(key) = Key::from_name(key, false) else { return };
-                let reply = app.0.key(Focus::Menu(menu), key);
+                let from = item.map_or(Focus::Menu(menu), |item| Focus::Item { menu, item });
+                let reply = app.0.key(from, key);
                 if reply.handled {
                     control.prevent_default();
                 }
@@ -65,9 +84,16 @@ impl App for Commands {
             }
             ("trigger", _, Some(menu), _) => app.0.click_menu(menu),
             ("item", _, Some(menu), Some(item)) => app.0.click_item(menu, item),
-            ("leave", ..) => return app.0.leave(),
+            ("leave", ..) => {
+                let _ = ui_web::script::run("widget-left", LEFT);
+                return;
+            }
+            ("left", Event::Custom { detail, .. }, ..) if detail == r#"{"result":true}"# => return app.0.leave(),
             _ => return,
         };
+        if let Some(target) = reply.focus {
+            focus(id_of(target));
+        }
         if let Some((menu, item)) = reply.chose {
             app.1 = format!("{menu}.{item}");
         }
@@ -79,7 +105,8 @@ impl App for Commands {
         let outside = node("button", "outside").attr("type", "button").unwrap();
         let outside = Element::node(outside.child(Element::text("Elsewhere")).unwrap());
         let bar = wired(&app.0.view("Editor").unwrap());
-        Element::node(Node::new("div").unwrap().with_children([bar, chosen, outside]).unwrap())
+        let page = Node::new("div").unwrap().attr("data-on-widget-left", "left").unwrap();
+        Element::node(page.with_children([bar, chosen, outside]).unwrap())
     }
 
     fn message(_: &str) -> Option<()> {

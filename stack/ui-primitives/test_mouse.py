@@ -1,8 +1,8 @@
 # Copyright 2027 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Run the combobox, select, menu and menu bar examples in headless Chrome and use them with the
-mouse: an app that closes the list or menu when the box or button loses the focus still gets the
-click on what is in it."""
+mouse: an app that closes the list or menu when the focus leaves it still gets the click on what is
+in it. The menu and the menu bar are used with the keyboard too: the focus goes where their replies say."""
 
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "ui-web"), str(HERE.parent)]
@@ -54,7 +55,7 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-def combobox(chrome, click, wait):
+def combobox(chrome, click, press, wait):
     click("[data-part=button]", "none open  city", "the button first: the box takes the focus")
     click("#outside", "none closed  outside", "and a click elsewhere leaves it")
     click("#city", "none closed  city", "the box takes the focus")
@@ -68,7 +69,7 @@ def combobox(chrome, click, wait):
     click("#outside", "2 closed Lisbon outside", "a click elsewhere leaves the box")
 
 
-def select(chrome, click, wait):
+def select(chrome, click, press, wait):
     click("[data-part=trigger]", "none open Any size trigger", "a click opens the list")
     click("#size-option-2", "2 closed Large trigger", "a click on an option chooses it")
     click("[data-part=trigger]", "2 open Large trigger", "the box opens the list again")
@@ -76,28 +77,50 @@ def select(chrome, click, wait):
     click("#outside", "2 closed Large outside", "a click elsewhere leaves the box")
 
 
-def menu(chrome, click, wait):
-    click("#file-button", "none file file-button", "a click opens the menu")
+def menu(chrome, click, press, wait):
+    click("#file-button", "none file file-0", "a click opens the menu on its first item")
     click("#file-2", "2 closed file-button", "a click on an item chooses it")
-    click("#file-button", "2 file file-button", "the button opens the menu again")
-    click("#file-1", "2 file file-button", "a click on a disabled item leaves all as it is")
+    click("#file-button", "2 file file-0", "the button opens the menu again")
+    click("#file-1", "2 file file-0", "a click on a disabled item leaves all as it is")
     click("#file-button", "2 closed file-button", "the button closes the menu")
-    click("#file-button", "2 file file-button", "and opens it")
-    click("#outside", "2 closed outside", "a click elsewhere leaves the button")
+    click("#file-button", "2 file file-0", "and opens it")
+    click("#outside", "2 closed outside", "a click elsewhere leaves the menu")
+    chrome.evaluate('document.getElementById("file-button").focus()')
+    press("ArrowDown", "2 file file-0", "Down opens the menu on its first item")
+    press("ArrowDown", "2 file file-2", "Down passes over the disabled item")
+    press("ArrowUp", "2 file file-0", "Up goes back")
+    press("Enter", "0 closed file-button", "Enter chooses and goes back to the button")
+    press("ArrowUp", "0 file file-2", "Up opens on the last item")
+    press("Escape", "0 closed file-button", "Escape closes")
+    press("ArrowDown", "0 file file-0", "and Down opens again")
+    press("Tab", "0 closed outside", "Tab leaves the menu and closes it")
 
 
-def menubar(chrome, click, wait):
+def menubar(chrome, click, press, wait):
     file, edit = "edit-menu-0", "edit-menu-1"
-    click(f"#{file}-button", f"none {file} {file}-button", "a click on a title opens its menu")
+    click(f"#{file}-button", f"none {file} {file}-0", "a click on a title opens its menu")
     click(f"#{file}-2", f"0.2 closed {file}-button", "a click on an item chooses it")
-    click(f"#{file}-button", f"0.2 {file} {file}-button", "the title opens the menu again")
-    click(f"#{file}-1", f"0.2 {file} {file}-button", "a click on a disabled item leaves all as it is")
-    click(f"#{edit}-button", f"0.2 {edit} {edit}-button", "a click on the next title moves to its menu")
-    click(f"#{edit}-0", f"1.0 closed {edit}-button", "and an item of that menu is chosen")
-    click(f"#{edit}-button", f"1.0 {edit} {edit}-button", "the title opens its menu")
-    click(f"#{edit}-button", f"1.0 closed {edit}-button", "and closes it")
-    click(f"#{edit}-button", f"1.0 {edit} {edit}-button", "and opens it")
-    click("#outside", "1.0 closed outside", "a click elsewhere leaves the bar")
+    click(f"#{file}-button", f"0.2 {file} {file}-0", "the title opens the menu again")
+    click(f"#{file}-1", f"0.2 {file} {file}-0", "a click on a disabled item leaves all as it is")
+    click(f"#{edit}-button", f"0.2 {edit} {edit}-0", "a click on the next title moves to its menu")
+    click(f"#{edit}-1", f"1.1 closed {edit}-button", "and an item of that menu is chosen")
+    click(f"#{edit}-button", f"1.1 {edit} {edit}-0", "the title opens its menu")
+    click(f"#{edit}-button", f"1.1 closed {edit}-button", "and closes it")
+    click(f"#{edit}-button", f"1.1 {edit} {edit}-0", "and opens it")
+    click("#outside", "1.1 closed outside", "a click elsewhere leaves the bar")
+    chrome.evaluate(f'document.getElementById("{edit}-button").focus()')
+    press("ArrowLeft", f"1.1 closed {file}-button", "Left moves to the title before")
+    press("ArrowDown", f"1.1 {file} {file}-0", "Down opens the menu on its first item")
+    press("Enter", f"0.0 closed {file}-button", "Enter chooses and goes back to the title")
+    press("ArrowDown", f"0.0 {file} {file}-0", "the menu opens again")
+    press("ArrowDown", f"0.0 {file} {file}-1", "a disabled item of a bar takes the focus")
+    press("ArrowRight", f"0.0 {edit} {edit}-0", "Right opens the next menu")
+    press("ArrowDown", f"0.0 {edit} {edit}-1", "Down goes on")
+    press("Enter", f"1.1 closed {edit}-button", "Enter chooses")
+    press("ArrowDown", f"1.1 {edit} {edit}-0", "the menu opens again")
+    press("Escape", f"1.1 closed {edit}-button", "Escape closes")
+    press("ArrowDown", f"1.1 {edit} {edit}-0", "and Down opens again")
+    press("Tab", "1.1 closed outside", "Tab leaves the bar and closes it")
 
 
 # Each example: its page's steps, and the state they wait for.
@@ -121,6 +144,9 @@ def run(site, name):
 
     def wait(want, what):
         chrome.wait(shows, want, f"{name}: {what}")
+        # An app may answer a lost focus a moment later: what was shown has to stay.
+        time.sleep(0.1)
+        chrome.wait(shows, want, f"{name}: {what}, a moment later")
 
     def click(selector, want, what):
         x, y = chrome.evaluate(f"""(box => [box.x + box.width / 2, box.y + box.height / 2])(
@@ -129,10 +155,19 @@ def run(site, name):
             chrome.page("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
         wait(want, what)
 
+    def press(key, want, what):
+        code = {"Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
+        event = {"key": key, "code": key, "windowsVirtualKeyCode": code[key]}
+        # With its text, Enter also presses the button that has the focus, unless the app says no.
+        text = {"text": "\r"} if key == "Enter" else {}
+        chrome.page("Input.dispatchKeyEvent", {"type": "keyDown" if text else "rawKeyDown", **event, **text})
+        chrome.page("Input.dispatchKeyEvent", {"type": "keyUp", **event})
+        wait(want, what)
+
     try:
         chrome.page("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/index.html"})
         chrome.wait("window.ready === true", True, "the app starts")
-        steps(chrome, click, wait)
+        steps(chrome, click, press, wait)
         print(f"ok {name}: used with the mouse, and leaving still closes it")
     finally:
         chrome.close()
