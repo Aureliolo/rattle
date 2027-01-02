@@ -53,8 +53,10 @@ fn format_file(path: &str) -> Result<(), String> {
                 error,
             },
         ) => Err(format!(
-            "line {}: syntax error ({error:?})",
-            source.line(origin, span)
+            "line {}, column {}: {}",
+            source.line(origin, span),
+            source.column(origin, span),
+            error.message()
         )),
         Err(Error::OutputTooLarge) => Err(String::from("it would become too large")),
         Err(Error::WouldChangeProgram) => Err(String::from("formatting would change the program")),

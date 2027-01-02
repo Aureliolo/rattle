@@ -57,7 +57,89 @@ pub enum Feature {
     NonAsciiName,
 }
 
+fn expected(kind: TokenKind) -> String {
+    let mut message = String::from("expected ");
+    message.push_str(token_name(kind));
+    message
+}
+
+fn token_name(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Identifier => "a name",
+        TokenKind::Quoted => "a string",
+        TokenKind::End => "the end of the body",
+        TokenKind::Const => "`const`",
+        TokenKind::Ensures => "`ensures`",
+        TokenKind::Fn => "`fn`",
+        TokenKind::Ghost => "`ghost`",
+        TokenKind::In => "`in`",
+        TokenKind::Requires => "`requires`",
+        TokenKind::OpenParen => "`(`",
+        TokenKind::CloseParen => "`)`",
+        TokenKind::OpenBracket => "`[`",
+        TokenKind::CloseBracket => "`]`",
+        TokenKind::OpenBrace => "`{`",
+        TokenKind::CloseBrace => "`}`",
+        TokenKind::Lt => "`<`",
+        TokenKind::Gt => "`>`",
+        TokenKind::Or => "`|`",
+        TokenKind::Eq => "`=`",
+        TokenKind::FatArrow => "`=>`",
+        TokenKind::Comma => "`,`",
+        TokenKind::Colon => "`:`",
+        TokenKind::Semicolon => "`;`",
+        _ => "another token",
+    }
+}
+
 impl Error {
+    /// The same sentence in a compiler diagnostic and in the formatter.
+    pub fn message(self) -> String {
+        String::from(match self {
+            Error::Expected(kind) => return expected(kind),
+            Error::ExpectedEither(first, second) => {
+                let mut message = expected(first);
+                message.push_str(" or ");
+                message.push_str(token_name(second));
+                return message;
+            }
+            Error::ExpectedExpression => "expected an expression",
+            Error::ExpectedFinally => "expected `finally`",
+            Error::ExpectedGroup => "expected a pair of brackets",
+            Error::ExpectedItem => "expected an item",
+            Error::ExpectedLineBreak => "antt text of several lines must start below its `{`",
+            Error::ExpectedPattern => "expected a pattern",
+            Error::ExpectedType => "expected a type",
+            Error::ContractWord(kind) => {
+                let mut message = String::from(token_name(kind));
+                message.push_str(" is a keyword in a `.rt` file, so it can't be a name");
+                return message;
+            }
+            Error::ChainedComparison => "comparisons can't be chained",
+            Error::AnttInMacro => "a macro can't write a contract here",
+            Error::UnclosedBrace => "this brace is never closed",
+            Error::UnendedItem => "this item has no `;` or braces at its end",
+            Error::UnknownCharacter => "no token starts with this character",
+            Error::ForbiddenCharacter => "a source file can't hold this character",
+
+            Error::TooLong => "this is too long once its macros are expanded",
+
+            Error::UnclosedComment => "this comment is never closed",
+            Error::Unsupported(Feature::Ellipsis) =>
+                "`...` isn't supported, in a variadic function or in a range",
+            Error::Unsupported(Feature::Keyword) => "this keyword isn't supported yet",
+            Error::Unsupported(Feature::RawName) =>
+                "`r#` can't come before this word; it is for keywords such as `type`",
+            Error::Unsupported(Feature::Union) => "unions aren't supported yet",
+            Error::Unsupported(Feature::AttributeMacro) =>
+                "attribute macros aren't supported; write the code that this one would make",
+            Error::Unsupported(Feature::ExternAbi) =>
+                "`extern` needs its ABI in quotes here; write `extern \"C\"`",
+            Error::Unsupported(Feature::NonAsciiName) =>
+                "a name can only have ASCII letters, digits and `_`",
+        })
+    }
+
     /// Some tokens are wrong wherever they stand, which says more than what was expected.
     /// `before` ends with the previous token, and `rest` starts with this one.
     pub(crate) fn at_token(self, found: TokenKind, before: &[u8], rest: &[u8]) -> Error {

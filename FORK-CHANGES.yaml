@@ -1587,6 +1587,9 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`link_optimized` refuses an `.rts` that was not made from the `.rti`, `.rtc` and `.rtb` beside it (#310)"}
   - {"path": "rattle/compiler/syntax/src/lexer.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
   - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "Use the syntax crate\u2019s error wording (#1635)"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "Share the existing error text between the compiler and formatter (#1635)"}
+  - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "Report the compiler’s syntax error with its line and column (#1635)"}
   - {"path": "rattle/compiler/syntax/src/parser.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
   - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "Tests for the place of a missing `;`, `,` or closing bracket"}
   - {"path": "rattle/compiler/syntax/src/parser/types.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
