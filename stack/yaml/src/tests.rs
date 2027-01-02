@@ -86,6 +86,20 @@ fn blank_lines_can_contain_tabs() {
 }
 
 #[test]
+fn a_tab_is_no_indentation_below_a_block_scalar() {
+    for (source, line, column) in [
+        ("a: |\n\t\nb: 1\n", 2, 1), ("a: |\n  x\n\t\nb: 1\n", 3, 1), ("a: >\n  x\n \t\n", 3, 2),
+        ("a: |\n  x\n\t# c\nb: 1\n", 3, 1), ("a: |\n\t", 2, 1),
+    ] {
+        assert_eq!(parse(source), Err(Refused { line, column, why: "tab in indentation" }), "{source:?}");
+    }
+    // At the content's indentation a tab is content, and behind a comment it is space again.
+    assert_eq!(one("a: |\n \t\n"), "\t\n");
+    assert_eq!(one("a: |\n  x\n  \t\n"), "x\n\t\n");
+    assert_eq!(one("a: |\n  x\n# c\n\t\n"), "x\n");
+}
+
+#[test]
 fn comment_only_lines_can_start_with_tabs() {
     assert_eq!(parse("\t# comment\r\n \t  # another\n"), Ok(Value::Null));
     assert_eq!(parse("---\nitems:\n \t# before\n  - one\n\t # between\n  - two\n...\n \t # after"),

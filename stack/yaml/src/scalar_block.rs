@@ -85,6 +85,11 @@ pub(crate) fn read(
             used += 1;
             continue;
         }
+        // A tab indents nothing: a line that is not the text's has only spaces before its tab.
+        let tabbed = raw.text[spaces..].starts_with('\t') && indent.map_or(spaces <= parent, |indent| spaces < indent);
+        if tabbed {
+            return Err(Refused { line: number, column: spaces + 1, why: "tab in indentation" });
+        }
         let indent = match indent {
             Some(indent) => indent,
             None if spaces > parent => {

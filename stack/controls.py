@@ -11214,7 +11214,8 @@ CONTROLS = [
      "folded_block_scalars_join_lines_but_not_indented_ones"),
     ("yaml", "yaml/src/scalar_block.rs",
      "(Chomping::Clip, Some((true, _))) => out.push('\\n'),", "(Chomping::Clip, Some((true, _))) => out.push(' '),",
-     ("block_scalars_end_with_their_indentation",
+     ("a_tab_is_no_indentation_below_a_block_scalar",
+      "block_scalars_end_with_their_indentation",
       "folded_block_scalars_join_lines_but_not_indented_ones",
       "literal_block_scalars_keep_lines_and_chomp_the_end")),
     ("yaml", "yaml/src/scalar_block.rs",
@@ -11226,6 +11227,9 @@ CONTROLS = [
     ("yaml", "yaml/src/block.rs",
      'line.indent == key.indent && line.dash() => {', 'line.indent == key.indent && line.dash() && false => {',
      "a_list_may_stand_at_the_indentation_of_its_key"),
+    ("yaml", "yaml/src/scalar_block.rs",
+     'if tabbed {', 'if tabbed && number == 0 {',
+     "a_tab_is_no_indentation_below_a_block_scalar"),
     # yaml block end
 ]
 
