@@ -20,6 +20,36 @@
 mod datetime;
 mod reader;
 
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refused { line, column, why } => write!(f, "line {line}, column {column}: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// What `Document::get_strings` found instead of a list of strings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotStrings {
+    /// The path that was asked for.
+    pub key: String,
+    /// Which item of the list is not a string, from 0; `None` when it is no list.
+    pub item: Option<usize>,
+}
+
+impl std::fmt::Display for NotStrings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.item {
+            None => write!(f, "`{}` is not a list of strings", self.key),
+            Some(at) => write!(f, "`{}`: item {} is not a string", self.key, at + 1),
+        }
+    }
+}
+
+impl std::error::Error for NotStrings {}
+
 #[cfg(test)]
 mod tests;
 
@@ -165,6 +195,18 @@ impl Document {
     /// The string at `path`, if it is one.
     pub fn get_str(&self, path: &str) -> Option<&str> {
         self.get(path)?.as_str()
+    }
+
+    /// The list of strings at `path`, `None` when there is nothing at `path`.
+    /// What is there but is not a list of strings is an error, not `None`: a
+    /// program that skipped what it could not read would go on without it.
+    pub fn get_strings(&self, path: &str) -> Result<Option<Vec<&str>>, NotStrings> {
+        let not = |item| NotStrings { key: path.to_string(), item };
+        match self.get(path) {
+            None => Ok(None),
+            Some(Value::Array(items)) => items.iter().enumerate().map(|(at, v)| v.as_str().ok_or_else(|| not(Some(at)))).collect::<Result<_, _>>().map(Some),
+            Some(_) => Err(not(None)),
+        }
     }
 
     /// The integer at `path`, if it is one.
