@@ -1,3 +1,6 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Loading root certificates from PEM text, a PEM file, or the system bundle.
 //!
 //! Owns: `SYSTEM_PATHS`, `from_pem`, `from_file`, and `system`.
@@ -7,7 +10,7 @@
 //! or invalid bundle is always an error and never falls back to trusting anything.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 use x509::trust::Roots;
 
@@ -27,6 +30,9 @@ pub const SYSTEM_PATHS: &[&str] = &[
 /// An empty text, a text with no certificate, a block that is not a valid
 /// certificate, or more than `x509::trust::MAX_ROOTS` certificates is an error.
 pub fn from_pem(text: &str) -> Result<Roots, String> {
+    if text.len() > MAX_BUNDLE_BYTES {
+        return Err(format!("root bundle exceeds {MAX_BUNDLE_BYTES} bytes"));
+    }
     let blocks = tls::pem::certificates(text).map_err(|why| format!("no certificate could be read from it ({why})"))?;
     let mut roots = Roots::new();
     for der in &blocks {
@@ -39,6 +45,10 @@ pub fn from_pem(text: &str) -> Result<Roots, String> {
 /// and parses it with [`from_pem`].
 pub fn from_file(path: &Path) -> Result<Roots, String> {
     let file = File::open(path).map_err(|why| format!("cannot read root bundle {}: {why}", path.display()))?;
+    read_bundle(path, file)
+}
+
+fn read_bundle(path: &Path, file: File) -> Result<Roots, String> {
     let mut bytes = Vec::new();
     file.take(MAX_BUNDLE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
@@ -73,8 +83,10 @@ pub fn system() -> Result<Roots, String> {
 /// empty, or invalid (it does not silently skip a broken bundle).
 pub(crate) fn first_bundle(paths: &[&Path]) -> Result<Roots, String> {
     for path in paths {
-        if path.exists() {
-            return from_file(path);
+        match File::open(path) {
+            Ok(file) => return read_bundle(path, file),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => continue,
+            Err(why) => return Err(format!("cannot read root bundle {}: {why}", path.display())),
         }
     }
     Err("no system root certificate bundle was found".to_string())

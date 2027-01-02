@@ -1,3 +1,6 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! `roots`: loading trusted root certificates from PEM text, a file, or the system bundle.
 
 use crate::roots;
@@ -108,6 +111,10 @@ fn from_pem_refuses_empty_missing_or_broken_certificates() {
     let mut broken = root_der("Broken Root", 3);
     broken.truncate(broken.len() - 3);
     assert!(roots::from_pem(&pem_of(&broken)).is_err());
+
+    let oversized = "a".repeat(roots::MAX_BUNDLE_BYTES + 1);
+    let err = roots::from_pem(&oversized).unwrap_err();
+    assert!(err.contains("exceeds"), "{err}");
 }
 
 #[test]
