@@ -97,6 +97,12 @@ changes_the_mode_of_output = refl
 gives_output_away : stage_in 0 [ call "fchown" [ 1, 0, 0 ] 0 ] ≡ misused
 gives_output_away = refl
 
+changes_the_mode_of_input : stage_in 0 [ call "fchmod" [ 0, 0x180 ] 0 ] ≡ misused
+changes_the_mode_of_input = refl
+
+gives_errors_away : stage_in 0 [ call "fchown" [ 2, 0, 0 ] 0 ] ≡ misused
+gives_errors_away = refl
+
 changes_the_mode_of_another_file :
     stage_in 1 [ call "openat" [ here, 0x100, 0 ] 3, call "fchmod" [ 4, 0x180 ] 0 ] ≡ misused
 changes_the_mode_of_another_file = refl

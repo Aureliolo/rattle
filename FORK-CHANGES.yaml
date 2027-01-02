@@ -503,6 +503,8 @@ files:
   - {"path": "rattle/tests/programs/printers/proofs/Refutations.antt", "change": "edited", "why": "Its claim allows no `fchmod` and no `fchown` (#129)"}
   - {"path": "rattle/tests/programs/reopen/proofs/Refutations.antt", "change": "edited", "why": "Its claim allows no `fchmod` and no `fchown` (#129)"}
   - {"path": "rattle/tests/programs/replace/proofs/Refutations.antt", "change": "edited", "why": "Which `fchmod` and `fchown` every claim on files refuses (#129)"}
+  - {"path": "rattle/tests/programs/variants.sh", "change": "edited", "why": "The variants of `replace/private` that must not prove (#129)"}
+  - {"path": "rattle/tests/files/offsets/src/main.rt", "change": "edited", "why": "It runs `set_mode` and `set_owner` (#129)"}
   - {"path": "rattle/compiler/backend/codegen/src/lib.rt", "change": "edited", "why": "Modules `fills`, `program` and `system_calls` are public, for `compiler/backend/windows` (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/abi/ffi/hosted/src/lib.rt", "change": "edited", "why": "It lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/bodies/src/lib.rt", "change": "edited", "why": "It lists `x86_64-windows` beside `x86_64-linux` (#291)"}
