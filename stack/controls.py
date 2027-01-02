@@ -11055,6 +11055,9 @@ CONTROLS = [
     ('bindgen', 'bindgen/src/write.rs', '.chain(header.constants.keys())', '', 'a_name_that_the_module_uses_itself_gets_an_underscore'),
     ('cbindgen', 'cbindgen/src/parse.rs', 'while let Type::Path(_, arguments) = inner', 'while false && let Type::Path(_, arguments) = inner', 'a_pointer_of_two_words_is_never_written_as_one'),
     ('docs', 'docs/src/source.rs', 'line.iter().skip(i + 3).position(', 'line.iter().skip(i + 2).position(', 'a_quote_in_a_char_does_not_end_it'),
+    # A client takes a response with a space around a value for malformed.
+    ('server', 'server/src/h2.rs', "value.trim_matches(|c: char| c == ' ' || c == '\\t')", "value.trim_start_matches(|c: char| c == ' ' || c == '\\t')", 'h2::spaces_and_tabs_around_a_value_are_not_sent'),
+    ('server', 'server/src/h2.rs', 'field_value(value).as_bytes()', 'value.as_bytes()', 'h2::spaces_and_tabs_around_a_value_are_not_sent'),
 ]
 
 

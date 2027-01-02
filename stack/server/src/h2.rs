@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! HTTP/2 over cleartext with prior knowledge (RFC 9113 section 3.3), on the
 //! same port as HTTP/1.1. `sniff` looks at the first 24 bytes of a
 //! connection: the client preface means HTTP/2, anything else is HTTP/1.1
@@ -407,7 +410,7 @@ impl<S: Read + Write> Session<'_, S> {
         for (name, value) in response.headers() {
             let name = name.to_ascii_lowercase();
             if !CONNECTION_FIELDS.contains(&name.as_str()) {
-                fields.push(Header::new(name.as_bytes(), value.as_bytes()));
+                fields.push(Header::new(name.as_bytes(), field_value(value).as_bytes()));
             }
         }
         let length = if !response.has_body() { None } else if streamed { response.promised_length() } else { Some(response.body.len() as u64) };
@@ -522,6 +525,12 @@ const MIN_RATE: f64 = 4096.0;
 
 /// Fields that HTTP/2 does not carry (section 8.2.2).
 const CONNECTION_FIELDS: [&str; 5] = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"];
+
+/// The value without the spaces and tabs around it. They aren't part of a value, and a client of HTTP/1.1 drops them,
+/// but one of HTTP/2 takes such a response for malformed (RFC 9113 section 8.2.1).
+fn field_value(value: &str) -> &str {
+    value.trim_matches(|c: char| c == ' ' || c == '\t')
+}
 
 /// Reads a request's header list (sections 8.2 and 8.3): the request, and
 /// the length that `content-length` promises.
