@@ -63,6 +63,8 @@ macro_rules! message {
             }
         )*
 
+        // The type may be private to its module, or used in one direction only.
+        #[allow(dead_code)]
         impl $name {
             /// Encode this message in field number order.
             pub fn encode(&self) -> Vec<u8> {
@@ -86,6 +88,8 @@ macro_rules! message {
             }
         }
 
+        // A message with no fields reads and writes nothing.
+        #[allow(unused_variables)]
         impl $crate::field::Message for $name {
             fn write_fields(&self, out: &mut Vec<u8>) {
                 let numbers: &mut [u32] = &mut [$($number,)* $($($case_number,)*)*];
