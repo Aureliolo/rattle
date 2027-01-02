@@ -130,6 +130,9 @@ A pull request has three required checks: `ci-ok`, `description`, which reads th
 
 Building the Rattle compiler takes hours, and most first changes don't need it. This is what you can run with less, and what each needs. I ran each of these.
 
+Open a Codespace or use **Dev Containers: Reopen in Container** for Git, Python, Rust and Node.js with full history.
+Run `python3 tools/check.py --quick` or `stack/test.sh` there. The container does not build the Rattle compiler.
+
 | You change | Run | You need |
 |---|---|---|
 | Docs, Python scripts, CI files | `python3 tools/check.py --quick` | Git and Python 3.10 or newer (on 3.9, such as the `python3` of a Mac, 15 tests fail for a reason that has nothing to do with your change). Use a full clone: in one made with `--depth 1` the `fork-changes` step can't find the history it compares with (`git fetch --unshallow` mends that). Windows has no `python3`: write `py -3`. It takes several minutes: 5 min 47 s on 2 CPUs of a busy Linux machine |
