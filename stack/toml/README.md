@@ -50,14 +50,18 @@ Some(8080)
 
 A CRLF inside a multi-line string is kept as it is. TOML lets a reader turn it into a line feed, and some do, Python's `tomllib` among them.
 
+```sh
+stack/test.sh toml
+```
+
 ## Conformance (`toml-test`)
 
-Tested with [`toml-test` v2.2.0](https://github.com/toml-lang/toml-test/releases/tag/v2.2.0) (MIT license) using [`tests/toml_test_decoder.rs`](tests/toml_test_decoder.rs). The `toml-test` binary embeds the suite, so test files are not copied into this repository.
+Tested with [`toml-test` v2.2.0](https://github.com/toml-lang/toml-test/releases/tag/v2.2.0) (MIT license) using [`examples/toml_test_decoder.rs`](examples/toml_test_decoder.rs). The `toml-test` binary embeds the suite, so test files are not copied into this repository.
 
 ```sh
 # Build the library and decoder adapter (Linux/macOS):
 rustc --edition 2024 -D warnings --crate-type rlib --crate-name toml stack/toml/src/lib.rs -o /tmp/libtoml.rlib
-rustc --edition 2024 -D warnings -L /tmp --extern toml=/tmp/libtoml.rlib stack/toml/tests/toml_test_decoder.rs -o /tmp/toml-test-decoder
+rustc --edition 2024 -D warnings -L /tmp --extern toml=/tmp/libtoml.rlib stack/toml/examples/toml_test_decoder.rs -o /tmp/toml-test-decoder
 toml-test test -toml 1.1 -decoder /tmp/toml-test-decoder
 ```
 
@@ -65,7 +69,7 @@ On Windows PowerShell (with `toml-test.exe` from the v2.2.0 release):
 
 ```powershell
 rustc --edition 2024 -D warnings --crate-type rlib --crate-name toml stack\toml\src\lib.rs -o "$env:TEMP\libtoml.rlib"
-rustc --edition 2024 -D warnings -L "$env:TEMP" --extern toml="$env:TEMP\libtoml.rlib" stack\toml\tests\toml_test_decoder.rs -o "$env:TEMP\toml-test-decoder.exe"
+rustc --edition 2024 -D warnings -L "$env:TEMP" --extern toml="$env:TEMP\libtoml.rlib" stack\toml\examples\toml_test_decoder.rs -o "$env:TEMP\toml-test-decoder.exe"
 .\toml-test.exe test -toml 1.1 -decoder "$env:TEMP\toml-test-decoder.exe"
 ```
 
@@ -74,7 +78,3 @@ Results for `toml-test` v2.2.0 (`go1.26.2 windows/amd64`):
 - **TOML 1.1:** `214` valid passed (`0` failed), `467` invalid passed (`0` failed). No encoder is tested because this crate does not write TOML. The decoder adapter appends `:00` when TOML 1.1 omits seconds because `toml-test` expects full RFC 3339 seconds in JSON; the library itself keeps the original text as written.
 - **TOML 1.0:** `205` valid passed (`0` failed), `465` invalid passed (`9` failed — the 9 cases that became valid in TOML 1.1: `datetime/no-secs`, `local-datetime/no-secs`, `local-time/no-secs`, `inline-table/linebreak-01..04`, `inline-table/trailing-comma`, and `string/basic-byte-escapes`).
 - Intentional limits (`MAX_SIZE` 1 MiB and `MAX_DEPTH` 128) remain enabled; no TOML 1.1 case in `toml-test` v2.2.0 exceeded them.
-
-```sh
-stack/test.sh toml
-```
