@@ -7,9 +7,10 @@
 `model` changes the model. Its first change makes each write durable at once, which would make any
 program safe. The others each drop an assumption, so none is in the model without a use.
 `replace` changes the program that replaces a file, `store` the calls of `Database::save`,
-`log` and `compact` those of the job queue's file, and `replay` how that file is read.
+`log` and `compact` those of the job queue's file, and `replay` how that file is read. `here` lets the
+calls that take a folder's descriptor claim too much, and those about a file's mode and owner.
 
-    planted.py model|replace|store|log|compact|replay [ANTT]
+    planted.py model|replace|store|log|compact|replay|here [ANTT]
 """
 
 import concurrent.futures
@@ -89,6 +90,80 @@ REPLAY = [
     ("keeps_the_torn_tail", "after_a_crash", "    | ends ↦ done state kept\n",
      "    | ends ↦ done state (kept + length bytes)\n"),
 ]
+BOTH_HERE = "from_here [ get_or arguments 0 0, get_or arguments 1 0 ]"
+FROM = "from_here [ get_or arguments 0 0 ]"
+UNLINK = "\n        (cond (eqb (get_or arguments 1 0) 0) (unlink_path path) none)"
+LOOK = "\n        (cond (eqb (get_or arguments 1 0) 0) (some ([], now.handles)) none)"
+# What `fails` says of each call, the lemma about EIO, the one about another error, and those about calls that the
+# model doesn't know.
+BY_PATH = '|| is_call "newfstatat" name) (look_from arguments)'
+BY_DESCRIPTOR = "(is_about_a_file name) (keep (get_or arguments 0 0))"
+FAILURES = [
+    ("unlinkat", BY_PATH, "a_failed_removal_is_unknown", "a_refused_removal_does_nothing",
+     ["a_refused_removal_from_another_is_unknown", "a_refused_removal_with_a_flag_is_unknown"]),
+    ("newfstatat", BY_PATH, "a_failed_look_is_unknown", "a_refused_look_does_nothing",
+     ["a_refused_look_from_another_is_unknown", "a_refused_look_with_a_flag_is_unknown"]),
+    ("fstat", BY_DESCRIPTOR, "a_failed_status_is_unknown", "a_refused_status_does_nothing",
+     ["a_refused_status_elsewhere_is_unknown"]),
+    ("fchmod", BY_DESCRIPTOR, "a_failed_mode_is_unknown", "a_refused_mode_does_nothing",
+     ["a_refused_mode_elsewhere_is_unknown"]),
+    ("fchown", BY_DESCRIPTOR, "a_failed_owner_is_unknown", "a_refused_owner_does_nothing",
+     ["a_refused_owner_elsewhere_is_unknown"]),
+]
+
+
+def but_for(name, rule, answer):
+    """The rule, with another answer for this call."""
+    test, effect = rule.split(") (", 1)
+    return f'{test}) (cond (is_call "{name}" name) {answer} ({effect})'
+
+
+HERE = [
+    ("openat_from_any_folder", "another_folder_is_unknown", "from_here [ get_or arguments 0 0 ] (open_path",
+     "from_here [] (open_path"),
+    ("renameat2_from_any_folder", "a_rename_from_another_is_unknown", BOTH_HERE + "\n        (cond",
+     "from_here [ get_or arguments 1 0 ]\n        (cond"),
+    ("renameat2_to_any_folder", "a_rename_to_another_is_unknown", BOTH_HERE + "\n        (cond",
+     "from_here [ get_or arguments 0 0 ]\n        (cond"),
+    ("renameat2_with_any_flag", "an_exchange_is_unknown",
+     "(cond (eqb (get_or arguments 2 0) 0) (rename_path from_path to_path) none)",
+     "(rename_path from_path to_path)"),
+    ("openat_that_ends_in_EIO", "a_failed_open_is_unknown", "cond (eqb error 5) none (",
+     'cond (eqb error 5) (cond (is_call "openat" name) (some ([], now.handles)) none) ('),
+    ("renameat2_that_ends_in_EIO", "a_failed_rename_is_unknown", "cond (eqb error 5) none (",
+     'cond (eqb error 5) (cond (is_call "renameat2" name) (some ([], now.handles)) none) ('),
+    ("openat_that_fails_left_out", "a_refused_open_does_nothing",
+     "(from_here [ get_or arguments 0 0 ] nothing)", "none"),
+    ("openat_that_fails_in_any_folder", "a_refusal_in_another_folder_is_unknown",
+     "(from_here [ get_or arguments 0 0 ] nothing)", "nothing"),
+    ("renameat2_that_fails_left_out", "a_refused_rename_does_nothing",
+     "(cond (eqb (get_or arguments 2 0) 0) nothing none)", "none"),
+    ("renameat2_that_fails_with_any_flag", "a_refused_exchange_is_unknown",
+     "(cond (eqb (get_or arguments 2 0) 0) nothing none)", "nothing"),
+    ("renameat2_that_fails_to_any_folder", "a_refused_rename_to_another_is_unknown", BOTH_HERE + "\n                (cond",
+     "from_here [ get_or arguments 0 0 ]\n                (cond"),
+    ("openat_gives_another_descriptor", "opens_as_open", "(open_path (get_or arguments 1 0) result path)",
+     "(open_path (get_or arguments 1 0) 7 path)"),
+    ("renameat2_that_replaces_nothing", "one_that_replaces_nothing_is_unknown",
+     "(cond (eqb (get_or arguments 2 0) 0) (rename_path",
+     "(cond (eqb (get_or arguments 2 0) 0 || eqb (get_or arguments 2 0) 1) (rename_path"),
+    ("unlinkat_from_any_folder", "a_removal_from_another_is_unknown", FROM + UNLINK, "from_here []" + UNLINK),
+    ("unlinkat_of_a_folder", "a_removal_of_a_folder_is_unknown", UNLINK, "\n        (unlink_path path)"),
+    ("newfstatat_from_any_folder", "a_look_from_another_is_unknown", FROM + LOOK, "from_here []" + LOOK),
+    ("newfstatat_with_any_flag", "a_look_with_a_flag_is_unknown", LOOK, "\n        (some ([], now.handles))"),
+    ("a_mode_that_flushes", "a_mode_flushes_nothing", "(keep first)", "(sync first)"),
+    ("a_mode_of_nothing", "a_mode_of_what_isnt_open_is_unknown", "[ some _ ↦ some ([], now.handles) | none ↦ none ]",
+     "[ some _ ↦ some ([], now.handles) | none ↦ some ([], now.handles) ]"),
+]
+for call, rule, after_eio, after_another, unknown in FAILURES:
+    HERE += [
+        (call + "_that_ends_in_EIO", after_eio, "cond (eqb error 5) none (",
+         'cond (eqb error 5) (cond (is_call "%s" name) (some ([], now.handles)) none) (' % call),
+        (call + "_that_fails_left_out", after_another, rule, but_for(call, rule, "none")),
+    ] + [
+        (f"{call}_that_fails_anyhow_{n}", lemma, rule, but_for(call, rule, "nothing"))
+        for n, lemma in enumerate(unknown)
+    ]
 # The file that each group changes, and the libraries that are then checked.
 GROUPS = {
     "model": ("src/Disk.antt", ["src", "tests/src"], MODEL),
@@ -97,6 +172,7 @@ GROUPS = {
     "compact": ("src/Replace.antt", ["src", "programs/src"], COMPACT),
     "replay": ("programs/src/Replay.antt", ["programs/src"], REPLAY),
     "store": ("calls/src/Program.antt", ["calls/src", "programs/src"], STORE),
+    "here": ("calls/src/Effect.antt", ["calls/src", "calls/tests/src"], HERE),
 }
 
 

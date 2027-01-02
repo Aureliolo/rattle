@@ -26,6 +26,24 @@ def notes_lines(err):
     return [line for line in err.splitlines() if line.startswith("note: ") and ".antt file, so" in line]
 
 
+class Listing:
+    """What `os.scandir` gives, in an order that the test chose."""
+    def __init__(self, entries):
+        self.left = iter(entries)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self.left)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+
 class Strays(test_prove.ProveBase):
     def lib(self, files, name="sift"):
         return self.package(self.work / "p", {name: ("lib", ["std"], files)})
@@ -203,6 +221,25 @@ class Strays(test_prove.ProveBase):
         self.assertEqual(status, 1, err)
         self.assertIn("differ only in upper and lower case", err)
         self.assertNotIn("Proved", err)
+
+    def test_the_first_file_by_name_is_refused_on_every_disk(self):
+        """A disk lists a folder in an order of its own. Both ways here, for `prove` and for the editor's loop."""
+        pkg = self.lib({"proofs/%s.bzl" % rel: "x" for rel in ("a/two", "a/one", "b/one", "a/c/one")})
+        proofs, scan = pkg / "crates/sift/proofs", os.scandir
+        for backwards in (False, True):
+            def listed(path="."):
+                with scan(path) as entries:
+                    return Listing(sorted(entries, key=lambda e: e.name, reverse=backwards))
+            with self.subTest(backwards=backwards):
+                with mock.patch.object(os, "scandir", listed):
+                    status, _, err = self.prove(pkg)
+                    walks = [[(Path(at).relative_to(proofs).as_posix(), list(folders), names) for at, folders, names in walk(proofs)]
+                             for walk in (cargo_rattle._walk_all, cargo_rattle._editor_files)]
+                self.assertEqual(status, 1, err)
+                self.assertIn("%s is a file for Bazel" % (proofs / "a" / "one.bzl"), err)
+                for walk in walks:
+                    self.assertEqual(walk, [(".", ["a", "b"], []), ("a", ["c"], ["one.bzl", "two.bzl"]),
+                                            ("a/c", [], ["one.bzl"]), ("b", [], ["one.bzl"])])
 
     def test_two_modules_that_differ_only_in_case_are_refused(self):
         pkg = self.lib({"proofs/Lib.antt": "-- p\n"})

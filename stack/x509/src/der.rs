@@ -68,6 +68,7 @@ pub const fn context_primitive(number: u8) -> u8 {
     0x80 | number
 }
 
+// Types shared with der/src/der.rt.
 /// One element: its tag, its content, and all of its bytes with the header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tlv<'a> {
@@ -98,50 +99,65 @@ impl<'a> Reader<'a> {
         self.data.get(self.pos).copied()
     }
 
+// BEGIN der/src/der.rt, without its clauses and proof hints.
     /// Reads the next element, whatever its tag.
+    #[inline]
     pub fn read(&mut self) -> Result<Tlv<'a>> {
         let start = self.pos;
+        if start > self.data.len() {
+            return Err(Error::Truncated);
+        }
         let rest = &self.data[start..];
-        let (&tag, rest) = rest.split_first().ok_or(Error::Truncated)?;
+        let Some((&tag, after_tag)) = rest.split_first() else {
+            return Err(Error::Truncated);
+        };
         if tag & 0x1F == 0x1F {
             return Err(Error::HighTagNumber);
         }
-        let (&first, rest) = rest.split_first().ok_or(Error::Truncated)?;
-        let (len, header, rest) = if first < 0x80 {
-            (usize::from(first), 2, rest)
-        } else if first == 0x80 {
-            return Err(Error::IndefiniteLength);
+        let Some((&first, tail)) = after_tag.split_first() else {
+            return Err(Error::Truncated);
+        };
+        let (len, n) = if first < 128 {
+            (first as usize, 0)
         } else {
-            let n = usize::from(first & 0x7F);
+            if first == 128 {
+                return Err(Error::IndefiniteLength);
+            }
+            let n = first as usize - 128;
             if n > 4 {
                 return Err(Error::BadLength);
             }
-            if n > rest.len() {
+            if n > tail.len() {
                 return Err(Error::Truncated);
             }
-            let (digits, rest) = rest.split_at(n);
-            // The shortest form: no leading zero byte, and a value of 128 or more
-            // (below that, the one-byte form is the only one).
+            let digits = &tail[..n];
+            // No leading zeroes, and lengths below 128 must use the short form.
             if digits[0] == 0 {
                 return Err(Error::BadLength);
             }
             let mut value: u64 = 0;
-            for &d in digits {
-                value = (value << 8) | u64::from(d);
+            for &digit in digits {
+                value = value * 256 + digit as u64;
             }
             if value < 0x80 {
                 return Err(Error::BadLength);
             }
-            // At most four bytes, so this fits any usize of 32 bits or more.
-            (usize::try_from(value).map_err(|_| Error::TooLarge)?, 2 + n, rest)
+            // Keep the conversion checked even on targets with a narrow usize.
+            let length = value as usize;
+            if length as u64 != value {
+                return Err(Error::TooLarge);
+            }
+            (length, n)
         };
-        if len > rest.len() {
+        let payload = &tail[n..];
+        if len > payload.len() {
             return Err(Error::Truncated);
         }
-        let end = start + header + len;
+        let end = start + 2 + n + len;
         self.pos = end;
-        Ok(Tlv { tag, content: &rest[..len], raw: &self.data[start..end] })
+        Ok(Tlv { tag, content: &payload[..len], raw: &rest[..2 + n + len] })
     }
+// END der/src/der.rt
 
     /// Reads the next element and requires this tag.
     pub fn expect(&mut self, tag: u8) -> Result<Tlv<'a>> {
@@ -292,3 +308,7 @@ pub fn bit_string_bytes(content: &[u8]) -> Result<&[u8]> {
         _ => Err(Error::BadBitString),
     }
 }
+
+#[cfg(test)]
+#[path = "proved.rs"]
+mod proved;

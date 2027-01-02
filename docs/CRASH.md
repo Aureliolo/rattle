@@ -2,7 +2,7 @@
 
 A Rattle contract speaks of the system calls that a program makes. It doesn't say what stays on the disk if the power fails. `rattle/logic/linux/disk` is a model of that, for files and folders on Linux. This page says what the model assumes, what is proved in it, and what is only tested.
 
-No contract, verdict or theorem of the compiler uses the model. The programs in it are transcripts: their calls were written out by hand from the Rust in `stack/`. So these are proofs about the transcripts, and not about the Rust source.
+The contract of one program uses the model: [`replace/crash_safe`](../rattle/tests/programs/replace/crash_safe), so what it claims is about its own system calls (P12 and P13). The programs of `stack/` in the model are transcripts: their calls were written out by hand from the Rust. So those are proofs about the transcripts, and not about the Rust source. No theorem of the compiler itself rests on the model.
 
 ## The model
 
@@ -31,6 +31,7 @@ The model doesn't cover:
 - the name of the folder itself. A folder that was just made can be lost, with all that is in it, until the folder above it is flushed. Neither `stack/db` nor `stack/jobs` does that, so make the folder, and flush the one above, before the first `Ok` has to count;
 - a `write` or an `fsync` that fails, and any call but `close` that fails with EIO (the model has no answer then, so nothing is claimed);
 - the rename of a folder, or of a file from one folder to another (no answer either);
+- a file's mode and owner. `fchmod`, `fchown`, `fstat` and `newfstatat` change no name and no byte in the model, and flush nothing. So it doesn't say which mode a file has after a crash;
 - a file with two names, a file written by two programs, and calls of two threads that overlap, for the model takes the calls in the order of their answers;
 - bytes that go bad later.
 
@@ -51,6 +52,10 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 | P9 | `compact` is old or new, and new once it has returned. | `compact_is_old_or_new` in `programs/src/Log.antt` | A1 to A7 |
 | P10 | After a crash at any point of `append`, `replay` gives the records that were synced, or those and the new one, and doesn't refuse the file, if no torn body has the checksum of the record (`Detects`, below). That does not hold for most records of more than a few dozen bytes, so for a real record this is a chance of about 2^-32 per way of tearing, and not a proof. | `append_recovers` in `programs/src/Replay.antt` | A1 to A5 |
 | P11 | A record with a wrong checksum and anything after it is refused, and not cut. | `a_wrong_sum_before_more` and `damage_is_refused` in `programs/src/Replay.antt` | |
+| P12 | `replace/crash_safe`, a program: after a crash between any two of its calls, the file has its old bytes or all of the new ones, also if a `write` took only some of them. | `main`'s `always io`, by `power_safe` in its `proofs/Crash.antt` | A1 to A5, A7 |
+| P13 | Once that program has ended with status 0, the file has the new bytes after any later crash. | `main`'s `ensures io`, by `durable` in its `proofs/Crash.antt` | A1 to A7 |
+
+P12 and P13 are claims of a verdict, so they hold of the calls that the program makes, and no transcript stands between. They rest on two things that no call shows. What the paths mean is the hypothesis `IfPlaced` of both clauses: that `new` and `out` are two different names in one folder, that `.` is this folder, and that no folder is named `new` (`Places` in its `specs/Lib.antt`). A link in the place of one of them breaks it. And as in P1, the old file and its name are on the disk already, and `new` isn't the same file (`Holds`). The clauses say nothing after a call whose effect the model doesn't know, such as a `write` or an `fsync` that failed. `proofs/Checks.antt` shows that the model knows each call of a run that ends well, that P12 is false of the same calls without the `fsync` of the file, and P13 without that of the folder.
 
 P5 and P6 are about one call of `save`. That a `Database` calls it again after an error that came after the rename, even when its tables are unchanged, is not proved: it is T8.
 
@@ -80,7 +85,7 @@ On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs`
 | T1 | A process killed at 24 points while it commits: its tables are then the last ones that it reported, or those with one more row. | `stack/db/src/crash_tests.rs` |
 | T2 | A process killed at 24 points while it adds jobs and compacts: no job that it reported is lost. | `a_kill_loses_no_job_that_was_added` in `stack/jobs/src/durable_tests.rs` |
 | T3 | A log cut at any byte of its last record, or with zeros behind it or in its last record, opens with the records before. | `a_torn_last_record_is_dropped_at_every_truncation`, `a_long_tail_of_zeros_is_cut_off` and `a_last_record_with_any_bytes_zero_is_cut` in `stack/jobs/src/durable_tests.rs` |
-| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place, and a `replay` that cuts too much or too little. | `tests/planted.py` |
+| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place, and a `replay` that cuts too much or too little. So is a model that answers for an `openat`, a `renameat2`, an `unlinkat` or a `newfstatat` from another folder or after EIO, or for one of the last three with a flag, and one in which a change of a file's mode flushes the file. | `tests/planted.py` |
 | T5 | A commit whose folder can't be flushed is an error. | `a_commit_whose_folder_cant_be_flushed_is_an_error` in `stack/db/src/crash_tests.rs` |
 | T6 | After a flush that fails, or the rename in `compact`, a queue answers no more calls. POSIX lets a rename that ends in EIO have changed the name all the same. | `a_failed_flush_ends_the_queue` in `stack/jobs/src/durable_tests.rs` |
 | T7 | A damaged last record is cut and reported, and one before others is refused. | `a_damaged_last_record_is_cut_and_reported` and `a_damaged_length_before_other_records_is_refused` in `stack/jobs/src/durable_tests.rs` |
@@ -95,6 +100,7 @@ From the repository, with `antt` in `PATH` and the bootstrap's `build/call-table
 ```
 antt check --no-cache rattle/logic/linux/disk/programs/src
 python3 rattle/logic/linux/disk/tests/planted.py model
+python3 rattle/logic/linux/disk/tests/planted.py here
 stack/test.sh db jobs
 ```
 

@@ -27,6 +27,7 @@
 //! | `schedule` | the key schedule, traffic keys, `finished_key`, key update and the transcript hash |
 //! | `record` | `Sealer` and `Opener`: protecting and opening records |
 //! | `connection` | `ServerConnection`: the server side of a handshake and of the data after it, as bytes in and bytes out |
+//! | `quic` | `ServerHandshake` gives QUIC handshake bytes and traffic secrets by encryption level (RFC 9001) |
 //! | `client` | `ClientConnection`: the client side of a handshake and of the data after it, with a `CertVerifier` that the caller must pass in; no certificate checking of its own |
 //! | `negotiate` | what a server answers to a `ClientHello`: the choice, a retry or a refusal with its alert |
 //! | `stream` | `TlsStream`: `ClientConnection` over a socket as `Read + Write`: the handshake, `close_notify` on close, an end of the socket without one an error, a deadline for the socket |
@@ -47,6 +48,7 @@ pub mod handshake;
 pub mod negotiate;
 pub mod pem;
 pub mod plaintext;
+pub mod quic;
 pub mod reader;
 pub mod record;
 pub mod recordlayer;
@@ -73,6 +75,8 @@ mod client_tests;
 mod stream_tests;
 #[cfg(test)]
 mod connection_tests;
+#[cfg(test)]
+mod quic_tests;
 #[cfg(test)]
 mod negotiate_hellos;
 #[cfg(test)]
