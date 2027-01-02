@@ -1,0 +1,13 @@
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "program",
+    deps = [
+        "@larger//larger",
+        "@largest//largest",
+        "@rattle//library/std",
+    ],
+)

@@ -97,7 +97,7 @@ The rules that `pack` and the index apply, so that you meet them here and not la
 - **The other keys of a crate** are `deps`, `test_deps`, `axioms`, `const_eval` (`prove` accepts it, and does it for every crate), `sliced`, `unproved`, `unproved_tests` and the limits on memory and threads. Any other key is an error. A package cannot have foreign code (`cc_deps`, `rust_deps`).
 - **A library and a program in one crate**, `src/lib.rt` and `src/main.rt`, as in Cargo: `cargo rattle` reads it as the library `tiny` and the program `tiny_main` above it, which names `tiny` and reads the same `src/`. Everything that you do on the package works on both: `check`, `build`, `run`, `prove` and `status`. The program is `target/debug/tiny_main`, and `--bin tiny` or `--bin tiny_main` picks it. The `specs/`, `lemmas/` and `proofs/` of the folder are the library's. `prove` proves the program with the default tactic and without them, so a program that needs contracts or proofs of its own, or that declares the library's modules again with `mod`, gets a crate of its own (its own `path`, with `tiny` in `deps`). A package that others use is used by its library; its program is not built for them. **Bazel reads such a package differently:** its rules make one `rattle_library` from `src/lib.rt` and leave `src/main.rt` as a file that nothing compiles, so a Bazel proof of the package does not cover the program, and `cargo rattle prove` does.
 - **At most 32 MiB** as an archive.
-- **No other package yet**: see [below](#what-is-not-there-yet).
+- **Other packages** go in `requires`, as in `"requires": {"hex": {"version": "0.1.0", "from": "github.com/rattlery/seeds/hex"}}`, and a crate names their crates in `deps`. A program that builds with Bazel lists `hex` with the same `from`.
 
 Pack it, from inside the folder:
 
@@ -316,7 +316,6 @@ $ cargo rattle uninstall NAME
 |---|---|
 | `doc` | Not a command. The [`docs` command](../docs/README.md) writes API pages |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
-| A package that needs another package | `cargo rattle build` takes it if `packages` of your `Rattle.json` lists both. `publish` and `crates.bzl` refuse a manifest with `requires`, or a `deps` entry that names a crate of another package, so it can't be published or built with Bazel |
 | An index of our own | This project runs no index. `add NAME`, `search` and `update` read an index that you choose (`--index maraca`, run by others); `publish` and `yank` write for `rattle-foundation/crates-index`, which does not exist yet, and say so. |
 | `review` | Planned in the RFC for packages, not a command |
 | Lock file in the build | `cargo rattle build` compares with `Rattle.lock.json` only with `--locked`. A build with Bazel never reads it |

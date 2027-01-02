@@ -6,6 +6,9 @@
 A package is a folder with a `Rattle.json` and its crates' sources, and nothing in it runs when Bazel reads it. Each of
 its crates becomes a `rattle_library` as in this module, so it is proved like one. See rfcs/0000-packages.md.
 
+A package may require another by name, version and `from`. The program's `packages` has to list it, and only then may the
+package's crates depend on its crates.
+
 A package comes from a `path` (a folder), or from a `url` (a zip archive) and its `sha256`. The archive is unpacked only
 after the checksum matches, and then is read like a folder. It is a zip, since the tar reader of Bazel 9.3.1 makes hard links
 to files outside of it. And only the entries below one folder are taken, since both readers write outside of it for a name
@@ -34,6 +37,9 @@ _MOST_ADDRESS = 200
 # a BUILD file in it, as the archive can have one anywhere outside of the crates' folders.
 _ARCHIVE = "crate-archive"
 
+# Where the archive of a required package is unpacked for a moment, to read which crates it has.
+_OTHER = "crate-required"
+
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 _DIGITS = "0123456789"
 _HEX = "0123456789abcdef"
@@ -59,9 +65,6 @@ _SETTINGS = {
     "unproved_tests": "list",
 }
 
-# The RFC has this, and no code reads it yet. So a manifest can't have it, rather than have it ignored.
-_LATER = ["requires"]
-
 _BUILD = """load("{rules}", "rattle_library")
 
 rattle_library(
@@ -73,8 +76,6 @@ def _check_keys(what, value, required, optional = []):
     if type(value) != "dict":
         fail("%s has to be an object, not %s" % (what, value))
     for key in value:
-        if key in _LATER:
-            fail("%s has `%s`, which cargo rattle does not support yet" % (what, key))
         if key not in required and key not in optional:
             fail("%s has an unknown key `%s`" % (what, key))
     for key in required:
@@ -201,54 +202,144 @@ def _quoted(what, text):
         fail("%s has to be text without quotes, backslashes and control characters, not %s" % (what, repr(text)))
     return '"%s"' % text
 
-def _dep(what, name, crates, library):
+def _dep(what, name, crates, library, required):
     _quoted(what, name)
     if name in crates:
         return "//" + name
     if name in library:
         return str(Label("//library/" + name))
-    fail("%s names `%s`, which is neither a crate of its package nor of Rattle's library" % (what, name))
+    found = required.get(name, [])
+    if not found:
+        fail("%s names `%s`, which is neither a crate of its package nor of Rattle's library, and no package in its `requires` has one of that name" % (what, name))
+    if len(found) > 1:
+        fail("%s names `%s`, which is a crate of %s, and a name has to mean one crate" % (what, name, " and of ".join([it[1] for it in found])))
+    return found[0][0]
 
-def _setting(what, key, value, crates, library):
+def _setting(what, key, value, crates, library, required):
     what = "`%s` of %s" % (key, what)
     if type(value) != _SETTINGS[key]:
         fail("%s has to be a%s, not %s" % (what, {"bool": " boolean", "int": " whole number", "list": " list"}[_SETTINGS[key]], repr(value)))
     if type(value) == "list":
         if key in ["deps", "test_deps"]:
-            value = [_dep(what, it, crates, library) for it in value]
+            value = [_dep(what, it, crates, library, required) for it in value]
         return "[%s]" % ", ".join([_quoted(what, it) for it in value])
     if type(value) == "int" and (value < 1 or value > _MOST):
         fail("%s has to be from 1 to %d, not %d" % (what, _MOST, value))
     return str(value)
 
-def _fetch(rctx):
+def _fetch(rctx, name, version, url, sha256, into):
     """The folder of a package that comes as an archive, which is unpacked after the checksum is right."""
-    what = "the package `%s`" % rctx.attr.package
-    file = _ARCHIVE + ".zip"
-    got = rctx.download(rctx.attr.url, file, sha256 = rctx.attr.sha256, allow_fail = True)
+    what = "the package `%s`" % name
+    file = into + ".zip"
+    got = rctx.download(url, file, sha256 = sha256, allow_fail = True)
     if not got.success:
-        fail("%s could not be downloaded from %s with the sha256 %s: %s" % (what, rctx.attr.url, rctx.attr.sha256, got.error))
+        fail("%s could not be downloaded from %s with the sha256 %s: %s" % (what, url, sha256, got.error))
     if got.size_bytes > _MOST_BYTES:
         fail("the archive of %s has %d bytes, and a package can have %d" % (what, got.size_bytes, _MOST_BYTES))
 
     # Only the entries below this folder are taken. That is also what keeps one named `../x` from landing outside.
-    folder = "%s-%s" % (rctx.attr.package, rctx.attr.version)
-    rctx.extract(file, _ARCHIVE, strip_prefix = folder, type = "zip")
+    rctx.extract(file, into, strip_prefix = "%s-%s" % (name, version), type = "zip")
     rctx.delete(file)
-    rctx.file("REPO.bazel", 'ignore_directories(["%s"])\n' % _ARCHIVE)
-    return rctx.path(_ARCHIVE)
+    return rctx.path(into)
+
+def _local(rctx, path):
+    return rctx.path(rctx.attr.program).dirname.get_child(path).realpath
+
+def _manifest(rctx, name, package):
+    """The manifest file of the package in the folder `package`, and what it says."""
+    if not package.get_child(_MANIFEST).exists:
+        fail("the package `%s` has no %s in %s" % (name, _MANIFEST, package))
+    file = _child(package, _MANIFEST)
+    return file, _read(rctx, file)
+
+def _meets(have, want):
+    """Whether version `have` is at least `want`, with its first number, or its first two if that is 0."""
+    have = [int(it) for it in have.split(".")]
+    want = [int(it) for it in want.split(".")]
+    same = 1 if want[0] else 2
+    return have >= want and have[:same] == want[:same]
+
+def _other_manifest(rctx, name, package):
+    """The manifest of another package of the program, read from where its `packages` has it."""
+    if "url" in package:
+        folder = _fetch(rctx, name, package["version"], package["url"], package["sha256"], _OTHER)
+    else:
+        folder = _local(rctx, package["path"])
+    file, manifest = _manifest(rctx, name, folder)
+    if "url" in package:
+        rctx.delete(_OTHER)
+    return file, manifest
+
+def _crate_names(rctx, name, package):
+    """The crates of a required package."""
+    file, manifest = _other_manifest(rctx, name, package)
+    if type(manifest) != "dict" or type(manifest.get("crates")) != "dict":
+        fail("%s needs `crates`, an object" % file)
+    return manifest["crates"].keys()
+
+def _also_requires(rctx, packages, name, address):
+    """A package that requires `name` from another address than `address`, with that address."""
+    for other, package in packages.items():
+        if other in [name, rctx.attr.package]:
+            continue
+        file, manifest = _other_manifest(rctx, other, package)
+        requires = manifest.get("requires") if type(manifest) == "dict" else None
+        want = requires.get(name) if type(requires) == "dict" else None
+        if type(want) == "dict" and "from" in want:
+            _check_from("`requires` of %s on `%s`" % (file, name), want["from"])
+            if want["from"] != address:
+                return other, want["from"]
+    return None
+
+def _required(rctx, file, requires):
+    """The crates that `requires` of the manifest `file` allows, each with its label and what to call its package."""
+    if type(requires) != "dict":
+        fail("`requires` of %s has to be an object" % file)
+    if not requires:
+        return {}
+    packages = _read(rctx, rctx.attr.program)["packages"]
+
+    # The extension's repositories differ only in the names that it gave them. A canonical label can't be taken by
+    # a module that the rattle module depends on, as `@NAME` would be.
+    prefix = rctx.name.removesuffix(rctx.attr.package)
+    crates = {}
+    for name, want in requires.items():
+        what = "`requires` of %s on `%s`" % (file, name)
+        if type(want) != "dict":
+            fail("%s has to be {\"version\": \"1.2.3\", \"from\": \"HOST/PATH\"}, not %s" % (what, repr(want)))
+        _check_keys(what, want, ["from", "version"])
+        _check_version(what, want["version"])
+        _check_from(what, want["from"])
+        if name == rctx.attr.package:
+            fail("%s names the package itself" % what)
+        entry = "\"%s\": {\"version\": \"%s\", \"from\": \"%s\"" % (name, want["version"], want["from"])
+        if name not in packages:
+            fail("%s needs it in `packages` of %s. Add %s} there, and in it its `url` and `sha256`, or its `path`" % (what, rctx.attr.program, entry))
+        have = packages[name]
+        if not _meets(have["version"], want["version"]):
+            numbers = want["version"].split(".")
+            below = "%d.0.0" % (int(numbers[0]) + 1) if int(numbers[0]) else "0.%d.0" % (int(numbers[1]) + 1)
+            fail("%s asks for %s or later, below %s, and `packages` of %s has %s" % (what, want["version"], below, rctx.attr.program, have["version"]))
+        if "from" not in have:
+            fail("%s asks for it from %s. Add \"from\": \"%s\" to its entry in `packages` of %s" % (what, want["from"], want["from"], rctx.attr.program))
+        if have["from"] != want["from"]:
+            other = _also_requires(rctx, packages, name, want["from"])
+            if other:
+                fail("the package `%s` requires `%s` from %s, and the package `%s` requires it from %s. Those are two projects, and a program has one package of a name, so only their authors can change this" % (rctx.attr.package, name, want["from"], other[0], other[1]))
+            fail("%s asks for it from %s, and `packages` of %s has it from %s, which is another project" % (what, want["from"], rctx.attr.program, have["from"]))
+        for crate in _crate_names(rctx, name, have):
+            crates.setdefault(crate, []).append(("@@%s%s//%s" % (prefix, name, crate), "the required package `%s`" % name))
+    return crates
 
 def _package_impl(rctx):
     if rctx.attr.url:
-        package = _fetch(rctx)
+        package = _fetch(rctx, rctx.attr.package, rctx.attr.version, rctx.attr.url, rctx.attr.sha256, _ARCHIVE)
+        rctx.file("REPO.bazel", 'ignore_directories(["%s"])\n' % _ARCHIVE)
     else:
-        package = rctx.path(rctx.attr.program).dirname.get_child(rctx.attr.path).realpath
-    if not package.get_child(_MANIFEST).exists:
-        fail("the package `%s` has no %s in %s" % (rctx.attr.package, _MANIFEST, package))
-    file = _child(package, _MANIFEST)
-    manifest = _read(rctx, file)
+        package = _local(rctx, rctx.attr.path)
+    file, manifest = _manifest(rctx, rctx.attr.package, package)
 
-    _check_keys(str(file), manifest, ["crates", "name", "version"], ["rattle"])
+    _check_keys(str(file), manifest, ["crates", "name", "version"], ["rattle", "requires"])
     for key, expected in {"name": rctx.attr.package, "version": rctx.attr.version}.items():
         if manifest[key] != expected:
             fail("%s has the %s %s, but %s asks for %s" % (file, key, manifest[key], rctx.attr.program, expected))
@@ -257,6 +348,7 @@ def _package_impl(rctx):
     crates, library = manifest["crates"], _library(rctx)
     if type(crates) != "dict" or not crates:
         fail("`crates` of %s has to be an object with at least one crate" % file)
+    required = _required(rctx, file, manifest.get("requires", {}))
     crate_prefix = manifest["name"].replace("-", "_")
     for name, crate in crates.items():
         what = "the crate `%s` of %s" % (name, file)
@@ -276,7 +368,7 @@ def _package_impl(rctx):
 
         for path, source in _sources(_crate_folder(what, package, crate["path"])).items():
             rctx.symlink(source, name + "/" + path)
-        settings = {key: _setting(what, key, crate[key], crates, library) for key in sorted(crate) if key != "path"}
+        settings = {key: _setting(what, key, crate[key], crates, library, required) for key in sorted(crate) if key != "path"}
         lines = ["    %s = %s," % it for it in ({"name": _quoted(what, name)} | settings).items()]
         rctx.file(name + "/BUILD.bazel", _BUILD.format(attributes = "\n".join(lines), rules = Label(":rules.bzl")), executable = False)
 

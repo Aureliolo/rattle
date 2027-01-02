@@ -1399,9 +1399,9 @@ def read_manifest(text):
 def build_version(manifest, *, url, sha256, size, license, from_address=None, description=None, repository=None,
                    commit=None, folder=None, repository_id=None, imported=False):
     """The index line (bytes, with its newline) of one version. `manifest` is what the archive's Rattle.json says,
-    as crates.bzl reads it (its keys are name, version, crates and rattle, plus `requires`, which the RFC for
-    packages adds in its step 3). The rest is what the author gives. The line is checked by the validator's own
-    rules before it is returned, so that the builder cannot write a line that the validator refuses."""
+    as crates.bzl reads it (its keys are name, version, crates, rattle and `requires`). The rest is what the author
+    gives. The line is checked by the validator's own rules before it is returned, so that the builder cannot write a
+    line that the validator refuses."""
     if type(manifest) is not dict:
         raise refuse("manifest-form", "the manifest is not a JSON object")
     for key in manifest:

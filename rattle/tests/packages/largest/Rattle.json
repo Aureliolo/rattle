@@ -1,0 +1,8 @@
+{
+  "name": "largest",
+  "version": "0.1.0",
+  "requires": {"larger": {"version": "0.1.0", "from": "github.com/someone/larger"}},
+  "crates": {
+    "largest": {"path": ".", "deps": ["std", "larger"]}
+  }
+}

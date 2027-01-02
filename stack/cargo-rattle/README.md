@@ -972,9 +972,10 @@ the name against `reserved.txt` and, for a folder index, against the other names
 that the version is new, that you are an owner of an existing package, and that `from`
 matches any earlier version (with a note when `repository_id` changes or is omitted,
 since the bot holds that for a maintainer); that each `requires` exists and is not
-yanked (but a manifest with `requires`, or a `deps` entry naming a crate of another
-package, is refused for now: `crates.bzl` refuses both until step 3 of the RFC for
-packages, so no one could build the package with Bazel). What only the bot can check is left to
+yanked (a `requires` with a version and no `from`, and a `deps` or `test_deps` name
+that `crates.bzl` would refuse, are refused too, so no one publishes a version that
+Bazel can't build; a name that a required package shares with this one or with the
+library is noted). What only the bot can check is left to
 it, and `publish` says so: the contents of the zip beyond its names, a name's likeness
 to others when the index is an address, and what the URL serves for the bot. Neither
 `publish` nor the bot yet checks that an archive's files match the stated `commit`,

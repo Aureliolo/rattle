@@ -1,5 +1,6 @@
 {
   "packages": {
-    "larger": {"version": "0.1.0", "path": "larger"}
+    "larger": {"version": "0.1.0", "from": "github.com/someone/larger", "path": "larger"},
+    "largest": {"version": "0.1.0", "path": "largest"}
   }
 }
