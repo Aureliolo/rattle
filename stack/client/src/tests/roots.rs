@@ -1,0 +1,160 @@
+//! `roots`: loading trusted root certificates from PEM text, a file, or the system bundle.
+
+use crate::roots;
+use crypto::p256::SigningKey;
+use std::fs;
+use std::time::{SystemTime, UNIX_EPOCH};
+use x509::oid;
+
+fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    let n = content.len();
+    match n {
+        0..=0x7f => out.push(n as u8),
+        0x80..=0xff => out.extend([0x81, n as u8]),
+        _ => out.extend([0x82, (n >> 8) as u8, n as u8]),
+    }
+    out.extend_from_slice(content);
+    out
+}
+
+fn seq(items: &[&[u8]]) -> Vec<u8> {
+    tlv(0x30, &items.concat())
+}
+
+fn id(content: &[u8]) -> Vec<u8> {
+    tlv(0x06, content)
+}
+
+fn bits(unused: u8, bytes: &[u8]) -> Vec<u8> {
+    tlv(0x03, &[&[unused][..], bytes].concat())
+}
+
+fn extension(oid: &[u8], value: &[u8]) -> Vec<u8> {
+    seq(&[&id(oid), &tlv(0x01, &[0xFF]), &tlv(0x04, value)])
+}
+
+fn root_der(cn: &str, seed: u8) -> Vec<u8> {
+    let key = SigningKey::from_bytes(&[seed; 32]).unwrap();
+    let name = seq(&[&tlv(0x31, &seq(&[&id(oid::COMMON_NAME), &tlv(0x0C, cn.as_bytes())]))]);
+    let spki = seq(&[&seq(&[&id(oid::EC_PUBLIC_KEY), &id(oid::SECP256R1)]), &bits(0, &key.public_key())]);
+    let extensions = [
+        extension(oid::BASIC_CONSTRAINTS, &seq(&[&tlv(0x01, &[0xFF])])),
+        extension(oid::KEY_USAGE, &bits(2, &[0x04])),
+    ];
+    let list: Vec<&[u8]> = extensions.iter().map(Vec::as_slice).collect();
+    let alg = seq(&[&id(oid::ECDSA_WITH_SHA256)]);
+    let dates = seq(&[&tlv(0x17, b"250101000000Z"), &tlv(0x17, b"491231235959Z")]);
+    let tbs = seq(&[
+        &tlv(0xA0, &tlv(0x02, &[2])),
+        &tlv(0x02, &[1]),
+        &alg,
+        &name,
+        &dates,
+        &name,
+        &spki,
+        &tlv(0xA3, &seq(&list)),
+    ]);
+    let signature = key.sign(&tbs).to_der();
+    seq(&[&tbs, &alg, &bits(0, &signature)])
+}
+
+fn pem_of(der: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::new();
+    for chunk in der.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (at, &b)| n | u32::from(b) << (16 - 8 * at));
+        for at in 0..4 {
+            b64.push(if at <= chunk.len() { ALPHABET[(n >> (18 - 6 * at) & 63) as usize] as char } else { '=' });
+        }
+    }
+    let mut out = String::from("-----BEGIN CERTIFICATE-----\n");
+    for line in b64.as_bytes().chunks(64) {
+        out.push_str(std::str::from_utf8(line).unwrap());
+        out.push('\n');
+    }
+    out.push_str("-----END CERTIFICATE-----\n");
+    out
+}
+
+fn temp_dir(label: &str) -> std::path::PathBuf {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("rattle-client-roots-{label}-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn from_pem_loads_valid_certificates_and_skips_other_blocks() {
+    let first = root_der("Test Root One", 1);
+    let second = root_der("Test Root Two", 2);
+    let text = format!(
+        "# comment\n{}\n-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n{}",
+        pem_of(&first),
+        pem_of(&second)
+    );
+    let loaded = roots::from_pem(&text).unwrap();
+    assert_eq!(loaded.len(), 2);
+}
+
+#[test]
+fn from_pem_refuses_empty_missing_or_broken_certificates() {
+    for text in ["", "not a certificate\n", "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"] {
+        let err = roots::from_pem(text).unwrap_err();
+        assert!(err.starts_with("no certificate could be read from it"), "{err}");
+    }
+    let err = roots::from_pem("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n").unwrap_err();
+    assert!(err.contains("no certificate could be read") || err.contains("cannot be used"), "{err}");
+    let mut broken = root_der("Broken Root", 3);
+    broken.truncate(broken.len() - 3);
+    assert!(roots::from_pem(&pem_of(&broken)).is_err());
+}
+
+#[test]
+fn first_bundle_returns_first_existing_and_never_skips_a_broken_one() {
+    let dir = temp_dir("bundle");
+    let missing = dir.join("missing.crt");
+    let empty = dir.join("empty.crt");
+    let good = dir.join("good.crt");
+    fs::write(&empty, "").unwrap();
+    fs::write(&good, pem_of(&root_der("Good Root", 4))).unwrap();
+
+    // All missing: error.
+    let err = roots::first_bundle(&[&missing]).unwrap_err();
+    assert!(err.contains("no system root certificate bundle"), "{err}");
+
+    // Skips missing, succeeds on good.
+    let loaded = roots::first_bundle(&[&missing, &good]).unwrap();
+    assert_eq!(loaded.len(), 1);
+
+    // Stops at an empty existing file instead of falling through to a later valid bundle.
+    let err = roots::first_bundle(&[&missing, &empty, &good]).unwrap_err();
+    assert!(err.contains("invalid root bundle"), "{err}");
+
+    // Unreadable / missing path via from_file fails cleanly.
+    let err = roots::from_file(&missing).unwrap_err();
+    assert!(err.contains("cannot read root bundle"), "{err}");
+
+    // Oversized bundle is refused before UTF-8/PEM parsing.
+    let huge = dir.join("huge.crt");
+    fs::write(&huge, vec![b'a'; roots::MAX_BUNDLE_BYTES + 1]).unwrap();
+    let err = roots::from_file(&huge).unwrap_err();
+    assert!(err.contains("exceeds"), "{err}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn system_refuses_unsupported_platforms() {
+    let err = roots::system().unwrap_err();
+    assert!(err.contains("Linux only"), "{err}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore]
+fn system_loads_linux_bundle() {
+    let loaded = roots::system().expect("expected a usable system CA bundle on Linux");
+    assert!(!loaded.is_empty());
+}
