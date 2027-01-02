@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Server-sent events: the `text/event-stream` format (WHATWG HTML,
 //! section 9.2 "Server-sent events").
 //!
@@ -195,7 +198,8 @@ impl Parser {
             "event" => self.event = Some(value.to_string()),
             "id" if !value.contains('\0') => self.new_id = Some(value.to_string()),
             "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
-                self.retry = value.parse().ok();
+                // Digits alone fail to parse only when the number is too large: that asks for the longest wait.
+                self.retry = Some(value.parse().unwrap_or(u64::MAX));
             }
             _ => {}
         }

@@ -81,6 +81,8 @@ pub struct Source {
     attributes: Vec<Range<usize>>,
     clauses: Vec<Range<usize>>,
     pairs: Vec<usize>,
+    /// Whether some of it was not looked at, so that a variable or a declaration can be missing here.
+    pub is_partial: bool,
 }
 
 /// How deeply modules and impls are read inside one another.
@@ -113,15 +115,17 @@ impl Source {
             impls: Vec::new(),
             imports: Vec::new(),
             attributes: Vec::new(),
+            is_partial: Cell::new(false),
         };
         reader.items(0, lexed.tokens.len(), None, 0);
         reader.variables();
-        let Reader { decls, owners, binds, impls, imports, attributes, .. } = reader;
+        let Reader { decls, owners, binds, impls, imports, attributes, is_partial, .. } = reader;
         let places = |tokens: (usize, &usize)| lexed.tokens[tokens.0].start..lexed.tokens[*tokens.1].end;
         let clauses = clauses.iter().enumerate().filter(|(from, to)| from < to).map(places).collect();
         let lines = Lines::new(&text);
         let Lexed { tokens, comments, .. } = lexed;
-        Source { text, lines, tokens, comments, decls, binds, owners, impls, imports, attributes, clauses, pairs }
+        let is_partial = is_partial.get();
+        Source { text, lines, tokens, comments, decls, binds, owners, impls, imports, attributes, clauses, pairs, is_partial }
     }
 
     /// Whether a place is in a contract, a ghost or a `prove!`, which hold AnTT.
@@ -301,13 +305,16 @@ struct Reader<'a> {
     impls: Vec<Impl>,
     imports: Vec<Range<usize>>,
     attributes: Vec<Range<usize>>,
+    /// Whether there were too few steps, or the items lie deeper than `MAX_DEPTH`.
+    is_partial: Cell<bool>,
 }
 
 /// Looking ahead (for the end of a statement, of a pattern, of an arm) costs a step for each token it
 /// passes. Text like `let let let ...` or `=> => =>` makes each of its n words look ahead as far as the
 /// end of the file, which is n times n steps and keeps the server from answering for minutes. A file is
 /// given this much for each of its tokens, far more than any code that someone wrote needs. When it is
-/// spent, the rest of the file is read without looking ahead, and so has no variables.
+/// spent, the rest of the file is read without looking ahead, and so has no variables, and no name that the
+/// file has is renamed.
 const STEPS_PER_TOKEN: usize = 100;
 const STEPS_BASE: usize = 100_000;
 
@@ -319,6 +326,7 @@ impl<'a> Reader<'a> {
     fn spend(&self, n: usize) -> bool {
         let left = self.steps.get();
         self.steps.set(left.saturating_sub(n));
+        self.is_partial.set(self.is_partial.get() || left < n);
         left >= n
     }
 
@@ -424,6 +432,7 @@ impl<'a> Reader<'a> {
     /// Reads the items of `at..end`, which can also be statements.
     fn items(&mut self, mut at: usize, end: usize, owner: Owner, depth: usize) {
         if depth > MAX_DEPTH {
+            self.is_partial.set(self.is_partial.get() || at < end);
             return;
         }
         while at < end {

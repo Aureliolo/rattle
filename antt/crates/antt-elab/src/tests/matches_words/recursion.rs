@@ -73,6 +73,7 @@ pub(super) fn samples(s: &Terms) -> Vec<Sample> {
             bound_by_a_local_elim,
             has_no_argument: false,
             path_constructor: None,
+            only_variables: false,
             parted: None,
         };
     let of_a_sibling = |bound_by_a_local_elim: bool| Recursion::MatchNotStructural {
@@ -88,6 +89,7 @@ pub(super) fn samples(s: &Terms) -> Vec<Sample> {
         bound_by_a_local_elim,
         has_no_argument: false,
         path_constructor: None,
+        only_variables: false,
         parted: None,
     };
     let smaller = |barred_by: Option<Box<Call>>| Recursion::MatchNotStructural {
@@ -103,6 +105,7 @@ pub(super) fn samples(s: &Terms) -> Vec<Sample> {
         bound_by_a_local_elim: false,
         has_no_argument: false,
         path_constructor: None,
+        only_variables: false,
         parted: None,
     };
     let across = |from: u32, from_barred: Option<Bar>, to: u32, to_barred: Option<Bar>| Across {
@@ -181,6 +184,7 @@ pub(super) fn samples(s: &Terms) -> Vec<Sample> {
                 bound_by_a_local_elim: false,
                 has_no_argument: true,
                 path_constructor: None,
+                only_variables: false,
                 parted: None,
             },
         ),

@@ -11,6 +11,7 @@ document: LAYOUT
 # Remove an entry when the file, folder, or crate is removed.
 root:
   - .coderabbit.yaml
+  - .devcontainer
   - .gitattributes
   - .github
   - .gitignore
