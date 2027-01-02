@@ -3082,6 +3082,14 @@ for rel, old, new, module, test in (
     CONTROLS.append((rel, old, new, module, test))
 CONTROLS.append((CI + "compat_night.py", "if program == name and key in record:", "if key in record:",
                  "test_compat_night", "test_the_one_wrong_record_of_the_release_is_read_as_the_release_behaves_and_no_other"))
+# --- a workflow that is not YAML runs no job at all
+for rel, old, new, module, test in (
+        (".github/workflows/nightly-fuzz.yml", "        # with pipefail: what fuzz-sum answers is not hidden by tee\n        shell: bash\n",
+         "        shell: bash: what fuzz-sum answers is not hidden by tee\n",
+         "test_workflow_rules", "test_every_workflow_and_action_file_has_no_value_that_yaml_refuses"),
+        (CI + "workflow_rules.py", 'if ": " in value or value.endswith(":"):', 'if value.endswith(":"):',
+         "test_workflow_rules", "test_a_value_without_quotes_that_holds_a_colon_and_a_space_is_refused")):
+    CONTROLS.append((rel, old, new, module, test))
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]

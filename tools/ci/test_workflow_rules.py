@@ -380,6 +380,21 @@ class RequiredChecks(unittest.TestCase):
         self.assertEqual(steps.count("if: ${{ github.event_name == 'pull_request' }}"), 4)
 
 
+class Scalars(unittest.TestCase):
+    def test_every_workflow_and_action_file_has_no_value_that_yaml_refuses(self):
+        files = sorted((ROOT / ".github").glob("workflows/*.yml")) + sorted((ROOT / ".github").glob("actions/*/action.yml"))
+        self.assertTrue(files)
+        self.assertEqual([p for f in files for p in W.scalar_problems(f.name, f.read_text(encoding="utf-8"))], [])
+
+    def test_a_value_without_quotes_that_holds_a_colon_and_a_space_is_refused(self):
+        for bad in ("shell: bash: with pipefail", "      - name: tests: all of them", "  if: ${{ a && 'b: c' }}", "  name: ends:"):
+            self.assertEqual(len(W.scalar_problems("w", bad + "\n")), 1, bad)
+        for good in ('name: "tests: all"', "name: 'tests: all'", "shell: bash    # note: pipefail", "url: https://example.org/a",
+                     "  run: |\n    echo a: b\n    x: y: z", "      - run: >-\n          a: b: c\n        shell: bash", "# a: b: c",
+                     "on: { push: { branches: [main] } }", "  - { name: Linux x86-64, os: ubuntu-latest }"):
+            self.assertEqual(W.scalar_problems("w", good + "\n"), [], good)
+
+
 class CompilerCache(unittest.TestCase):
     """A compiler out of the cache is used only if main published its sum: the cache may hold an entry that a pull request stored."""
 

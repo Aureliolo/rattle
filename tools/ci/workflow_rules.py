@@ -291,6 +291,30 @@ def action_problems(name, text):
     return out
 
 
+def scalar_problems(name, text):
+    """A value without quotes that holds `: ` (or ends in `:`) is not YAML: GitHub refuses the whole file and runs none of its jobs.
+
+    There is no YAML parser here, so this reads line by line and passes over the bodies of `|` and `>`."""
+    out, block = [], None
+    for n, line in enumerate(text.splitlines(), 1):
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None:
+            if not line.strip() or indent > block:
+                continue
+            block = None
+        m = re.match(r"""^( *(?:- +)*)(?:(?!- )[^\s#'"\[{][^:#]*|"[^"]*"|'[^']*'):(?: +|$)(.*)$""", line)
+        if not m:
+            continue
+        value = m.group(2).strip()
+        if re.match(r"[|>][-+0-9]*(\s+#.*)?$", value):
+            block = len(m.group(1))
+        elif value and value[0] not in "'\"[{&*#!":
+            value = re.split(r"\s#", value)[0]
+            if ": " in value or value.endswith(":"):
+                out.append(f"{name}:{n}: a value without quotes holds `: `, which is not YAML")
+    return out
+
+
 def main(argv):
     if argv in (["-h"], ["--help"]):
         print(__doc__.strip())
@@ -303,9 +327,10 @@ def main(argv):
     actions = [] if argv else sorted((ROOT / ".github/actions").glob("*/action.yml"))
     bad = []
     for f in files:
-        bad += problems(f.name, f.read_text(encoding="utf-8"))
+        bad += problems(f.name, f.read_text(encoding="utf-8")) + scalar_problems(f.name, f.read_text(encoding="utf-8"))
     for f in actions:
         bad += action_problems(f"actions/{f.parent.name}", f.read_text(encoding="utf-8"))
+        bad += scalar_problems(f"actions/{f.parent.name}", f.read_text(encoding="utf-8"))
     files = files + actions
     for line in bad:
         print(f"::error::{line}", file=sys.stderr)
