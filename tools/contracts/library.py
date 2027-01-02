@@ -19,8 +19,8 @@ The files are parsed, and names are resolved through modules and `use`, so a fun
 only if a path from outside the crate leads to it, or to its type. What a macro writes is read
 where the macro is defined, once, whatever number of copies it makes.
 
-Left out are the parts that no program is meant to call, and the Rust dialect's comparisons, which have no laws
-that a clause could rest on (`core/src/lang/rust.rt`).
+Only the parts that no program is meant to call are left out. The Rust dialect's comparisons have no laws,
+but the same modules also contain operations with specifiable results, so record exceptions per function.
 
 A trait's method is listed at the trait. An impl's method takes its clauses from there, so it is listed
 only where they rest on a `ghost` member that the impl leaves at a default that holds of anything, as an
@@ -55,8 +55,6 @@ TABLE = os.path.join(HERE, "LIBRARY.md")
 CRATES = ("core", "alloc", "std", "access", "arena", "bump", "global", "heap", "os")
 # Public by their path only: no program is meant to call these.
 INNER = ("core::intrinsics", "core::operations", "std::intrinsics", "os::intrinsics", "std::os::linux", "std::os::windows")
-# What the Rust dialect has in place of comparisons with laws. No clause can speak of what these give, on purpose.
-LOOSE = ("core::lang::rust", "alloc::lang::rust", "std::lang::rust")
 CLAUSES = {"requires", "ensures", "always", "canceled", "panics_only_if", "spec", "total_if", "ghost"}
 BEFORE_FN = {"const", "unsafe", "async", "extern", "default", "final", "safe"}
 OPEN, CLOSE = {"(": ")", "[": "]", "{": "}"}, {")", "]", "}"}
@@ -626,7 +624,7 @@ class Library:
         rows = []
         for module in self.modules:
             path = "::".join(module.path)
-            if not any(path == inner or path.startswith(inner + "::") for inner in INNER + LOOSE):
+            if not any(path == inner or path.startswith(inner + "::") for inner in INNER):
                 rows += [row for item in module.items for row in self.rows_of(module, item, path)]
         return rows
 
