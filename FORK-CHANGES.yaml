@@ -1413,7 +1413,7 @@ files:
   - {"path": "rattle/bootstrap/README.md", "change": "edited", "why": "When the image is kept, the switch that turns it on, and the line that says so (#456)"}
   - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`object -O3 --target x86_64-windows` makes its workers for Windows (#294); on Windows, the error that says O3 has no room for its tables says what to do there (#313)"}
   - {"path": "rattle/tools/format/src/lib.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
-  - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
+  - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe; a byte order mark at the start of a file is taken and kept (#1634)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
   - {"path": "rattle/library/alloc/specs/Retaining.antt", "change": "edited", "why": "Describe the comparisons and writes of Vec::dedup_by (#17)"}
@@ -2377,3 +2377,4 @@ files:
   - {"path": "antt/mathlib/tools/run.sh", "change": "edited", "why": "Say that `library` checks `mlkem` too (#129)"}
   - {"path": "antt/mathlib/DETAILS.md", "change": "edited", "why": "Say that `library` checks `mlkem` too (#129)"}
   - {"path": "rattle/tests/programs/README.md", "change": "edited", "why": "A row for `replace/crash_safe`, and what its claim leaves out (#129)"}
+  - {"path": "rattle/tools/format/README.md", "change": "edited", "why": "A byte order mark is no known limit any more (#1634)"}

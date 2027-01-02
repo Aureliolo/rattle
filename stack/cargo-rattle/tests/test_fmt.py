@@ -552,6 +552,29 @@ class RealFormatter(unittest.TestCase):
             piped = self.cargo(tmp, "--stdin", data=messy)
             self.assertEqual((piped.returncode, piped.stdout), (0, neat), piped.stderr)
 
+    def test_a_byte_order_mark_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mark = b"\xef\xbb\xbf"
+            messy = b"fn  main( ){\n  let x  = 1 ;\n}\n"
+            (tmp / "plain.rt").write_bytes(messy)
+            (tmp / "mark.rt").write_bytes(mark + messy)
+            (tmp / "two.rt").write_bytes(mark + mark + messy)
+            done = self.cargo(tmp, "--check", "mark.rt")
+            self.assertEqual((done.returncode, done.stdout.split()), (1, [b"mark.rt"]), done.stderr)
+            done = self.cargo(tmp, "plain.rt", "mark.rt")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            neat = (tmp / "plain.rt").read_bytes()
+            self.assertEqual((tmp / "mark.rt").read_bytes(), mark + neat)
+            again = self.cargo(tmp, "--check", "mark.rt")
+            self.assertEqual((again.returncode, again.stdout, again.stderr), (0, b"", b""))
+            piped = self.cargo(tmp, "--stdin", data=mark + messy)
+            self.assertEqual((piped.returncode, piped.stdout), (0, mark + neat), piped.stderr)
+            # rustc and the compiler take one mark and refuse a second one.
+            done = self.cargo(tmp, "two.rt")
+            self.assertEqual(done.returncode, 1)
+            self.assertEqual((tmp / "two.rt").read_bytes(), mark + mark + messy)
+
 
 def cargo_rattle_path():
     from test_cargo_rattle import SCRIPT
