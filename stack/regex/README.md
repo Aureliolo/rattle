@@ -5,6 +5,8 @@ Regular expressions. A search takes time linear in the text, whatever the patter
 Written by Farouk Umar (Apache License 2.0). The repository's NOTICE says where it comes from.
 
 ```rust
+use regex::Regex;
+
 let version = Regex::new("v[0-9]+(?:[.][0-9]+)*")?;
 let text = "since v1.20, June";
 let found = version.find(text).unwrap();
