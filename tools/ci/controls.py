@@ -3146,6 +3146,19 @@ def apply(base, rel, old, new):
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+# A red night with random input opens an issue, and the issue holds no finding.
+CONTROLS += [
+    (CI + "lanes.py", "    if number is not None:\n        must(\"could not comment on the issue\", gh(\"issue\", \"comment\", str(number), \"--repo\", repo, \"--body\", text,",
+     "    if False:\n        must(\"could not comment on the issue\", gh(\"issue\", \"comment\", str(number), \"--repo\", repo, \"--body\", text,",
+     "test_lanes", "test_an_open_issue_gets_a_comment_and_no_second_issue"),
+    (".github/workflows/nightly-fuzz.yml", "needs: [gate, fuzz-linux, fuzz-windows, fuzz-main, summary, summary-main]\n    if: ${{ always() && github.ref",
+     "needs: [gate, summary]\n    if: ${{ always() && github.ref", "test_lanes", "test_every_job_of_a_night_is_one_that_the_alert_waits_for"),
+    (".github/workflows/nightly-stack-fuzz.yml", '*" failure "*) ;;', '*" never "*) ;;',
+     "test_lanes", "test_the_alert_speaks_for_a_failed_night_and_not_for_one_that_gave_way"),
+    (".github/workflows/nightly-packages.yml", "always() && github.ref == 'refs/heads/main' && github.event_name", "always() && github.event_name",
+     "test_lanes", "test_the_alert_runs_for_main_only_and_never_closes_or_passes_a_finding"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [

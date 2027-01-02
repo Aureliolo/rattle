@@ -456,7 +456,7 @@ maintainers. Signing the zip, and a release page that takes its Windows file fro
 package at a time (below). `platforms.yml`
 (AnTT on Linux arm64, macOS and Windows, and the tests of `stack/` and of `cargo-rattle` on macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
 a pull request only if it changes their own files. A red lane that counts opens or updates one issue, titled `CI lane red: NAME`,
-with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The builds of AnTT on Windows are
+with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The nights with random input (`nightly-fuzz`, `nightly-stack-fuzz`, `nightly-packages`) open or update such an issue too, but it names only the run and the failed jobs, never a program, seed or finding, and a maintainer closes it: a later green run tries other input. The builds of AnTT on Windows are
 experimental and open no issue; the tests of `stack/` and `cargo-rattle` there do. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
 
 The job `variants` runs the groups of the library's variants that `rattle/tests/programs/variants.sh` does not run by

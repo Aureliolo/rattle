@@ -7,6 +7,7 @@
     python3 tools/ci/lanes.py busy --repo OWNER/REPO --workflow ci.yml --prefix rattle/ --prefix antt/ [--github-output FILE]
     python3 tools/ci/lanes.py since --repo OWNER/REPO --workflow ci.yml
     python3 tools/ci/lanes.py report --repo OWNER/REPO --title TEXT --state red|green --url RUN_URL --sha SHA
+    python3 tools/ci/lanes.py report-private --repo OWNER/REPO --title TEXT --url RUN_URL --sha SHA --run-id ID
 
 `changed` prints `changed=true` unless the newest successful run of the workflow on `main` was made for exactly this commit.
 A lane that was never green, or a question GitHub cannot answer, counts as changed: the lane then runs, never the other way.
@@ -23,6 +24,11 @@ prefixes, or a run names no pull request (a branch of this repository without on
 adds a comment to the one that is open. Green: it comments and closes it. It never opens a second issue, never
 touches an issue with another title, and writes nothing but those comments. The token is the workflow's own
 (`GH_TOKEN`), with `issues: write` on the one job that runs this.
+
+`report-private` is for the nights that look for faults with random input (nightly-fuzz, nightly-stack-fuzz,
+nightly-packages). What such a night finds may be a security hole (SECURITY.md), so the issue names the run and the jobs
+that failed (the shard) and nothing else: no program, seed, input, output or finding. It only opens or comments: a later
+green run tries other input and says nothing about this one, so a maintainer closes the issue.
 
 Only the standard library and the `gh` program (preinstalled on GitHub's runners).
 """
@@ -129,6 +135,32 @@ def report(repo, title, state, url, sha, runner=subprocess.run):
     return f"closed issue {number}"
 
 
+def failed_jobs(repo, run_id, runner=subprocess.run):
+    """The names of the jobs of this run that did not pass, or None if GitHub does not say. The names are the workflow's own."""
+    code, out, _ = gh("api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", "--paginate",
+                      "--jq", '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .name',
+                      runner=runner)
+    return [line for line in out.splitlines() if line] if code == 0 else None
+
+
+def report_private(repo, title, url, sha, run_id, runner=subprocess.run):
+    """A red night whose findings stay out of public text. Returns what it did, as a sentence."""
+    number = find_issue(repo, title, runner)
+    jobs = failed_jobs(repo, run_id, runner)
+    where = "Failed: " + "; ".join(jobs) if jobs else "The run says which job."
+    text = f"Red on {sha[:12]}: {url}\n\n{where}"
+    if number is not None:
+        must("could not comment on the issue", gh("issue", "comment", str(number), "--repo", repo, "--body", text, runner=runner))
+        return f"commented on issue {number}"
+    body = (f"{text}\n\nMaintainers look at it in private (SECURITY.md). Please post no program, seed, input or output here. "
+            "A later green run tries other input, so it does not close this issue: a maintainer does.")
+    gh("label", "create", LABEL, "--repo", repo, "--color", "B60205", "--description", "A lane that runs by itself is red", runner=runner)
+    code, out, err = gh("issue", "create", "--repo", repo, "--title", title, "--label", LABEL, "--body", body, runner=runner)
+    if code != 0:
+        raise RuntimeError("could not open the issue: " + err[-300:])
+    return f"opened {out.strip()}"
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -151,6 +183,12 @@ def main(argv):
     r.add_argument("--state", required=True, choices=["red", "green"])
     r.add_argument("--url", required=True)
     r.add_argument("--sha", required=True)
+    p = sub.add_parser("report-private")
+    p.add_argument("--repo", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--url", required=True)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--run-id", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "changed":
         yes = changed(a.repo, a.workflow, a.sha)
@@ -171,6 +209,9 @@ def main(argv):
         if a.github_output:
             with open(a.github_output, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
+        return 0
+    if a.cmd == "report-private":
+        print(report_private(a.repo, a.title, a.url, a.sha, a.run_id))
         return 0
     print(report(a.repo, a.title, a.state, a.url, a.sha))
     return 0
