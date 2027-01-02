@@ -366,6 +366,9 @@ jobs:
         run: cargo build --locked --release -p antt -p antt-core
       - name: Check the standard library
         run: ./target/release/antt check lib
+      - name: The proved kernel rechecks each library under antt/lib
+        working-directory: .
+        run: bash .github/scripts/recheck_proved.sh antt/target/release/antt antt/target/release/antt-core --antt-lib
       - name: The reference mounts are what the compiler's source generates
         run: bash ../rattle/reference/mounts/generate.sh --check
       - name: The generated syntax types check
