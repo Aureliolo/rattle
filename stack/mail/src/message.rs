@@ -560,20 +560,48 @@ fn angle_addr_start(value: &str) -> Option<usize> {
 /// 3.6.4 asks for a unique one).
 fn default_message_id(from: &str) -> String {
     static COUNT: AtomicU64 = AtomicU64::new(0);
-    // Extract the addr-spec from `From`: everything inside <...>, or the
-    // whole value if there are no angle brackets. The closing `>` is
-    // searched after the `<`, so a reversed pair cannot panic the slice.
-    let addr = match from.find('<') {
-        Some(start) => match from[start + 1..].find('>') {
-            Some(end) => &from[start + 1..start + 1 + end],
-            None => &from[start + 1..],
-        },
-        None => from,
-    };
-    let domain = addr.rsplit_once('@').map_or("localhost", |(_, domain)| domain);
+    let domain = domain_of(from);
     let time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     format!("<{time:x}.{:x}.{count:x}@{domain}>", std::process::id())
+}
+
+/// The domain of the one address in `value`, or `localhost` when there is none.
+/// An `@` or a `<` in a quoted name or a comment is text, and so is a word
+/// after the domain.
+fn domain_of(value: &str) -> String {
+    // `value` without its quoted strings, and with a space for each comment.
+    let mut plain = String::with_capacity(value.len());
+    let (mut quoted, mut comments) = (false, 0usize);
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quoted || comments > 0 => {
+                chars.next();
+            }
+            '"' if comments == 0 => quoted = !quoted,
+            _ if quoted => {}
+            '(' => comments += 1,
+            ')' => {
+                comments = comments.saturating_sub(1);
+                plain.push(' ');
+            }
+            _ if comments > 0 => {}
+            c => plain.push(c),
+        }
+    }
+    let address = plain.split_once('<').map_or(plain.as_str(), |(_, address)| address);
+    let after_at = address.rsplit_once('@').map_or("", |(_, domain)| domain);
+    let mut domain = String::new();
+    for word in after_at.split('>').next().unwrap_or("").split_whitespace() {
+        // A space may stand beside a dot, and in a literal such as `[192.0.2.1 ]`.
+        let open = domain.starts_with('[') && !domain.ends_with(']');
+        if !(domain.is_empty() || domain.ends_with('.') || word.starts_with('.') || open) {
+            break;
+        }
+        domain.push_str(word);
+    }
+    if domain.is_empty() { "localhost".to_string() } else { domain }
 }
 
 /// A MIME boundary that does not appear in any of `contents`: the
