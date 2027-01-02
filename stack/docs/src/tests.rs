@@ -595,3 +595,9 @@ fn the_program_ends_well_when_its_readers_have_gone() {
     assert!(work.join("out/index.html").exists());
     fs::remove_dir_all(&work).unwrap();
 }
+
+#[test]
+fn a_quote_in_a_char_does_not_end_it() {
+    let text = "pub fn quotes() {\n    let a = ['\\'','}'];\n    pub fn inner() {}\n}\npub fn after() {}\n";
+    assert_eq!(names(&source::parse(text).items), ["fn quotes", "fn after"]);
+}

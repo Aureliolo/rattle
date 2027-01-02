@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Notifications (`LISTEN`/`NOTIFY`), with no I/O: the SQL that asks for
 //! them, and the bounded queue that holds the ones a connection received.
 //!
@@ -106,14 +109,15 @@ pub fn notify(channel: &str, payload: &str) -> Result<String, Error> {
 }
 
 /// The first keyword of one SQL statement: the ASCII word at the start, after
-/// any whitespace and comments (`--` to the end of the line and `/* ... */`,
-/// which PostgreSQL nests). An identifier character (`0-9`, `_`, `$`) ends the
+/// any whitespace, empty statements (a bare `;`, which PostgreSQL skips) and
+/// comments (`--` to the end of the line and `/* ... */`, which PostgreSQL
+/// nests). An identifier character (`0-9`, `_`, `$`) ends the
 /// word, so `LISTEN2` is not the keyword `LISTEN`.
 fn first_keyword(sql: &str) -> &str {
     let bytes = sql.as_bytes();
     let mut i = 0;
     loop {
-        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0c) {
+        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c | b';') {
             i += 1;
         }
         if i + 1 < bytes.len() && bytes[i] == b'-' && bytes[i + 1] == b'-' {
