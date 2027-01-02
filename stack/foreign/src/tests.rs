@@ -64,6 +64,32 @@ mod platform {
 }
 
 #[cfg(windows)]
+mod certs {
+    use crate::certs::{Limits, system_stores};
+
+    #[test]
+    fn reads_windows_root_and_disallowed_stores_and_enforces_limits() {
+        let stores = system_stores(Limits {
+            max_certs: 1024,
+            max_cert_bytes: 64 * 1024,
+            max_total_bytes: 4 * 1024 * 1024,
+        })
+        .expect("Windows ROOT and Disallowed stores should open");
+        assert!(!stores.roots.is_empty(), "expected at least one certificate in Windows ROOT store");
+        assert!(stores.roots.iter().all(|c| !c.der.is_empty()));
+
+        // A zero certificate cap must refuse rather than silently truncating.
+        let err = system_stores(Limits {
+            max_certs: 0,
+            max_cert_bytes: 64 * 1024,
+            max_total_bytes: 4 * 1024 * 1024,
+        })
+        .unwrap_err();
+        assert!(err.contains("more than 0"), "{err}");
+    }
+}
+
+#[cfg(windows)]
 mod prng {
     use crate::prng::process_prng;
 

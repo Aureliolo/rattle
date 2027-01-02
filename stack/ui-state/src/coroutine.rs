@@ -27,6 +27,8 @@ struct Channel<M> {
     /// The inbox is gone, as when the task has finished: nothing reads a
     /// message any more.
     unread: bool,
+    /// The coroutine is gone, even if a callback still holds the inbox.
+    closed: bool,
     waker: Option<Waker>,
 }
 
@@ -71,11 +73,15 @@ impl<M> Future for Next<'_, M> {
     type Output = M;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<M> {
+        let waker = cx.waker().clone();
         let mut channel = self.inbox.channel.borrow_mut();
         match channel.queue.pop_front() {
             Some(message) => Poll::Ready(message),
             None => {
-                channel.waker = Some(cx.waker().clone());
+                // A retiring waker can call is_open or send.
+                let retired = channel.waker.replace(waker);
+                drop(channel);
+                drop(retired);
                 Poll::Pending
             }
         }
@@ -99,7 +105,7 @@ impl<M> Handle<M> {
     /// the message is given back. While the component keeps a coroutine
     /// whose task has finished, the message is taken and dropped.
     pub fn send(&self, message: M) -> Result<(), M> {
-        let Some(channel) = self.channel.upgrade() else {
+        let Some(channel) = self.channel.upgrade().filter(|channel| !channel.borrow().closed) else {
             return Err(message);
         };
         let waker = {
@@ -119,7 +125,7 @@ impl<M> Handle<M> {
 
     /// Whether the coroutine still exists.
     pub fn is_open(&self) -> bool {
-        self.channel.strong_count() > 0
+        self.channel.upgrade().is_some_and(|channel| !channel.borrow().closed)
     }
 }
 
@@ -162,7 +168,7 @@ impl<M: 'static, T: 'static> Coroutine<M, T> {
     /// Builds the task from its inbox and a writer. It first runs at the
     /// first `poll`.
     pub fn start<F: Future<Output = ()> + 'static>(body: impl FnOnce(Inbox<M>, Writer<T>) -> F) -> Self {
-        let channel = Rc::new(RefCell::new(Channel { queue: VecDeque::new(), unread: false, waker: None }));
+        let channel = Rc::new(RefCell::new(Channel { queue: VecDeque::new(), unread: false, closed: false, waker: None }));
         let writes = Rc::new(RefCell::new(VecDeque::new()));
         let inbox = Inbox { channel: Rc::clone(&channel) };
         let writer = Writer { writes: Rc::downgrade(&writes) };
@@ -215,10 +221,24 @@ impl<M, T> Coroutine<M, T> {
 
 impl<M, T> Drop for Coroutine<M, T> {
     fn drop(&mut self) {
+        /// Empties the channel last, also when the task's own `Drop` panics.
+        struct Empty<'a, M>(&'a RefCell<Channel<M>>);
+        impl<M> Drop for Empty<'_, M> {
+            fn drop(&mut self) {
+                let (queue, waker) = {
+                    let mut channel = self.0.borrow_mut();
+                    (std::mem::take(&mut channel.queue), channel.waker.take())
+                };
+                drop((queue, waker));
+            }
+        }
+
+        // Closed first, as the task's `Drop` can send. It can still read what waits.
+        self.channel.borrow_mut().closed = true;
+        let _empty = Empty(&self.channel);
         self.task = None;
         // Dropped with no borrow held: a value's own `Drop` may write or send.
         let writes = std::mem::take(&mut *self.writes.borrow_mut());
-        let queue = std::mem::take(&mut self.channel.borrow_mut().queue);
-        drop((writes, queue));
+        drop(writes);
     }
 }

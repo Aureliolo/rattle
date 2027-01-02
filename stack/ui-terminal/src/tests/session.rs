@@ -136,6 +136,32 @@ fn tab_goes_round_what_is_seen_and_tells_both_elements() {
     assert_eq!(session.focus(), Some(&vec![0]));
     press(&mut session, &["shift+Tab"]);
     assert_eq!(session.focus(), Some(&vec![3]));
+
+    // A field in a closed dialog neither takes autofocus nor keeps focus.
+    let dialog = |attrs: &[(&str, &str)]| {
+        let field = input(&[("autofocus", ""), ("data-on-input", "coupon")]);
+        el("div", &[], vec![el("dialog", attrs, vec![field])])
+    };
+    let mut session = start(vec![dialog(&[]), dialog(&[("open", "")])]);
+    press(&mut session, &["a"]);
+    session.send(1).expect("it settles");
+    press(&mut session, &["Tab", "b"]);
+    session.send(0).expect("it settles");
+    press(&mut session, &["c"]);
+    assert_eq!(session.state().log, ["coupon:input=b"]);
+    assert_eq!(session.focus(), None);
+
+    // A dialog that closes on blur cannot take the focus that was on its way.
+    let page = |open| el("div", &[], vec![
+        input(&[("autofocus", ""), ("data-on-blur", "page 1")]),
+        el("dialog", if open { &[("open", "")] } else { &[] }, vec![input(&[("data-on-input", "coupon")])]),
+    ]);
+    let mut s = start(vec![page(true), page(false)]);
+    press(&mut s, &["Tab", "z"]);
+    assert_eq!(s.state().log, ["page 1:blur"]);
+    assert_eq!(s.focus(), None);
+    s.set_focus(Some(vec![1, 0])).unwrap();
+    assert_eq!(s.focus(), None);
 }
 
 #[test]
@@ -203,13 +229,51 @@ fn a_form_checkbox_sends_its_state_and_another_its_value() {
 }
 
 #[test]
+fn tab_reaches_what_a_closed_details_shows() {
+    let button = |name: &str, index: &str| el("button", &[("data-on-click", name), ("tabindex", index)], vec![t(name)]);
+    let inner = el("details", &[], vec![el("summary", &[], vec![t("more")]), button("c", "0")]);
+    let outer = el("details", &[], vec![el("summary", &[], vec![t("some")]), button("b", "0"), inner, button("a", "1")]);
+    let mut session = one(vec![outer, button("d", "0")]);
+    press(&mut session, &["Tab", "Enter", "Tab", "Tab", "Enter", "Tab", "Tab", "Enter", "Tab", "Enter", "Tab"]);
+    assert_eq!(session.state().log, ["a:click", "b:click", "c:click", "d:click"]);
+    assert_eq!(session.focus(), Some(&vec![0, 3]));
+}
+
+#[test]
 fn a_disabled_control_takes_nothing() {
+    let more = el("details", &[], vec![el("button", &[("data-on-click", "b")], vec![t("Go")])]);
+    let mut session = one(vec![el("fieldset", &[("disabled", "")], vec![more])]);
+    press(&mut session, &["Tab", "Enter"]);
+    assert_eq!((session.state().log.len(), session.focus()), (0, None));
+
     let button = el("button", &[("data-on-click", "b"), ("data-on-mousedown", "b")], vec![t("Go")]);
     let mut session = one(vec![el("fieldset", &[("disabled", ""), ("style", "border: none")], vec![button])]);
     click(&mut session, 2, 0);
     press(&mut session, &["Tab", "Enter"]);
     assert!(session.state().log.is_empty());
     assert_eq!(session.focus(), None);
+
+    // A box in the first legend can turn the group back on.
+    let check = input(&[("type", "checkbox"), ("data-on-input", "gift")]);
+    let legend = el("legend", &[], vec![check, t("Gift wrap")]);
+    let note = input(&[("data-on-input", "note")]);
+    let mut session = one(vec![el("fieldset", &[("disabled", "")], vec![legend, note])]);
+    press(&mut session, &["Tab", " ", "Tab"]);
+    assert_eq!(session.state().log, ["gift:input=on"]);
+    assert_eq!(session.focus(), Some(&vec![0, 0, 0]));
+
+    // The group leaves its first legend and a link alone, but not a second legend.
+    let legend = |name| el("legend", &[], vec![el("button", &[("data-on-click", name)], vec![t(name)])]);
+    let help = el("a", &[("href", "/help"), ("data-on-click", "help")], vec![t("Help")]);
+    let mut s = one(vec![el("fieldset", &[("disabled", "")], vec![t(" "), legend("first"), legend("second"), help])]);
+    press(&mut s, &["Tab", "Enter", "Tab", "Enter"]);
+    assert_eq!(s.state().log, ["first:click", "help:click"]);
+
+    // A first legend does not help when an outer group is off.
+    let inner = el("fieldset", &[("disabled", "")], vec![legend("b")]);
+    let mut s = one(vec![el("fieldset", &[("disabled", "")], vec![inner])]);
+    press(&mut s, &["Tab", "Enter"]);
+    assert_eq!((s.state().log.len(), s.focus()), (0, None));
 }
 
 #[test]
@@ -250,6 +314,148 @@ fn a_label_clicks_its_control() {
 }
 
 #[test]
+fn a_label_clicks_a_control_that_is_hidden() {
+    let check = || input(&[("type", "checkbox"), ("id", "c"), ("hidden", ""), ("data-on-input", "agree")]);
+    let mut around = one(vec![el("label", &[], vec![check(), t("Yes")])]);
+    click(&mut around, 1, 0);
+    assert_eq!(around.state().log, ["agree:input=on"]);
+    assert_eq!(around.focus(), None);
+    let mut apart = one(vec![check(), el("label", &[("for", "c")], vec![t("Yes")])]);
+    click(&mut apart, 1, 0);
+    assert_eq!(apart.state().log, ["agree:input=on"]);
+}
+
+#[test]
+fn a_field_that_is_hidden_is_told_that_it_lost_the_focus() {
+    let page = |open: bool, change: &str| {
+        let shown: &[(&str, &str)] = if open { &[] } else { &[("hidden", "")] };
+        let names = [("data-on-change", change), ("data-on-blur", "x"), ("data-on-focusout", "x")];
+        let field = input(&[&[("autofocus", "")], &names[..]].concat());
+        el("form", &[("data-on-submit", "form")], vec![el("div", shown, vec![field]), input(&[("data-on-input", "y")])])
+    };
+    // A message of the app hides it.
+    let mut s = start(vec![page(true, "x"), page(false, "x")]);
+    press(&mut s, &["a"]);
+    s.send(1).expect("it settles");
+    assert_eq!(s.state().log, ["x:change=a", "x:blur", "x:focusout"]);
+    assert_eq!(s.focus(), None);
+    // The change does, on the way to the next field and before the form is sent.
+    let closes = || start(vec![page(true, "page 1"), page(false, "page 1")]);
+    let mut next = closes();
+    press(&mut next, &["a", "Tab", "b"]);
+    assert_eq!(next.state().log, ["page 1:change=a", "x:blur", "x:focusout", "y:input=b"]);
+    let mut sent = closes();
+    press(&mut sent, &["a", "Enter"]);
+    assert_eq!(sent.state().log, ["page 1:change=a", "form:submit", "x:blur", "x:focusout"]);
+    assert_eq!(sent.focus(), None);
+}
+
+#[test]
+fn a_field_hidden_on_its_way_to_the_focus_is_not_left_with_it() {
+    let page = |hidden: bool, blur: &str, focus: &str| {
+        let names = [("data-on-focus", focus), ("data-on-blur", "y")];
+        let field = input(&[&names[..], if hidden { &[("hidden", "")] } else { &[] }].concat());
+        el("div", &[], vec![input(&[("autofocus", ""), ("data-on-blur", blur)]), field])
+    };
+    // The blur of the first field hides the second, which is then told nothing.
+    let mut s = start(vec![page(false, "page 1", "y"), page(true, "page 1", "y")]);
+    s.set_focus(Some(vec![1])).expect("it settles");
+    assert_eq!(s.state().log, ["page 1:blur"]);
+    // The second field hides itself.
+    let mut s = start(vec![page(false, "x", "page 1"), page(true, "x", "page 1")]);
+    s.set_focus(Some(vec![1])).expect("it settles");
+    assert_eq!(s.state().log, ["x:blur", "page 1:focus", "y:blur"]);
+    assert_eq!(s.focus(), None);
+}
+
+#[test]
+fn a_label_clicks_its_control_inside_a_link_and_on_an_anchor_with_no_address() {
+    let label = |tag: &str| {
+        let check = input(&[("type", "checkbox"), ("data-on-input", "agree")]);
+        el("label", &[], vec![el(tag, &[], vec![t("Yes")]), check])
+    };
+    let mut inside = one(vec![el("a", &[("href", "/terms")], vec![label("span")])]);
+    click(&mut inside, 1, 0);
+    assert_eq!(inside.state().log, ["agree:input=on"]);
+    let mut anchor = one(vec![label("a")]);
+    click(&mut anchor, 1, 0);
+    assert_eq!(anchor.state().log, ["agree:input=on"]);
+}
+
+#[test]
+fn a_hidden_field_does_not_take_the_focus_from_another() {
+    let mut s = one(vec![input(&[("autofocus", ""), ("data-on-blur", "a")]), input(&[("hidden", "")])]);
+    s.set_focus(Some(vec![1])).expect("it settles");
+    assert_eq!(s.focus(), Some(&vec![0]));
+    assert!(s.state().log.is_empty());
+}
+
+#[test]
+fn a_key_that_hides_the_field_is_not_typed_in_it() {
+    let page = |open: bool| {
+        let field = input(&[("autofocus", ""), ("data-on-keydown", "page 1"), ("data-on-paste", "page 1"), ("data-on-input", "x")]);
+        el("div", &[], vec![el("div", if open { &[] } else { &[("hidden", "")] }, vec![field])])
+    };
+    let mut typed = start(vec![page(true), page(false)]);
+    press(&mut typed, &["a"]);
+    assert_eq!(typed.state().log, ["page 1:keydown=a"]);
+    let mut pasted = start(vec![page(true), page(false)]);
+    pasted.input(Input::Paste("a".into())).expect("it settles");
+    assert_eq!(pasted.state().log, ["page 1:paste=a"]);
+}
+
+#[test]
+fn a_box_inside_a_link_still_takes_its_own_click() {
+    let check = input(&[("type", "checkbox"), ("data-on-input", "agree")]);
+    let mut session = one(vec![el("a", &[("href", "/terms")], vec![check])]);
+    press(&mut session, &["Tab", "Tab", " "]);
+    assert_eq!(session.state().log, ["agree:input=on"]);
+}
+
+#[test]
+fn a_button_inside_a_link_still_takes_its_own_click() {
+    let button = el("button", &[("data-on-click", "b")], vec![t("Go")]);
+    let link = el("a", &[("href", "/terms")], vec![button]);
+    let mut session = one(vec![el("form", &[("data-on-submit", "form")], vec![link])]);
+    press(&mut session, &["Tab", "Tab", "Enter"]);
+    assert_eq!(session.state().log, ["b:click", "form:submit"]);
+}
+
+#[test]
+fn removing_href_on_click_does_not_activate_the_label() {
+    let page = |attrs: &[(&str, &str)]| el("label", &[], vec![
+        input(&[("type", "checkbox"), ("data-on-input", "agree")]),
+        el("a", attrs, vec![el("span", &[], vec![t("Terms")])]),
+    ]);
+    let mut session = start(vec![page(&[("href", "/terms"), ("data-on-click", "page 1")]), page(&[])]);
+    press(&mut session, &["Tab", "Tab", "Enter"]);
+    assert_eq!(session.state().log, ["page 1:click"]);
+}
+
+#[test]
+fn following_a_link_in_a_label_leaves_the_box_alone() {
+    let check = input(&[("type", "checkbox"), ("data-on-input", "agree")]);
+    let link = el("a", &[("href", "/terms"), ("data-on-click", "terms")], vec![t("Terms")]);
+    let mut session = one(vec![el("label", &[], vec![check, link])]);
+    press(&mut session, &["Tab", "Tab", "Enter"]);
+    assert_eq!(session.state().log, ["terms:click"]);
+    assert_eq!(session.focus(), Some(&vec![0, 1]));
+}
+
+#[test]
+fn a_radio_hidden_on_focus_is_not_picked() {
+    let page = |hidden| el("div", &[], vec![
+        input(&[("type", "radio"), ("name", "n")]),
+        el("div", if hidden { &[("hidden", "")] } else { &[] }, vec![
+            input(&[("type", "radio"), ("name", "n"), ("data-on-focus", "page 1"), ("data-on-input", "r")]),
+        ]),
+    ]);
+    let mut s = start(vec![page(false), page(true)]);
+    press(&mut s, &["Tab", "ArrowDown"]);
+    assert_eq!(s.state().log, ["page 1:focus"]);
+}
+
+#[test]
 fn one_radio_button_of_a_group_is_checked() {
     let radio = |value: &str, checked: bool| {
         let mut attrs = vec![("type", "radio"), ("name", "n"), ("value", value), ("data-on-input", "r")];
@@ -261,6 +467,12 @@ fn one_radio_button_of_a_group_is_checked() {
     assert_eq!(session.state().log, ["r:input=b"]);
     assert_eq!(text(&mut session), "( )(*)\n(*)");
     assert_eq!(session.focus(), Some(&vec![1]));
+
+    // The arrow keys skip options in a hidden section in either direction.
+    let hidden = el("div", &[("hidden", "")], vec![radio("courier", false)]);
+    let mut session = one(vec![radio("post", true), hidden, radio("pickup", false)]);
+    press(&mut session, &["Tab", "ArrowDown", "ArrowUp"]);
+    assert_eq!(session.state().log, ["r:input=pickup", "r:input=post"]);
 }
 
 #[test]

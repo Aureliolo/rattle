@@ -1,10 +1,12 @@
 use crate::coroutine::{Coroutine, Handle, Writer};
 use crate::reactive::Reactive;
 use std::cell::RefCell;
+use std::future::{poll_fn, Future};
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::task::{Context, Wake, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 
 enum Message {
     Tick,
@@ -80,6 +82,18 @@ fn removing_a_component_cancels_its_task_and_the_tick_count_stops() {
     let writer = leaked.borrow_mut().take().unwrap();
     assert!(!writer.set(count, 99));
     assert_eq!(graph.peek(count), Some(&1));
+
+    // A callback can keep the inbox longer than the component.
+    let mut saved = None;
+    let task: Coroutine<u32, ()> = Coroutine::start(|inbox, _| {
+        saved = Some(inbox);
+        std::future::pending()
+    });
+    let clock = task.handle();
+    drop(task);
+    assert_eq!(clock.send(7), Err(7));
+    assert!(!clock.is_open());
+    assert_eq!(saved.unwrap().try_next(), None);
 }
 
 /// Counts how often the task asked to be polled again.
@@ -209,4 +223,95 @@ fn a_message_that_no_one_can_read_is_not_kept() {
     assert_eq!(Rc::strong_count(&alive), 1, "those queued when the task ended are gone");
     assert!(handle.is_open() && handle.send(Sends(None, Rc::clone(&alive))).is_ok());
     assert_eq!(Rc::strong_count(&alive), 1, "and so is one sent later");
+}
+
+#[test]
+#[cfg(panic = "unwind")]
+fn cancellation_closes_a_saved_inbox_even_if_the_task_panics_on_drop() {
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            panic!("task cleanup");
+        }
+    }
+
+    let mut saved = None;
+    let task: Coroutine<u32, ()> = Coroutine::start(|inbox, _| {
+        saved = Some(inbox);
+        let guard = Guard;
+        async move { drop(guard) }
+    });
+    let handle = task.handle();
+    handle.send(5).unwrap();
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(task))).is_err());
+    assert!(!handle.is_open());
+    assert_eq!(saved.unwrap().try_next(), None);
+}
+
+#[test]
+fn a_cancelled_task_can_read_the_messages_that_wait() {
+    struct Save(crate::coroutine::Inbox<u32>, Rc<RefCell<Vec<u32>>>);
+    impl Drop for Save {
+        fn drop(&mut self) {
+            self.1.borrow_mut().extend(std::iter::from_fn(|| self.0.try_next()));
+        }
+    }
+
+    let saved = Rc::new(RefCell::new(Vec::new()));
+    let task: Coroutine<u32, ()> = Coroutine::start(|inbox, _| {
+        let save = Save(inbox, Rc::clone(&saved));
+        async move {
+            let _save = save;
+            std::future::pending().await
+        }
+    });
+    task.handle().send(1).unwrap();
+    drop(task);
+    assert_eq!(*saved.borrow(), [1]);
+}
+
+#[test]
+fn a_saved_inbox_does_not_keep_the_waker() {
+    let saved = Rc::new(RefCell::new(None));
+    let slot = Rc::clone(&saved);
+    let mut task: Coroutine<(), ()> = Coroutine::start(|mut inbox, _| async move {
+        poll_fn(|cx| {
+            assert!(pin!(inbox.next()).poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        *slot.borrow_mut() = Some(inbox);
+        std::future::pending().await
+    });
+    let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
+    assert!(!task.poll(&mut Context::from_waker(&Waker::from(Arc::clone(&wakes)))));
+    assert_eq!((saved.borrow().is_some(), Arc::strong_count(&wakes)), (true, 2));
+    drop(task);
+    assert_eq!(Arc::strong_count(&wakes), 1);
+}
+
+#[test]
+fn replacing_a_waker_lets_its_destructor_check_the_handle() {
+    std::thread_local! {
+        static SAVED: RefCell<Option<Handle<()>>> = const { RefCell::new(None) };
+    }
+    struct Check;
+    impl Wake for Check {
+        fn wake(self: Arc<Self>) {}
+    }
+    impl Drop for Check {
+        fn drop(&mut self) {
+            SAVED.with(|slot| assert!(slot.take().unwrap().is_open()));
+        }
+    }
+
+    let mut task: Coroutine<(), ()> = Coroutine::start(|mut inbox, _| async move {
+        inbox.next().await;
+    });
+    SAVED.with(|slot| *slot.borrow_mut() = Some(task.handle()));
+    let waker = Waker::from(Arc::new(Check));
+    assert!(!task.poll(&mut Context::from_waker(&waker)));
+    drop(waker);
+    assert!(!task.poll(&mut Context::from_waker(Waker::noop())));
+    SAVED.with(|slot| assert!(slot.borrow().is_none()));
 }

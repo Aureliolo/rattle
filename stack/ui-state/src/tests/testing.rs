@@ -186,6 +186,42 @@ fn a_disabled_control_takes_no_click() {
 }
 
 #[test]
+fn a_disabled_fieldset_leaves_its_legend_enabled() {
+    struct Order;
+
+    impl App for Order {
+        type State = bool;
+        type Msg = ();
+
+        fn update(acted: &mut bool, _: (), _: &mut Outbox<()>) {
+            *acted = true;
+        }
+
+        fn view(_: &bool) -> Element {
+            markup!(fieldset { disabled: "",
+                legend { button { "data-on-click": "edit", "Edit" } }
+                label { "Note", input { "data-on-input": "note" } }
+                button { "data-on-click": "save", span { "data-part": "save", "Save" } }
+                a { href: "/help", "Help" }
+            }).unwrap()
+        }
+
+        fn message(_: &str) -> Option<()> {
+            Some(())
+        }
+    }
+
+    let mut screen = Screen::<Order>::new(false);
+    assert!(matches!(screen.click(&by_attr("data-part", "save")), Err(Error::Disabled(_))));
+    assert!(matches!(screen.click(&by_role(Role::Button, "Save")), Err(Error::Disabled(_))));
+    assert!(matches!(screen.type_into(&by_role(Role::TextBox, "Note"), "gift"), Err(Error::Disabled(_))));
+    assert!(!screen.state());
+    screen.click(&by_text("Help")).unwrap();
+    screen.click(&by_role(Role::Button, "Edit")).unwrap();
+    assert!(*screen.state());
+}
+
+#[test]
 fn an_event_bubbles_from_the_target_until_a_handler_stops_it() {
     let mut screen = Screen::<Todo>::new(Todo::default());
     let control = screen.click(&by_role(Role::Button, "Add")).unwrap();
