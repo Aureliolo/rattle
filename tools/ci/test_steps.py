@@ -138,6 +138,57 @@ class Steps(unittest.TestCase):
         self.assertIn("earlier lines left out", md)
         self.assertNotIn("line 0\n", md)
 
+    NOISE = [f"test t{n} ... ok" for n in range(300)]
+
+    def shown(self, early, late=NOISE):
+        """(the lines of tail, its text) for output with `early` above 300 lines of noise."""
+        got = C.tail("\n".join([*self.NOISE[:50], *early, *late]))
+        self.assertLessEqual(len([r for r in got if not r.startswith("...")]), 60)
+        self.assertIn(late[-1], got)
+        return got, "\n".join(got)
+
+    def test_a_rust_failure_far_above_the_end_is_shown(self):
+        _, text = self.shown(["test pool::tests::slow ... \x1b[31mFAILED\x1b[0m", "", "failures:", "", "---- pool::tests::slow stdout ----",
+                              *["a line it printed"] * 100, "thread 'pool::tests::slow' panicked at crates/a/src/pool.rs:9:5:",
+                              "the workers did not finish in 30 s", "", "failures:", "    pool::tests::slow", "",
+                              "test result: FAILED. 1 passed; 1 failed"])
+        for line in ("test pool::tests::slow", "---- pool::tests::slow stdout ----", "panicked at crates/a/src/pool.rs:9:5",
+                     "the workers did not finish in 30 s", "    pool::tests::slow", "what failed"):
+            self.assertIn(line, text)
+
+    def test_a_python_failure_far_above_the_end_is_shown(self):
+        _, text = self.shown(["=" * 70, "FAIL: test_a (m.T.test_a)", "-" * 70, "Traceback (most recent call last):",
+                              *['  File "x.py", line 1'] * 40, "AssertionError: 1 != 2", "", "-" * 70, "Ran 5 tests"])
+        self.assertIn("FAIL: test_a (m.T.test_a)", text)
+        self.assertIn("AssertionError: 1 != 2", text)
+
+    def test_an_error_of_a_tool_far_above_the_end_is_shown(self):
+        got, text = self.shown(["error[E0308]: mismatched types", "  --> src/lib.rs:3:5", "", "error: test failed, to rerun pass `-p a`",
+                                "", "Caused by:", "  process didn't exit successfully (signal: 11, SIGSEGV)"])
+        for line in ("error[E0308]: mismatched types", "  --> src/lib.rs:3:5", "Caused by:", "SIGSEGV"):
+            self.assertIn(line, text)
+        self.assertIn("... (", got[0])
+
+    def test_many_failures_fill_two_thirds_and_the_end_stays(self):
+        got, _ = self.shown([f"test t{n} ... FAILED" for n in range(500)])
+        self.assertEqual(sum(r.endswith("FAILED") for r in got), 40)
+        self.assertEqual(got[-20:], self.NOISE[-20:])
+
+    def test_the_panic_of_a_test_comes_before_the_names(self):
+        _, text = self.shown([*[f"test t{n} ... FAILED" for n in range(100)], "---- t1 stdout ----",
+                              "thread 't1' panicked at a.rs:1:1:", "boom"])
+        self.assertIn("boom", text)
+
+    def test_a_failure_in_the_last_lines_is_shown_once_and_nothing_is_lost(self):
+        for above in range(0, 70):
+            late = ["error: the one", *self.NOISE[:above]]
+            got = C.tail("\n".join([*self.NOISE, *late]))
+            self.assertEqual(got.count("error: the one"), 1, above)
+            self.assertIn(self.NOISE[:above][-1] if above else "error: the one", got)
+
+    def test_a_short_output_is_shown_as_it_is(self):
+        self.assertEqual(C.tail("error: x\nsecond\n"), ["error: x", "second"])
+
     def test_steps_that_build_nothing_run_side_by_side_and_are_reported_in_order(self):
         started, said = threading.Event(), []
 
