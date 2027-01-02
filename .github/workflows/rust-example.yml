@@ -40,12 +40,12 @@ jobs:
       - name: Download the published Rattle, check it, and unpack it
         shell: bash
         env:
-          TAG: v0.1.0-preview.3
+          TAG: v0.1.0
           FILE: rattle-x86_64-linux.tar.xz
           # The archive's sha256, as in the release's SHA256SUMS when this was
           # written. Pinned here, in the repository, so replacing both the
           # archive and SHA256SUMS under the tag cannot pass unnoticed.
-          SHA256: 4da9a5f0d677e3e6c56fc35fc55dec74e419c25be3ac5f7b04e38fb0ba0eff5c
+          SHA256: 0c0d88eb9463ae985c1b6c8ad1cec70fd7b8b2e40870dc09d3365bae72830979
         run: |
           base="https://github.com/rattle-foundation/rattle/releases/download/$TAG"
           curl -fsSLO "$base/$FILE"
