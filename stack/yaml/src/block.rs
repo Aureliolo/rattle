@@ -1,6 +1,7 @@
 //! The indentation-sensitive part of the reader, over borrowed physical lines.
 
 use crate::inline::{reject_byte_order_mark, Inline};
+use crate::scalar_block;
 use crate::{Refused, Value, MAX_DEPTH, MAX_SIZE};
 use std::collections::BTreeSet;
 
@@ -10,6 +11,8 @@ struct Line<'a> {
     text: &'a str,
     number: usize,
     indent: usize,
+    /// The place of the block scalar that this line opens, after its key or dash.
+    block: Option<usize>,
 }
 
 impl<'a> Line<'a> {
@@ -27,7 +30,7 @@ impl<'a> Line<'a> {
     fn after(self, marker: usize) -> Line<'a> {
         let tail = &self.text[marker..];
         let text = tail.trim_start_matches([' ', '\t']);
-        Line { text, number: self.number, indent: self.indent + marker + tail.len() - text.len() }
+        Line { text, number: self.number, indent: self.indent + marker + tail.len() - text.len(), block: self.block }
     }
 
     /// Reports whether the rest of the line is blank or a valid comment.
@@ -72,23 +75,27 @@ pub(crate) fn read(text: &str) -> Result<Value, Refused> {
         return Err(Refused { line: 1, column: 1, why: "document byte limit exceeded" });
     }
     let mut lines = Vec::new();
+    let mut blocks = Vec::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    for (index, raw) in text.split('\n').enumerate() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
+    let raw = scalar_block::physical_lines(text);
+    let mut index = 0;
+    while index < raw.len() {
+        let line = raw[index].text;
+        index += 1;
         if let Some((at, _)) = line.char_indices().find(|(_, ch)| {
             matches!(ch, '\0'..='\u{8}' | '\u{a}'..='\u{1f}' | '\u{7f}'..='\u{84}' | '\u{86}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}')
         }) {
-            return Err(Refused { line: index + 1, column: at + 1, why: "raw control character" });
+            return Err(Refused { line: index, column: at + 1, why: "raw control character" });
         }
         let body = line.trim_start_matches([' ', '\t']);
         let indent = line.len() - body.len();
-        let at = Line { text: body.trim_end_matches([' ', '\t']), number: index + 1, indent };
+        let mut at = Line { text: body.trim_end_matches([' ', '\t']), number: index, indent, block: None };
         // Whitespace before a blank or comment-only line is separation, not indentation.
         if at.empty()? {
             continue;
         }
         if let Some(tab) = line[..indent].find('\t') {
-            return Err(Refused { line: index + 1, column: tab + 1, why: "tab in indentation" });
+            return Err(Refused { line: index, column: tab + 1, why: "tab in indentation" });
         }
         if at.boundary() {
             let tail = at.after(3);
@@ -96,9 +103,35 @@ pub(crate) fn read(text: &str) -> Result<Value, Refused> {
                 return Err(tail.error("content after document marker"));
             }
         }
+        if let Some((parent, header)) = opens_block(at) {
+            let (value, used) = scalar_block::read(header.text, header.number, header.indent + 1, parent, &raw[index..])?;
+            index += used;
+            at.block = Some(blocks.len());
+            blocks.push(value);
+        }
         lines.push(at);
     }
-    Reader { lines, at: 0 }.document()
+    Reader { lines, blocks, at: 0 }.document()
+}
+
+/// Finds a block scalar header after the dashes or the key of a line, with the indentation its
+/// content has to pass: that of the key, or of the last dash. The content is not structure, so it
+/// has to be taken before the other lines are looked at.
+fn opens_block(line: Line<'_>) -> Option<(usize, Line<'_>)> {
+    let header = |node: Line<'_>| node.text.starts_with(['|', '>']);
+    let mut node = line;
+    let mut dash = None;
+    while node.dash() {
+        dash = Some(node.indent);
+        node = node.after(1);
+    }
+    if header(node) {
+        return dash.map(|parent| (parent, node));
+    }
+    // A key that cannot be read is reported where the structure is read.
+    let colon = node.inline().block_colon().ok().flatten()?;
+    let value = node.after(colon + 1);
+    header(value).then_some((node.indent, value))
 }
 
 /// Enters one block collection without letting block and flow nesting budgets diverge.
@@ -112,6 +145,8 @@ fn inside(line: Line<'_>, depth: usize) -> Result<usize, Refused> {
 /// Reads significant lines in order; an indentation change returns to the caller.
 struct Reader<'a> {
     lines: Vec<Line<'a>>,
+    /// The block scalars, each read with the line that opens it.
+    blocks: Vec<String>,
     at: usize,
 }
 
@@ -152,6 +187,11 @@ impl<'a> Reader<'a> {
                 return Err(Refused { line: line.number, column, why: "tab in indentation" });
             }
         }
+        if !dash && colon.is_none() {
+            if let Some(value) = self.block(line) {
+                return Ok(value);
+            }
+        }
         if dash {
             return self.sequence(line, inside(line, depth)?);
         }
@@ -159,6 +199,14 @@ impl<'a> Reader<'a> {
             return self.mapping(line, colon, inside(line, depth)?);
         }
         line.inline().finish(depth)
+    }
+
+    /// The block scalar whose header this is.
+    fn block(&mut self, value: Line<'a>) -> Option<Value> {
+        if !value.text.starts_with(['|', '>']) {
+            return None;
+        }
+        value.block.map(|at| Value::String(std::mem::take(&mut self.blocks[at])))
     }
 
     /// Reads a child on a following line only if it is farther indented than its parent.
@@ -170,6 +218,18 @@ impl<'a> Reader<'a> {
             }
         }
         Ok(Value::Null)
+    }
+
+    /// Reads the value of a key that has none on its line. A list may stand at the key's own
+    /// indentation, and everything else has to be farther in.
+    fn value_below(&mut self, key: Line<'a>, depth: usize) -> Result<Value, Refused> {
+        match self.next() {
+            Some(line) if line.indent == key.indent && line.dash() => {
+                self.at += 1;
+                self.sequence(line, inside(line, depth)?)
+            }
+            _ => self.child(key, depth),
+        }
     }
 
     /// Reads consecutive dashes at the first dash's indentation.
@@ -206,7 +266,13 @@ impl<'a> Reader<'a> {
                 return Err(line.error("duplicate mapping key"));
             }
             let item = line.after(colon + 1);
-            let value = if item.empty()? { self.child(line, depth)? } else { item.inline().finish(depth)? };
+            let value = if item.empty()? {
+                self.value_below(line, depth)?
+            } else if let Some(value) = self.block(item) {
+                value
+            } else {
+                item.inline().finish(depth)?
+            };
             pairs.push((key, value));
             match self.next() {
                 Some(next) if next.indent == line.indent && !next.boundary() => {

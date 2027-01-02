@@ -11208,6 +11208,25 @@ CONTROLS = [
     ("yaml", "yaml/src/write.rs",
      "Value::Mapping(_) | Value::Sequence(_) if depth >= MAX_DEPTH", "Value::Mapping(_) | Value::Sequence(_) if depth > MAX_DEPTH",
      "the_same_depth_limit_holds_for_block_flow_and_mixed_collections"),
+    # yaml block begin
+    ("yaml", "yaml/src/scalar_block.rs",
+     "                0 => out.push(' '),\n", "                0 => out.push('\\n'),\n",
+     "folded_block_scalars_join_lines_but_not_indented_ones"),
+    ("yaml", "yaml/src/scalar_block.rs",
+     "(Chomping::Clip, Some((true, _))) => out.push('\\n'),", "(Chomping::Clip, Some((true, _))) => out.push(' '),",
+     ("block_scalars_end_with_their_indentation",
+      "folded_block_scalars_join_lines_but_not_indented_ones",
+      "literal_block_scalars_keep_lines_and_chomp_the_end")),
+    ("yaml", "yaml/src/scalar_block.rs",
+     'if spaces < indent {', 'if spaces < indent && spaces == 0 {',
+     "block_scalars_end_with_their_indentation"),
+    ("yaml", "yaml/src/scalar_block.rs",
+     'if widest_empty > spaces {', 'if widest_empty > spaces + 100 {',
+     "block_scalars_end_with_their_indentation"),
+    ("yaml", "yaml/src/block.rs",
+     'line.indent == key.indent && line.dash() => {', 'line.indent == key.indent && line.dash() && false => {',
+     "a_list_may_stand_at_the_indentation_of_its_key"),
+    # yaml block end
 ]
 
 

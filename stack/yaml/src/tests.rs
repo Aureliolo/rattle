@@ -196,11 +196,12 @@ fn aliases_never_expand_and_explicit_tags_are_refused() {
 #[test]
 fn malformed_and_out_of_scope_forms_fail_at_the_input() {
     for source in ["[x", "[x,,y]", "[x] []", "{x: [1}", "{x 1}", "{x: 1,", "a: 1\n  b: 2", "a:\n  b: 2\n c: 3", "\ta: 1",
-                   "abc\u{0}", "'unclosed", "a: |\n  line", "%YAML 1.2\n---\nx", "---\na\n---\nb", "---\n...\n..."] {
+                   "abc\u{0}", "'unclosed", "%YAML 1.2\n---\nx", "---\na\n---\nb", "---\n...\n..."] {
         assert!(parse(source).is_err(), "{source:?}");
     }
-    for source in ["a: |", "a: >"] {
-        assert_eq!(parse(source).unwrap_err().why, "block scalars are not supported", "{source:?}");
+    for source in ["|", "a:\n  >", "a: |x", "a: |#", "a: |0", "a: >++", "a: |22"] {
+        let why = if source.starts_with("a: ") { "unexpected text in a block scalar header" } else { "a block scalar has to follow a key or a dash" };
+        assert_eq!(parse(source).unwrap_err().why, why, "{source:?}");
     }
     assert_eq!(parse("%x").unwrap_err().why, "unexpected scalar indicator");
     assert_eq!(parse("abc: 1\nabc: 2\n"), Err(Refused { line: 2, column: 1, why: "duplicate mapping key" }));
@@ -279,4 +280,74 @@ fn unicode_prefixes_and_syntax_mutations_cannot_panic() {
             }
         }
     }
+}
+
+fn one(source: &str) -> String {
+    match parse(source) {
+        Ok(Value::Mapping(pairs)) => match &pairs[0].1 {
+            Value::String(value) => value.clone(),
+            other => panic!("{source:?}: {other:?}"),
+        },
+        other => panic!("{source:?}: {other:?}"),
+    }
+}
+
+#[test]
+fn literal_block_scalars_keep_lines_and_chomp_the_end() {
+    assert_eq!(one("a: |\n  one\n    two # not a comment\n\n  - three: |\n\n\nb: 1\n"), "one\n  two # not a comment\n\n- three: |\n");
+    assert_eq!(one("a: |-\n  one\n\nb: 1\n"), "one");
+    assert_eq!(one("a: |+\n  one\n\n\nb: 1\n"), "one\n\n\n");
+    assert_eq!(one("a: | # why\n  one"), "one");
+    assert_eq!(one("a: |\r\n  one \r\n  \ttab\r\n"), "one \n\ttab\n");
+    assert_eq!(one("a: |\n  \tx\n"), "\tx\n");
+    assert_eq!(one("a: |\n"), "");
+    assert_eq!(one("a: |+\n\n"), "\n");
+    assert_eq!(one("a: |2\n    one\n  two\n"), "  one\ntwo\n");
+    assert_eq!(one("a: |-2\n    one\n"), "  one");
+    assert_eq!(one("a: |\n\n  one\n"), "\none\n");
+    assert_eq!(one("a: |\n  one\n    \n  two\n"), "one\n  \ntwo\n");
+}
+
+#[test]
+fn folded_block_scalars_join_lines_but_not_indented_ones() {
+    assert_eq!(one("a: >\n  one\n  two\n\n  three\n    four\n    five\n  six\n"), "one two\nthree\n  four\n  five\nsix\n");
+    assert_eq!(one("a: >-\n\n  one\n\n\n  two\n"), "\none\n\ntwo");
+    assert_eq!(one("a: >+\n  one\n\nb: 1\n"), "one\n\n");
+}
+
+#[test]
+fn block_scalars_end_with_their_indentation() {
+    assert_eq!(parse("- |\n one\n- a: >\n    two\n  b: 3\n- - |\n    x\n# end\n...\n").unwrap(), Value::Sequence(vec![
+        text("one\n"),
+        object(vec![("a", text("two\n")), ("b", Value::Integer(3))]),
+        Value::Sequence(vec![text("x\n")]),
+    ]));
+    assert_eq!(parse("a:\n  b: |\n  c: 1\n").unwrap(), object(vec![("a", object(vec![("b", text("")), ("c", Value::Integer(1))]))]));
+    for source in ["a: |\n    \n  x\n", "a: |\n    x\n  y\n", "a: |\n  x\n # c\n  y\n", "a: |\n  x\u{1}\n", "a: |\n  \u{feff}\n"] {
+        assert!(parse(source).is_err(), "{source:?}");
+    }
+    assert_eq!(parse("a: |\n  x\u{7}\n"), Err(Refused { line: 2, column: 4, why: "raw control character" }));
+}
+
+#[test]
+fn a_list_may_stand_at_the_indentation_of_its_key() {
+    let list = |values: &[i64]| Value::Sequence(values.iter().map(|&n| Value::Integer(n)).collect());
+    assert_eq!(parse("a:\n- 1\n- 2\nb:\n- 3\n").unwrap(), object(vec![("a", list(&[1, 2])), ("b", list(&[3]))]));
+    assert_eq!(parse("- k:\n  - 1\n  l: 2\n- 3\n").unwrap(), Value::Sequence(vec![
+        object(vec![("k", list(&[1])), ("l", Value::Integer(2))]),
+        Value::Integer(3),
+    ]));
+    assert!(parse("  a:\n- 1\n").is_err());
+    assert!(parse("a: 1\n- 2\n").is_err());
+    // Each list at its key's indentation is one collection, and so is each mapping.
+    let deep = |lists: usize| {
+        let mut source = String::from("a:\n");
+        for at in 0..lists {
+            source += &"  ".repeat(at);
+            source += if at + 1 < lists { "- a:\n" } else { "- x\n" };
+        }
+        source
+    };
+    assert!(parse(&deep(MAX_DEPTH / 2)).is_ok());
+    assert!(parse(&deep(MAX_DEPTH / 2 + 1)).is_err());
 }

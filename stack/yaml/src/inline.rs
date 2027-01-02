@@ -131,7 +131,7 @@ impl<'a> Inline<'a> {
         match self.byte() {
             Some(b'&' | b'*') => return Err(self.error("anchors and aliases are not supported")),
             Some(b'!') => return Err(self.error("explicit tags are not supported")),
-            Some(b'|' | b'>') => return Err(self.error("block scalars are not supported")),
+            Some(b'|' | b'>') => return Err(self.error("a block scalar has to follow a key or a dash")),
             Some(b'%' | b'@' | b'`' | b',' | b']' | b'}' | b'#') => return Err(self.error("unexpected scalar indicator")),
             Some(b'?' | b'-') if matches!(next, None | Some(b' ' | b'\t'))
                 || (flow && next.is_some_and(|&byte| flow_indicator(byte))) => {

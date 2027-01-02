@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 /// Why a value could not be written in the supported YAML subset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Unwritable {
     Size,
     Depth,

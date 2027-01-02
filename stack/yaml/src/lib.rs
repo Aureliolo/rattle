@@ -5,6 +5,7 @@
 mod block;
 mod inline;
 mod scalar;
+mod scalar_block;
 mod write;
 
 #[cfg(test)]
@@ -19,6 +20,7 @@ pub const MAX_DEPTH: usize = 64;
 
 /// A YAML value in the supported subset. Mapping keys are strings.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Value {
     Null,
     Bool(bool),
@@ -32,6 +34,7 @@ pub enum Value {
 
 /// Why the reader stopped, with a 1-based line and UTF-8 byte column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Refused {
     pub line: usize,
     pub column: usize,
