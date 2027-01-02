@@ -280,7 +280,7 @@ pub data Permit : Type (𝓁 + 1) where
   -- The program claims nothing about the file.
   with_no_spec : Permit
 
-one_more_event : (call : Exchange) (calls : List Exchange)
+pub one_more_event : (call : Exchange) (calls : List Exchange)
     → events_of (calls ++ [ call ]) ≡ events_of calls ++ [ event_of call ]
 one_more_event _ [] = refl
 one_more_event call (head ∷ rest) = λ i. event_of head ∷ one_more_event call rest i
