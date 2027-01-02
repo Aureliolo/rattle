@@ -5413,8 +5413,9 @@ def bazel_module_root(start):
 
 
 def _may_have_rattle_test(root):
-    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test`, comments aside. If none
-    does, Bazel has no test target to run. What Bazel leaves out is not read: links, folders where another
+    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test`, outside the lines that are
+    only a comment. After code, a `#` may stand in a string, so such a line is read whole. If none does,
+    Bazel has no test target to run. What Bazel leaves out is not read: links, folders where another
     module starts, what .bazelignore lists, and `target`. A file that cannot be read may name it."""
     ignored = _bazel_ignored(root)
     unread = []
@@ -5428,8 +5429,8 @@ def _may_have_rattle_test(root):
         for filename in files:
             if filename in ("BUILD", "BUILD.bazel") or filename.endswith(".bzl"):
                 data = read_regular(here / filename, MOST_MANIFEST)
-                if data is None or any(re.search(rb"\brattle_test\b", line.split(b"#", 1)[0])
-                                       for line in data.splitlines()):
+                if data is None or any(re.search(rb"\brattle_test\b", line) for line in data.splitlines()
+                                       if not line.lstrip().startswith(b"#")):
                     return True
     return bool(unread)
 
