@@ -14,7 +14,7 @@
 
 ## Where Rust does otherwise
 
-These describe Preview 4.
+These describe 0.1.0.
 
 r[thread.panic] differs
 A `panic!` in any thread runs the hook of `panic::set_hook` in that thread, and then ends the program with the status of a panic, 132 on Linux. No destructor runs, and neither `join` nor `catch_unwind` gets anything to handle. Other threads go on only while the hook runs. So what may go wrong in a worker should be a `Result` that its closure returns.

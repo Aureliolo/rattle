@@ -11,6 +11,7 @@
 | What works on which system | [Platforms and proof levels](platforms.md), [the roadmap](../ROADMAP.md) |
 | Whether to use it for real work | [Using Rattle for real work](production.md) |
 | What is trusted, and the known holes | [Threat model](../rattle/docs/THREAT_MODEL.md) |
+| What version 0.1 promises | [What Rattle 0.1 promises](promises.md) |
 | What exactly a `Proved` verdict says | [What "proved" means](../rattle/docs/WHAT-IS-PROVED.md) |
 | To take a task, or split one | [Tasks](tasks.md) |
 | To send a change | [CONTRIBUTING](../CONTRIBUTING.md), and [AGENTS](../AGENTS.md) for agents |
@@ -21,5 +22,5 @@
 | To report a security hole | [SECURITY](../SECURITY.md) |
 | How the project runs: rules, checks, past mistakes | [Project notes](project/README.md) |
 | How we merge from other trees | [SYNC](project/SYNC.md) |
-| What partner projects build with the preview | [Partners](partners.md) |
+| What partner projects build with Rattle | [Partners](partners.md) |
 | To use our name or logo, or pass our code on | [Name and logo](name-and-logo.md) |
