@@ -175,11 +175,69 @@ fn first_bundle_returns_first_existing_and_never_skips_a_broken_one() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[test]
+fn select_roots_applies_eku_disallowed_dates_and_x509_filters() {
+    let all_ok = root_der("All Uses", 10);
+    let server_auth = root_der("ServerAuth Only", 11);
+    let code_sign = root_der("CodeSign Only", 12);
+    let no_uses = root_der("No Uses", 13);
+    let distrusted = root_der("Distrusted", 14);
+    let expired = root_der("Expired", 15);
+    let future = root_der("Future", 16);
+    let at_start = root_der("At Start", 17);
+    let at_end = root_der("At End", 18);
+
+    let now = 1_750_000_000i64;
+    let entry = |der: Vec<u8>, uses: roots::KeyUse, not_before: i64, not_after: i64| roots::CandidateRoot {
+        der,
+        uses,
+        not_before,
+        not_after,
+    };
+    let candidates = vec![
+        entry(all_ok, roots::KeyUse::All, now - 10, now + 10),
+        entry(
+            server_auth,
+            roots::KeyUse::Only(vec!["1.3.6.1.5.5.7.3.2".into(), roots::OID_SERVER_AUTH.into()]),
+            now - 10,
+            now + 10,
+        ),
+        entry(code_sign, roots::KeyUse::Only(vec!["1.3.6.1.5.5.7.3.3".into()]), now - 10, now + 10),
+        entry(no_uses, roots::KeyUse::None, now - 10, now + 10),
+        entry(distrusted.clone(), roots::KeyUse::All, now - 10, now + 10),
+        entry(expired, roots::KeyUse::All, now - 100, now - 1),
+        entry(future, roots::KeyUse::All, now + 1, now + 100),
+        entry(at_start, roots::KeyUse::All, now, now + 10),
+        entry(at_end, roots::KeyUse::All, now - 10, now),
+        entry(vec![0x30, 0x00], roots::KeyUse::All, now - 10, now + 10),
+    ];
+    let loaded = roots::select_roots(&candidates, std::slice::from_ref(&distrusted), now).unwrap();
+    // Kept: all_ok, server_auth, at_start, at_end.
+    assert_eq!(loaded.len(), 4);
+
+    // Everything filtered out is an error, never an empty trust store.
+    let err = roots::select_roots(&candidates[2..7], &[distrusted], now).unwrap_err();
+    assert!(err.contains("no usable system root"), "{err}");
+
+    // Exceeding x509::trust::MAX_ROOTS fails instead of truncating.
+    let one = root_der("Repeated", 19);
+    let many = vec![entry(one, roots::KeyUse::All, now - 10, now + 10); x509::trust::MAX_ROOTS + 1];
+    let err = roots::select_roots(&many, &[], now).unwrap_err();
+    assert!(err.contains("cannot be used"), "{err}");
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 #[test]
 fn system_refuses_unsupported_platforms() {
     let err = roots::system().unwrap_err();
-    assert!(err.contains("Linux only"), "{err}");
+    assert!(err.contains("Linux and Windows only"), "{err}");
+}
+
+#[cfg(windows)]
+#[test]
+fn system_loads_windows_roots() {
+    let loaded = roots::system().expect("expected usable system roots from Windows ROOT store");
+    assert!(!loaded.is_empty());
 }
 
 #[cfg(target_os = "linux")]
