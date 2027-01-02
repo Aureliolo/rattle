@@ -1,0 +1,7 @@
+{
+  "name": "rounding",
+  "version": "0.1.0",
+  "crates": {
+    "rounding": {"path": ".", "deps": ["core"]}
+  }
+}
