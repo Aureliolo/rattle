@@ -186,6 +186,22 @@ fn select_roots_applies_eku_disallowed_dates_and_x509_filters() {
     let future = root_der("Future", 16);
     let at_start = root_der("At Start", 17);
     let at_end = root_der("At End", 18);
+    let prop104_all = root_der("Prop104 No EKU", 20);
+    let prop104_code_sign = root_der("Prop104 CodeSign", 21);
+    let prop104_server_auth = root_der("Prop104 ServerAuth", 22);
+    let prop104_any_eku = root_der("Prop104 AnyEKU", 23);
+    let prop104_empty_seq = root_der("Prop104 EmptySeq", 24);
+    let prop126_all = root_der("Prop126 No EKU", 25);
+    let prop126_code_sign = root_der("Prop126 CodeSign", 26);
+    let prop126_server_auth = root_der("Prop126 ServerAuth", 27);
+    let prop126_any_eku = root_der("Prop126 AnyEKU", 28);
+
+    let code_sign_oid: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x03];
+    let eku_seq = |oids: &[&[u8]]| -> Vec<u8> {
+        let encoded: Vec<Vec<u8>> = oids.iter().map(|o| id(o)).collect();
+        let refs: Vec<&[u8]> = encoded.iter().map(Vec::as_slice).collect();
+        seq(&refs)
+    };
 
     let now = 1_750_000_000i64;
     let entry = |der: Vec<u8>, uses: roots::KeyUse, not_before: i64, not_after: i64| roots::CandidateRoot {
@@ -193,11 +209,26 @@ fn select_roots_applies_eku_disallowed_dates_and_x509_filters() {
         uses,
         not_before,
         not_after,
+        has_disallowed: false,
+        disallowed_ekus: None,
+        has_not_before_distrust: false,
+        not_before_ekus: None,
     };
+    let with_104 = |der: Vec<u8>, ekus: Option<Vec<u8>>| roots::CandidateRoot {
+        has_disallowed: true,
+        disallowed_ekus: ekus,
+        ..entry(der, roots::KeyUse::All, now - 10, now + 10)
+    };
+    let with_126 = |der: Vec<u8>, ekus: Option<Vec<u8>>| roots::CandidateRoot {
+        has_not_before_distrust: true,
+        not_before_ekus: ekus,
+        ..entry(der, roots::KeyUse::All, now - 10, now + 10)
+    };
+
     let candidates = vec![
-        entry(all_ok, roots::KeyUse::All, now - 10, now + 10),
+        entry(all_ok.clone(), roots::KeyUse::All, now - 10, now + 10),
         entry(
-            server_auth,
+            server_auth.clone(),
             roots::KeyUse::Only(vec!["1.3.6.1.5.5.7.3.2".into(), roots::OID_SERVER_AUTH.into()]),
             now - 10,
             now + 10,
@@ -207,13 +238,30 @@ fn select_roots_applies_eku_disallowed_dates_and_x509_filters() {
         entry(distrusted.clone(), roots::KeyUse::All, now - 10, now + 10),
         entry(expired, roots::KeyUse::All, now - 100, now - 1),
         entry(future, roots::KeyUse::All, now + 1, now + 100),
-        entry(at_start, roots::KeyUse::All, now, now + 10),
-        entry(at_end, roots::KeyUse::All, now - 10, now),
+        entry(at_start.clone(), roots::KeyUse::All, now, now + 10),
+        entry(at_end.clone(), roots::KeyUse::All, now - 10, now),
+        with_104(prop104_all, None),
+        with_104(prop104_code_sign.clone(), Some(eku_seq(&[code_sign_oid]))),
+        with_104(prop104_server_auth, Some(eku_seq(&[oid::SERVER_AUTH]))),
+        with_104(prop104_any_eku, Some(eku_seq(&[oid::ANY_EXTENDED_KEY_USAGE]))),
+        with_104(prop104_empty_seq, Some(vec![0x30, 0x00])),
+        with_126(prop126_all, None),
+        with_126(prop126_code_sign.clone(), Some(eku_seq(&[code_sign_oid]))),
+        with_126(prop126_server_auth, Some(eku_seq(&[oid::SERVER_AUTH]))),
+        with_126(prop126_any_eku, Some(eku_seq(&[oid::ANY_EXTENDED_KEY_USAGE]))),
         entry(vec![0x30, 0x00], roots::KeyUse::All, now - 10, now + 10),
     ];
     let loaded = roots::select_roots(&candidates, std::slice::from_ref(&distrusted), now).unwrap();
-    // Kept: all_ok, server_auth, at_start, at_end.
-    assert_eq!(loaded.len(), 4);
+    let expected = x509::trust::Roots::from_der([
+        all_ok.as_slice(),
+        server_auth.as_slice(),
+        at_start.as_slice(),
+        at_end.as_slice(),
+        prop104_code_sign.as_slice(),
+        prop126_code_sign.as_slice(),
+    ])
+    .unwrap();
+    assert_eq!(loaded, expected);
 
     // Everything filtered out is an error, never an empty trust store.
     let err = roots::select_roots(&candidates[2..7], &[distrusted], now).unwrap_err();

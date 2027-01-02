@@ -106,11 +106,41 @@ pub(crate) struct CandidateRoot {
     pub uses: KeyUse,
     pub not_before: i64,
     pub not_after: i64,
+    pub has_disallowed: bool,
+    pub disallowed_ekus: Option<Vec<u8>>,
+    pub has_not_before_distrust: bool,
+    pub not_before_ekus: Option<Vec<u8>>,
+}
+
+/// Returns `true` when a distrusted/not-before property's paired DER `SEQUENCE OF OID`
+/// is missing, empty, invalid, or names `id-kp-serverAuth` or `anyExtendedKeyUsage` (`2.5.29.37.0`).
+#[cfg(any(windows, test))]
+fn blocks_server_auth_eku(der: Option<&[u8]>) -> bool {
+    let Some(bytes) = der else { return true };
+    let mut outer = x509::der::Reader::new(bytes);
+    let Ok(seq) = outer.expect(x509::der::tag::SEQUENCE) else { return true };
+    if outer.finish().is_err() || seq.content.is_empty() {
+        return true;
+    }
+    let mut items = x509::der::Reader::new(seq.content);
+    while !items.is_empty() {
+        let Ok(oid) = items.expect(x509::der::tag::OID) else { return true };
+        if x509::der::oid(oid.content).is_err() {
+            return true;
+        }
+        if oid.content == x509::oid::SERVER_AUTH || oid.content == x509::oid::ANY_EXTENDED_KEY_USAGE {
+            return true;
+        }
+    }
+    false
 }
 
 /// Selects usable server-auth root certificates at Unix time `now`:
 /// - drops entries whose `uses` neither allows all uses nor lists `OID_SERVER_AUTH`,
 /// - drops entries whose exact DER bytes appear in `disallowed`,
+/// - drops entries carrying `CERT_DISALLOWED_FILETIME_PROP_ID` (104) or
+///   `CERT_NOT_BEFORE_FILETIME_PROP_ID` (126) unless the paired EKU list (122 or 127)
+///   parses cleanly and names neither `ServerAuth` nor `anyExtendedKeyUsage`,
 /// - drops entries not yet valid (`now < not_before`) or expired (`now > not_after`),
 /// - drops entries rejected by `x509` with `RootsError::NotACertificate`.
 /// `RootsError::TooMany` and an empty resulting store remain errors.
@@ -134,7 +164,16 @@ pub(crate) fn select_roots(
         if blocked.contains(cert.der.as_slice()) {
             continue;
         }
-        if now < cert.not_before || now > cert.not_after {
+        if cert.has_disallowed && blocks_server_auth_eku(cert.disallowed_ekus.as_deref()) {
+            continue;
+        }
+        if cert.has_not_before_distrust && blocks_server_auth_eku(cert.not_before_ekus.as_deref()) {
+            continue;
+        }
+        if now < cert.not_before {
+            continue;
+        }
+        if now > cert.not_after {
             continue;
         }
         match roots.add_der(&cert.der) {
@@ -196,6 +235,10 @@ pub fn system() -> Result<Roots, String> {
                 },
                 not_before: cert.not_before,
                 not_after: cert.not_after,
+                has_disallowed: cert.has_disallowed,
+                disallowed_ekus: cert.disallowed_ekus,
+                has_not_before_distrust: cert.has_not_before_distrust,
+                not_before_ekus: cert.not_before_ekus,
             })
             .collect();
         return select_roots(&candidates, &stores.disallowed, now);

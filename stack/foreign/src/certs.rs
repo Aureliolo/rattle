@@ -18,11 +18,16 @@ use std::ptr;
 
 const X509_ASN_ENCODING: u32 = 0x0000_0001;
 const CRYPT_E_NOT_FOUND: i32 = 0x8009_2004_u32 as i32;
+const CERT_DISALLOWED_FILETIME_PROP_ID: u32 = 104;
+const CERT_DISALLOWED_ENHKEY_USAGE_PROP_ID: u32 = 122;
+const CERT_NOT_BEFORE_FILETIME_PROP_ID: u32 = 126;
+const CERT_NOT_BEFORE_ENHKEY_USAGE_PROP_ID: u32 = 127;
 /// `11_644_473_600` seconds between `1601-01-01T00:00:00Z` and `1970-01-01T00:00:00Z`,
 /// expressed in 100-nanosecond `FILETIME` ticks.
 const WINDOWS_TO_UNIX_EPOCH_TICKS: i128 = 116_444_736_000_000_000;
 const TICKS_PER_SECOND: i128 = 10_000_000;
 const MAX_EKU_BUFFER_BYTES: u32 = 64 * 1024;
+const MAX_PROP_BYTES: u32 = 64 * 1024;
 const MAX_EKU_OIDS: usize = 256;
 const MAX_OID_LEN: usize = 128;
 
@@ -37,7 +42,8 @@ pub enum KeyUsage {
     None,
 }
 
-/// One certificate copied out of a Windows store with its raw validity and EKU data.
+/// One certificate copied out of a Windows store with its raw validity, EKU, and distrust properties.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreCert {
     pub der: Vec<u8>,
@@ -46,9 +52,18 @@ pub struct StoreCert {
     pub not_before: i64,
     /// Validity end in Unix seconds (rounded down from 100 ns `FILETIME` ticks).
     pub not_after: i64,
+    /// Whether `CERT_DISALLOWED_FILETIME_PROP_ID` (104) is present on the store entry (even if 0 bytes).
+    pub has_disallowed: bool,
+    /// Raw DER bytes of `CERT_DISALLOWED_ENHKEY_USAGE_PROP_ID` (122), if readable and non-empty.
+    pub disallowed_ekus: Option<Vec<u8>>,
+    /// Whether `CERT_NOT_BEFORE_FILETIME_PROP_ID` (126) is present on the store entry (even if 0 bytes).
+    pub has_not_before_distrust: bool,
+    /// Raw DER bytes of `CERT_NOT_BEFORE_ENHKEY_USAGE_PROP_ID` (127), if readable and non-empty.
+    pub not_before_ekus: Option<Vec<u8>>,
 }
 
 /// Raw contents of Windows' current-user `ROOT` (includes machine roots) and `Disallowed` stores.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SystemStores {
     pub roots: Vec<StoreCert>,
@@ -144,6 +159,12 @@ unsafe extern "system" {
         dw_flags: u32,
         p_usage: *mut CertEnhKeyUsage,
         pcb_usage: *mut u32,
+    ) -> c_int;
+    fn CertGetCertificateContextProperty(
+        p_cert_context: *const CertContext,
+        dw_prop_id: u32,
+        pv_data: *mut u8,
+        pcb_data: *mut u32,
     ) -> c_int;
 }
 
@@ -318,6 +339,54 @@ unsafe fn read_key_usage(ctx: *const CertContext) -> Result<KeyUsage, String> {
     Ok(KeyUsage::Only(oids))
 }
 
+/// Reports whether `prop_id` is attached to `ctx`, including when its value is 0 bytes.
+/// Returns `Err` if querying fails for any reason other than `CRYPT_E_NOT_FOUND`.
+///
+/// SAFETY: `ctx` must be a valid pointer to a live `CertContext`.
+unsafe fn read_property_present(ctx: *const CertContext, prop_id: u32) -> Result<bool, String> {
+    let mut size: u32 = 0;
+    // SAFETY: `pv_data = null` queries presence and required byte size only.
+    let ok = unsafe {
+        SetLastError(0);
+        CertGetCertificateContextProperty(ctx, prop_id, ptr::null_mut(), &mut size)
+    };
+    let err = last_error();
+    if ok != 0 {
+        return Ok(true);
+    }
+    if err == CRYPT_E_NOT_FOUND {
+        return Ok(false);
+    }
+    Err(format!("cannot read certificate property {prop_id} (error 0x{err:08x})"))
+}
+
+/// Reads the raw bytes of `prop_id` if present, non-empty, and within `MAX_PROP_BYTES`.
+/// Returns `None` on missing, empty, oversized, or unreadable values so callers fail closed.
+///
+/// SAFETY: `ctx` must be a valid pointer to a live `CertContext`.
+unsafe fn read_property_bytes(ctx: *const CertContext, prop_id: u32) -> Option<Vec<u8>> {
+    let mut size: u32 = 0;
+    // SAFETY: `pv_data = null` queries required byte size only.
+    let ok = unsafe {
+        SetLastError(0);
+        CertGetCertificateContextProperty(ctx, prop_id, ptr::null_mut(), &mut size)
+    };
+    if ok == 0 || size == 0 || size > MAX_PROP_BYTES {
+        return None;
+    }
+    let mut buf = vec![0u8; size as usize];
+    // SAFETY: `buf` is writable for `size` bytes.
+    let ok = unsafe {
+        SetLastError(0);
+        CertGetCertificateContextProperty(ctx, prop_id, buf.as_mut_ptr(), &mut size)
+    };
+    if ok == 0 || size == 0 || size as usize > buf.len() {
+        return None;
+    }
+    buf.truncate(size as usize);
+    Some(buf)
+}
+
 fn read_store_certs(name: &str, limits: Limits, with_metadata: bool) -> Result<Vec<StoreCert>, String> {
     let store = open_store(name)?;
     let mut guard = ContextGuard(ptr::null());
@@ -350,23 +419,58 @@ fn read_store_certs(name: &str, limits: Limits, with_metadata: bool) -> Result<V
         if certs.len() >= limits.max_certs {
             return Err(format!("Windows store {name} has more than {} certificates", limits.max_certs));
         }
-        let der = unsafe { copy_der(name, ctx, limits, &mut total_bytes) }?;
-        let (uses, not_before, not_after) = if with_metadata {
+        if with_metadata {
             if ctx.p_cert_info.is_null() {
-                return Err(format!("certificate in Windows store {name} has no CERT_INFO"));
+                continue;
             }
+            // One odd entry in ROOT should be left out rather than failing every request.
+            let Ok(uses) = (unsafe { read_key_usage(next) }) else {
+                continue;
+            };
+            let Ok(has_disallowed) = (unsafe { read_property_present(next, CERT_DISALLOWED_FILETIME_PROP_ID) }) else {
+                continue;
+            };
+            let disallowed_ekus = if has_disallowed {
+                unsafe { read_property_bytes(next, CERT_DISALLOWED_ENHKEY_USAGE_PROP_ID) }
+            } else {
+                None
+            };
+            let Ok(has_not_before_distrust) =
+                (unsafe { read_property_present(next, CERT_NOT_BEFORE_FILETIME_PROP_ID) })
+            else {
+                continue;
+            };
+            let not_before_ekus = if has_not_before_distrust {
+                unsafe { read_property_bytes(next, CERT_NOT_BEFORE_ENHKEY_USAGE_PROP_ID) }
+            } else {
+                None
+            };
             // SAFETY: `p_cert_info` is valid for the lifetime of `ctx` (`guard`).
             let info = unsafe { &*ctx.p_cert_info };
-            let uses = unsafe { read_key_usage(next) }?;
-            (
+            let der = unsafe { copy_der(name, ctx, limits, &mut total_bytes) }?;
+            certs.push(StoreCert {
+                der,
                 uses,
-                filetime_to_unix_secs(&info.not_before, true),
-                filetime_to_unix_secs(&info.not_after, false),
-            )
+                not_before: filetime_to_unix_secs(&info.not_before, true),
+                not_after: filetime_to_unix_secs(&info.not_after, false),
+                has_disallowed,
+                disallowed_ekus,
+                has_not_before_distrust,
+                not_before_ekus,
+            });
         } else {
-            (KeyUsage::All, 0, 0)
-        };
-        certs.push(StoreCert { der, uses, not_before, not_after });
+            let der = unsafe { copy_der(name, ctx, limits, &mut total_bytes) }?;
+            certs.push(StoreCert {
+                der,
+                uses: KeyUsage::All,
+                not_before: 0,
+                not_after: 0,
+                has_disallowed: false,
+                disallowed_ekus: None,
+                has_not_before_distrust: false,
+                not_before_ekus: None,
+            });
+        }
     }
     Ok(certs)
 }
