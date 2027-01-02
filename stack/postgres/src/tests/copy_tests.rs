@@ -3,7 +3,7 @@
 //! are directly in scope).
 
 use super::{cstr, connect, decode_all, err_frame, error_body, frame, options, ready, split_frames, Fake, Peer};
-use crate::copy::{check_text_formats, copy_data, copy_in_query, copy_done, copy_fail, copy_query, CopyInExchange, CopyInOutcome, CopyOutExchange, CopyOutOutcome};
+use crate::copy::{check_text_formats, copy_data, copy_in_query, copy_done, copy_fail, copy_query, CopyIn, CopyInExchange, CopyInOutcome, CopyOutExchange, CopyOutOutcome};
 use crate::error::{Error, ServerError};
 use crate::exchange::Limits;
 use crate::message::{decode_body, Backend, TxStatus};
@@ -1009,4 +1009,160 @@ fn a_value_that_reads_like_the_end_of_the_data_does_not_end_it() {
 fn other_text_is_written_as_it_is() {
     assert_eq!(row(&[Some("caf\u{e9} \u{1F600} \"q\" 'x' \u{8}")]), "caf\u{e9} \u{1F600} \"q\" 'x' \u{8}\n".as_bytes());
     assert_eq!(row(&[]), b"\n");
+}
+
+// ---- notifications that come during a copy ----
+
+/// A `NotificationResponse` on channel `c`.
+fn note(payload: &str) -> Vec<u8> {
+    frame(b'A', &[&7i32.to_be_bytes(), &cstr("c")[..], &cstr(payload)].concat())
+}
+
+/// The payloads that are queued, oldest first.
+fn notes(conn: &mut Connection) -> Vec<String> {
+    (0..conn.pending_notifications()).map(|_| conn.next_notification(Duration::ZERO).unwrap().unwrap().payload).collect()
+}
+
+/// The start of a `COPY ... FROM STDIN` of one column.
+fn copy_in_start(p: &mut Peer) {
+    copy_in_statement(p);
+    p.send(&[frame(b'1', &[]), frame(b'2', &[]), copy_response(b'G', 1)].concat());
+}
+
+/// Writes rows until what the server sent has come and ends the copy, for at
+/// most 10 seconds.
+fn write_until_refused(copy: &mut CopyIn) -> Error {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(10) {
+        if let Err(e) = copy.write(b"b\n") {
+            return e;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("no write was refused");
+}
+
+/// The type of the first message that isn't a row, `None` at the end of the
+/// connection.
+fn after_the_rows(p: &mut Peer) -> Option<u8> {
+    loop {
+        match p.try_msg() {
+            Some((b'd', _)) => {}
+            other => return other.map(|(ty, _)| ty),
+        }
+    }
+}
+
+#[test]
+fn notifications_around_every_message_of_a_copy_out_are_kept() {
+    let fake = Fake::start(|p| {
+        p.trust_login();
+        copy_statement(p);
+        let answer = [
+            frame(b'1', &[]),
+            frame(b'2', &[]),
+            copy_response(b'H', 1),
+            copy_data_frame(b"a\n"),
+            copy_data_frame(b"b\n"),
+            frame(b'c', &[]),
+            frame(b'C', &cstr("COPY 2")),
+            ready(b'I'),
+        ];
+        for (i, message) in answer.iter().enumerate() {
+            p.send(&note(&i.to_string()));
+            p.send(message);
+        }
+        assert_eq!(p.msg().0, b'X');
+    });
+    let mut conn = connect(&fake);
+    assert_eq!(conn.copy_to_stdout("COPY t TO STDOUT").unwrap().data, b"a\nb\n");
+    assert_eq!(notes(&mut conn), ["0", "1", "2", "3", "4", "5", "6", "7"]);
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn notifications_of_a_copy_in_are_kept_from_its_start_to_its_end() {
+    let fake = Fake::start(|p| {
+        p.trust_login();
+        copy_in_statement(p);
+        p.send(&[note("start"), frame(b'1', &[]), frame(b'2', &[]), copy_response(b'G', 1)].concat());
+        assert_eq!(p.msg().0, b'd');
+        p.send(&[note("middle"), note("middle too")].concat());
+        assert_eq!(p.msg().0, b'd');
+        assert_eq!((p.msg().0, p.msg().0), (b'c', b'S'));
+        p.send(&[note("before the tag"), frame(b'C', &cstr("COPY 2")), note("before ready"), ready(b'I')].concat());
+        assert_eq!(p.msg().0, b'X');
+    });
+    let mut conn = connect(&fake);
+    let mut copy = conn.copy_from_stdin("COPY t FROM STDIN").unwrap();
+    copy.write(b"a\n").unwrap();
+    copy.write(b"b\n").unwrap();
+    assert_eq!(copy.finish().unwrap(), 2);
+    assert_eq!(notes(&mut conn), ["start", "middle", "middle too", "before the tag", "before ready"]);
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn notifications_around_an_error_of_a_copy_in_are_kept() {
+    let fake = Fake::start(|p| {
+        p.trust_login();
+        // An error in the middle.
+        copy_in_start(p);
+        assert_eq!(p.msg().0, b'd');
+        p.send(&[note("before the error"), err_frame("23505", "duplicate"), note("after it")].concat());
+        assert_eq!(after_the_rows(p), Some(b'S'));
+        p.send(&[note("before ready"), ready(b'I')].concat());
+        // An error at the start.
+        copy_in_statement(p);
+        p.send(&err_frame("42501", "denied"));
+        assert_eq!(p.msg().0, b'S');
+        p.send(&[note("refused"), ready(b'I')].concat());
+        // A copy that the client ends.
+        copy_in_start(p);
+        assert_eq!((p.msg().0, p.msg().0), (b'f', b'S'));
+        p.send(&[note("failing"), err_frame("57014", "stop"), ready(b'I')].concat());
+        assert_eq!(p.msg().0, b'X');
+    });
+    let mut conn = connect(&fake);
+    let mut copy = conn.copy_from_stdin("COPY t FROM STDIN").unwrap();
+    copy.write(b"a\n").unwrap();
+    assert!(matches!(write_until_refused(&mut copy), Error::Server(e) if e.sqlstate == "23505"));
+    drop(copy);
+    assert!(matches!(conn.copy_from_stdin("COPY t FROM STDIN"), Err(Error::Server(e)) if e.sqlstate == "42501"));
+    conn.copy_from_stdin("COPY t FROM STDIN").unwrap().fail("stop").unwrap();
+    assert_eq!(notes(&mut conn), ["before the error", "after it", "before ready", "refused", "failing"]);
+    assert!(conn.is_usable());
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn a_full_queue_ends_a_copy_as_it_ends_a_query() {
+    for from_stdin in [false, true] {
+        let fake = Fake::start(move |p| {
+            p.trust_login();
+            if from_stdin {
+                copy_in_start(p);
+                assert_eq!(p.msg().0, b'd');
+            } else {
+                copy_statement(p);
+            }
+            p.send(&[note("one"), note("two")].concat());
+            assert_eq!(after_the_rows(p), None, "the client closes the connection");
+        });
+        let mut conn = Connection::connect(&fake.config(), &Options { max_notifications: 1, ..options() }).unwrap();
+        let result = if from_stdin {
+            let mut copy = conn.copy_from_stdin("COPY t FROM STDIN").unwrap();
+            copy.write(b"a\n").unwrap();
+            Err(write_until_refused(&mut copy))
+        } else {
+            conn.copy_to_stdout("COPY t TO STDOUT").map(|_| ())
+        };
+        assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+        assert!(!conn.is_usable());
+        drop(conn);
+        fake.finish();
+    }
 }
