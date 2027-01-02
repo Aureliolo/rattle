@@ -139,11 +139,14 @@ pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Result<Option<P
         }
     }
     // The form of `http_proxy` for a proxy that asks who is calling: `http://user:password@host:port`.
-    let (credentials, address) = split_credentials(address);
+    let given = address;
+    let (credentials, address) = split_credentials(given);
     let authorization = match credentials {
         Some(credentials) => {
             Some(basic(credentials).ok_or(Error::BadUrl("the name or password of the proxy is not percent-encoded text"))?)
         }
+        // (a `/` in a password, not written `%2F`, ends the address early: `user:12` would be taken for the proxy)
+        None if given.contains('@') => return Err(Error::BadUrl("an `@` after the first `/` of the proxy address")),
         None => None,
     };
     Proxy::with_authorization(&address, authorization.as_deref()).map(Some)
