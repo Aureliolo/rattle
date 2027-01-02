@@ -14518,6 +14518,10 @@ def left_by_call_help(folder, said):
     return lines
 
 
+# `/\u2124` in a contract of a file that does not bring it. The compiler suggests `/ \u2124`, which is a type error.
+_NO_SIGNED_DIVIDE = re.compile(r"^error: `/\u2124` is not in scope.*\n\s*--> .*\.rt:", re.M)
+
+
 # --- prove: the proofs of a package, from the proof kit of the compiler package ----------------
 #
 # A verdict of the Bazel rules is made by `rattle` steps (interface, contracts, theorem, typing,
@@ -16283,6 +16287,10 @@ class Prove:
                   file=sys.stderr)
         for line in left_by_call_help(self.project.folder, joined):
             print(line, file=sys.stderr)
+        if _NO_SIGNED_DIVIDE.search(joined):
+            print("help: `/\u2124` divides signed numbers, and a contract has it once its file says "
+                  "`ghost { from RattleIntegers.Integer use \u25cc/\u2124\u25cc };` (`/ \u2124`, with a space, is not it)",
+                  file=sys.stderr)
         for name in dict.fromkeys(_NO_SPEC.findall(joined)):
             print("help: define `%s` in specs/Lib.antt (make the folder specs/ if it is not there), as `above` "
                   "is defined in the section \"A loop and its invariant\" of rattle/docs/FIRST-PROOF.md" % name,
