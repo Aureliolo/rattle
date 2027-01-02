@@ -7,7 +7,7 @@
 //! RSA key over an unauthenticated connection.
 
 use crate::wire::{MAX_PACKET, Phase, Wire};
-use crate::{Config, Error, response};
+use crate::{Config, Error, Transport, response};
 use crypto::sha256;
 use std::time::Instant;
 
@@ -84,7 +84,7 @@ fn header(config: &Config, offered: u32) -> Result<Vec<u8>, Error> {
         }
         flags |= CONNECT_WITH_DB;
     }
-    if config.tls_roots.is_some() {
+    if matches!(config.transport, Transport::Tls { .. }) {
         if offered & SSL == 0 {
             return Err(Error::Authentication("the server does not offer TLS"));
         }

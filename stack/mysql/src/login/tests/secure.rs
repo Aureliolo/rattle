@@ -83,7 +83,7 @@ fn receive(tcp: &mut TcpStream, tls: &mut ServerConnection, sequence: u8) -> Opt
 
 pub(super) fn tls_config() -> Config {
     let ca = SigningKey::from_bytes(&[11; 32]).unwrap(); // not-a-secret
-    Config { tls_roots: Some(vec![certificate(&ca, &ca, None)]), ..config() }
+    Config { transport: Transport::Tls { roots: vec![certificate(&ca, &ca, None)] }, ..config() }
 }
 
 fn login(address: u8, trusted: bool) -> Result<u16, Error> {
@@ -93,7 +93,7 @@ fn login(address: u8, trusted: bool) -> Result<u16, Error> {
     let anchor = if trusted { &ca } else { &other };
     let roots = vec![certificate(anchor, anchor, None)];
     let leaf = certificate(&signer, &ca, Some(address));
-    let settings = Config { tls_roots: Some(roots), ..config() };
+    let settings = Config { transport: Transport::Tls { roots }, ..config() };
     exchange(settings, move |mut wire| {
         let request = wire.read().unwrap();
         assert_eq!(request.len(), 32);

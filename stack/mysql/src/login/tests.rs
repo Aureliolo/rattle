@@ -15,7 +15,7 @@ fn config() -> Config {
         user: "tester".to_owned(),
         password: "test-pass".to_owned(), // not-a-secret
         database: Some("example".to_owned()),
-        tls_roots: None,
+        transport: Transport::Unencrypted,
         timeout: Duration::from_secs(10),
     }
 }
@@ -50,7 +50,7 @@ fn handshake_response_selects_only_supported_features() {
     settings.password.clear();
     let reply = handshake_response(header(&settings, REQUIRED).unwrap(), &settings, &nonce);
     assert_eq!(&reply[32..], b"tester\0\0caching_sha2_password\0");
-    settings.tls_roots = Some(Vec::new());
+    settings.transport = Transport::Tls { roots: Vec::new() };
     assert!(header(&settings, REQUIRED).is_err());
 }
 
@@ -85,8 +85,8 @@ fn invalid_configurations_fail_before_connecting() {
         Config { password: "a\0b".to_owned(), ..config() }, // not-a-secret
         Config { database: Some("a\0b".to_owned()), ..config() },
         Config { database: Some("a".repeat(65)), ..config() },
-        Config { tls_roots: Some(Vec::new()), ..config() },
-        Config { tls_roots: Some(vec![vec![1, 2]]), ..config() },
+        Config { transport: Transport::Tls { roots: Vec::new() }, ..config() },
+        Config { transport: Transport::Tls { roots: vec![vec![1, 2]] }, ..config() },
     ] {
         assert!(matches!(connect(&bad), Err(Error::Invalid(_))));
     }
@@ -303,4 +303,17 @@ fn one_switch_can_restart_the_challenge_then_fast_auth_still_needs_ok() {
         });
         assert!(matches!(result, Err(Error::Protocol(_))));
     }
+}
+
+#[test]
+fn a_server_that_offers_no_tls_gets_not_one_byte() {
+    // The greeting with the TLS bit taken out, as someone on the path could send it.
+    let mut hello = HELLO.to_vec();
+    assert_eq!(hello[22], 0xff);
+    hello[22] = 0xf7;
+    let hello: &'static [u8] = hello.leak();
+    let result = exchange_with_greeting(secure::tls_config(), hello, |mut wire| {
+        assert_eq!(wire.stream.read(&mut [0]).unwrap(), 0);
+    });
+    assert_eq!(result, Err(Error::Authentication("the server does not offer TLS")));
 }

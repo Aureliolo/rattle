@@ -7,6 +7,7 @@
 //! needs only CREATE TEMPORARY TABLES on the rattle_test database.
 
 use crate::{Config, Connection, Error, Value};
+use crate::Transport;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -21,7 +22,7 @@ fn real_mysql_over_verified_tls() {
         user: "rattle_test".into(),
         password: fs::read_to_string(dir.join("password")).unwrap(),
         database: Some("rattle_test".into()),
-        tls_roots: Some(vec![fs::read(dir.join("ca.der")).unwrap()]),
+        transport: Transport::Tls { roots: vec![fs::read(dir.join("ca.der")).unwrap()] },
         timeout: Duration::from_secs(10),
     };
     let mut db = Connection::connect(&config).unwrap();
@@ -61,7 +62,7 @@ fn real_mysql_over_verified_tls() {
     db.query("DROP TEMPORARY TABLE rattle_rows").unwrap();
     db.close().unwrap();
 
-    config.tls_roots = Some(vec![fs::read(dir.join("other.der")).unwrap()]);
+    config.transport = Transport::Tls { roots: vec![fs::read(dir.join("other.der")).unwrap()] };
     match Connection::connect(&config) {
         Err(Error::Tls(tls::stream::Error::Failed(failure))) => {
             assert_eq!(failure.alert.description, tls::AlertDescription::UnknownCa);

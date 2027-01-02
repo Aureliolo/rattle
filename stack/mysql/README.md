@@ -9,14 +9,14 @@ Written by ggerasimenkov (Apache License 2.0). The repository's NOTICE says wher
 Pass the DER bytes of the trusted root certificate as `ca`. The server certificate must match the host or IP address. Set `database` to `Some(name)` to select a database at login.
 
 ```rust
-use mysql::{Config, Connection, Error, Value};
+use mysql::{Config, Connection, Error, Transport, Value};
 use std::time::Duration;
 
 fn example(host: String, port: u16, user: String, password: String, ca: Vec<u8>) -> Result<(), Error> {
     let mut db = Connection::connect(&Config {
         host, port, user, password,
         database: None,
-        tls_roots: Some(vec![ca]),
+        transport: Transport::Tls { roots: vec![ca] },
         timeout: Duration::from_secs(10),
     })?;
     db.begin()?;
@@ -52,8 +52,8 @@ MySQL can round a FLOAT when formatting it as text for `query`. Use `execute` wi
 
 ## Login and limits
 
-- Use `tls_roots: Some(roots)` to request TLS 1.3. Certificate verification is mandatory in this mode. The client answers a certificate request with an empty list. It cannot present a client certificate and never falls back to plain TCP after a TLS failure.
-- The account must use `caching_sha2_password`, even when the server announces `mysql_native_password` as its default. A full login with a nonempty password requires verified TLS. Plain TCP (`tls_roots: None`) supports a cached login or an empty password, leaves traffic unencrypted and does not fetch an RSA key. A cache miss can happen after a server restart.
+- Use `Transport::Tls { roots }` to request TLS 1.3. Certificate verification is mandatory in this mode. The client answers a certificate request with an empty list. It cannot present a client certificate and never falls back to plain TCP after a TLS failure.
+- The account must use `caching_sha2_password`, even when the server announces `mysql_native_password` as its default. A full login with a nonempty password requires verified TLS. `Transport::Unencrypted` supports a cached login or an empty password. It leaves traffic unencrypted and does not fetch an RSA key: the password is never sent, but the answer to the server's challenge is, and who reads it can try guesses against it. A cache miss can happen after a server restart.
 - `timeout` covers the whole login, including waiting for DNS. After login it applies to each read or write operation, including partial transfers within it. A query with many packets can take longer.
 - Incoming packets during login are limited to 16 KiB each. With TLS requested, an error in place of the greeting produces a local authentication error without the unverified server text.
 - All other packets hold at most 16,777,214 payload bytes each. Fragmentation, LOCAL INFILE, multiple results, cursors and temporal result types are unsupported.

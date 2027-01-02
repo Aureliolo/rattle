@@ -11117,7 +11117,7 @@ CONTROLS = [
      "a_bad_header_or_short_payload_is_an_error"),
     ("mysql", "mysql/src/login.rs",
      "if offered & SSL == 0 {", "if offered == 0 {",
-     "handshake_response_selects_only_supported_features"),
+     ("handshake_response_selects_only_supported_features", "a_server_that_offers_no_tls_gets_not_one_byte")),
     ("mysql", "mysql/src/login.rs",
      "21 if data[20] == 0 =>", "21 if data[20] != 0 =>",
      ("a_native_server_default_still_gets_only_caching_sha2_responses",

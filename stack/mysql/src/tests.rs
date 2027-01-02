@@ -5,7 +5,7 @@
 //! the greeting challenge and replay fast login without the TLS upgrade.
 //! The peer uses no packet, login or command code from the client.
 
-use crate::{Config, Connection, Error, Value};
+use crate::{Config, Connection, Error, Transport, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
@@ -113,7 +113,7 @@ fn session(port: u16) {
         user: "alice".into(),
         password: "example".into(), // not-a-secret
         database: Some("shop".into()),
-        tls_roots: None,
+        transport: Transport::Unencrypted,
         timeout: Duration::from_secs(10),
     }).unwrap();
     assert!(!db.in_transaction());

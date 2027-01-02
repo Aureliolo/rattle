@@ -15,16 +15,25 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
-/// Connection settings. Only a caller that supplies roots requests TLS.
-/// A failed TLS handshake never falls back to a plain connection.
+/// How a connection is carried. There is no default: a caller names one of the two.
+pub enum Transport {
+    /// TLS 1.3. The server's certificate must chain to one of these roots (DER) and match
+    /// `Config::host`.
+    Tls { roots: Vec<Vec<u8>> },
+    /// No encryption: anyone on the path reads the queries and the results, and can change them.
+    /// The password itself is still never sent. The `caching_sha2_password` answer to the server's
+    /// challenge is, and who reads it can try guesses of the password against it.
+    Unencrypted,
+}
+
+/// Connection settings. A failed TLS handshake never falls back to a plain connection.
 pub struct Config {
     pub host: String,
     pub port: u16,
     pub user: String,
     pub password: String,
     pub database: Option<String>,
-    /// Trusted roots in DER form. The certificate must also match `host`.
-    pub tls_roots: Option<Vec<Vec<u8>>>,
+    pub transport: Transport,
     pub timeout: Duration,
 }
 

@@ -4,7 +4,7 @@
 //! DNS, TCP and TLS share the login deadline. After login each read_exact
 //! or write_all gets a fresh timeout, including all its partial transfers.
 
-use crate::{Config, Error};
+use crate::{Config, Error, Transport};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -16,7 +16,7 @@ use x509::trust::{RootVerifier, Roots};
 
 /// Prepare a verifier for the configured host and roots before making a TLS connection.
 pub(super) fn client(config: &Config) -> Result<Option<Arc<ClientConfig>>, Error> {
-    let Some(certs) = &config.tls_roots else { return Ok(None) };
+    let Transport::Tls { roots: certs } = &config.transport else { return Ok(None) };
     let name = ServerName::parse(&config.host).map_err(|_| Error::Invalid("invalid TLS server name"))?;
     let mut roots = Roots::new();
     for cert in certs {
