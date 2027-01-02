@@ -62,6 +62,20 @@ def matches(pattern, actual):
     return len(pattern) in positions
 
 
+def source_roots(folder):
+    """The checked projects, not every directory under the source tree."""
+    roots = {}
+    todo = [folder]
+    while todo:
+        here = todo.pop()
+        project = json.loads((here / "antt-project.json").read_text(encoding="utf-8"))
+        name = project["name"]
+        if name not in roots:
+            roots[name] = here / project.get("src", "src")
+            todo.extend(here / path for path in project.get("mounts", {}).values())
+    return roots
+
+
 def declarations(folder, antt):
     """Use a private cache so the exported names and the hovers belong to this check only."""
     project = json.loads((folder / "antt-project.json").read_text(encoding="utf-8"))
@@ -71,22 +85,33 @@ def declarations(folder, antt):
             return subprocess.check_output([antt, *args], env=dict(os.environ, ANTT_CACHE_DIR=cache))
 
         run("check", "-j", "2", folder)
-        modules = {}
+        modules, identities = {}, {}
         for line in run("print", "--json", cache).splitlines():
             record = json.loads(line)
             if record.get("refused"):
                 raise ValueError(record["refused"])
-            name = record.get("module", "")
-            if record.get("kind") == "module" and (name == root or name.startswith(root + ".")):
-                modules[name] = record["names"]
+            if record.get("kind") != "module":
+                continue
+            module = record["module"]
+            if record["library"] == root:
+                modules[module] = record["names"]
+            # In one file two inline scopes may declare the very same spelling.
+            # The checked interface carries the stable name and the exact token span.
+            identities[module] = (record["library"], {
+                tuple(item["span"]): module + "." + item["name"]
+                for item in record["interface"]["globals"] if item.get("span")
+            })
         if root not in modules:
             raise ValueError("no checked root module")
 
-        # A private submodule may still supply the type of a public re-export.
         visible, types, exports = {root}, {}, {}
-        for module in sorted(modules, key=lambda s: (s.count("."), s)):
-            relative = module.split(".")[1:] or ["Lib"]
-            source = folder.joinpath("src", *relative).with_suffix(".antt")
+
+        def read_types(module, src):
+            library, by_span = identities[module]
+            relative = module.removeprefix(library).lstrip(".") or "Lib"
+            source = src.joinpath(*relative.split(".")).with_suffix(".antt")
+            if not source.is_file():
+                source = source.with_suffix("") / "Lib.antt"
             answer = json.loads(run("tokens", source))
             if answer.get("refused") or answer.get("caught"):
                 raise ValueError(f"could not read all declarations of {source}")
@@ -97,24 +122,35 @@ def declarations(folder, antt):
                     continue
                 word = token["text"]
                 if previous == ["pub", "mod"] and module in visible:
-                    visible.add(module + "." + word)
+                    visible.add(module + "." + word.strip("«»"))
                 previous = previous[-1:] + [word]
+                name = by_span.get(tuple(token["span"]))
                 hover = row.get("hover")
-                if not hover or token["kind"] != "definition" or not hover.get("declared"):
-                    continue
-                if not any(d.get("file") == str(source) and d["line"] == row["line"] and d["column"] == row["column"]
-                           for d in row["definitions"]):
+                if not name or token["kind"] != "definition" or not hover or not hover.get("declared"):
                     continue
                 _, colon, ty = hover["declared"].partition(" : ")
                 if colon:
-                    types[module + "." + word] = ty
+                    types[name] = (word, ty)
+
+        for module in sorted(modules, key=lambda s: (s.count("."), s)):
+            read_types(module, folder / project.get("src", "src"))
             if module in visible:
                 for item in modules[module]:
                     if item["pub"] and not item["module"]:
                         exports.setdefault(item["name"], (module, item["spelling"]))
+
+        # Resolve types through dependencies, without listing their unrelated exports.
+        missing = exports.keys() - types.keys()
+        needed = [(module, lib) for module, (lib, spans) in identities.items()
+                  if lib != root and any(name in missing for name in spans.values())]
+        if needed:
+            roots = source_roots(folder)
+            for module, lib in needed:
+                read_types(module, roots[lib])
         for name, (module, spelling) in exports.items():
             if name in types:
-                yield module, spelling, types[name]
+                written, ty = types[name]
+                yield module, written if spelling == written.strip("«»") else spelling, ty
 
 
 def search(items, queries):

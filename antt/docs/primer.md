@@ -3,8 +3,7 @@
 <!-- Modified by the Rattle Foundation contributors, 2027. -->
 
 AnTT is a proof checker: a dependent type theory with Agda-like syntax and a Cartesian cubical core.
-A proof is a term that you write.
-You leave a hole, `?`, and AnTT tells you the hole's context and goal.
+A proof is a term. At a hole `?`, AnTT gives you the context and goal.
 If you have no `antt` yet: `cargo build --release -p antt`, in AnTT's folder, makes `target/release/antt`.
 `rg -n '^#' docs/primer.md` lists its sections, and each heading holds the words that you would look for.
 The pages `primer-*.md` beside it hold the fine print, under the same section numbers.
@@ -100,7 +99,7 @@ What you may look for, coming from Lean, Agda or Rocq, and what AnTT has:
 - `termination_by`, `decreasing_by`, `TERMINATING`: recursion is structural, and for any other use fuel or `WellFounded.fix` (§4.5).
 - `codata`, `coinductive`, streams: there is no coinduction; take an M-type from `std.M` or `std.M.Indexed` (W-types: `std.W`).
 - `maxHeartbeats`, `--max-steps`, a timeout: `--step-limit N` (§6.2).
-- To look for a lemma by conclusion use `tools/find_lemma.py` (§3); `search L` tries only the hypotheses and `L` (§4.10).
+- Find lemmas by conclusion: `tools/find_lemma.py` (§3). `search L` tries only hypotheses and `L` (§4.10).
 
 ## 2. The loop: `antt check`, holes `?`, probes `{! e !}`, goals, errors, exit status
 
@@ -303,9 +302,13 @@ For a conclusion you know the shape of, run this from `antt/` with `antt` on PAT
 python3 tools/find_lemma.py lib 'length (_ ++ _) ≡ _' 'reverse (_ ∷ _) ≡ _'
 ```
 
-This checks the library in a fresh cache once for all the patterns. It lists a `from … use …` line and the declared type for each match, shorter conclusions first. `_` stands for one or more words or balanced groups. Use the spelling and spaces of the printed type. Only the conclusion after the last outer `→` is matched. It does not unfold definitions, unify terms, or try to prove your goal.
+One check in a fresh cache serves all patterns. Each match shows a `from … use …` line and a declared type, shorter conclusions first.
+`_` stands for one or more words or balanced groups. Use the spelling and spacing of the printed type.
+Only the conclusion after the last outer `→` is matched, not the hypotheses.
 
-The tool uses `antt print --json` for exports and `antt tokens` for types. It looks for definitions in the usual `src/Lib.antt` and `src/Module.antt` layout, including private submodules re-exported by public modules. Constructors, inline modules, and declarations without a printable type can be missing. Check the import and the application with `antt check`.
+The tool joins the exports in `antt print --json` to types from `antt tokens` by declaration span.
+It reads source libraries, including definitions re-exported from private modules or dependencies.
+Constructors, inline modules and declarations without printable types can be missing. Check the import and proof with `antt check`.
 Find a declaration with ripgrep over the `src` folder of each library that `antt-project.json` names or mounts (DIR below).
 `-L` follows links, since some files of the libraries lie under `third_party/`. Name such a file by its place in `src`, and copy `lib` whole, with `cp -rL`.
 A signature is `name : type`, or `name {ℓ} : type`, after its indentation and its marks (`instance`, `pattern`, `unfoldable`, `abbrev`, `axiom`, `pub`).

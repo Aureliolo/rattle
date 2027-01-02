@@ -44,3 +44,24 @@ class Conclusion(unittest.TestCase):
                 "pub data Bit : Type 0 where\n  off : Bit\n  on : Bit\n"
                 "pub one : Bit → Bit\none b = b\npub hidden : Bit → Bit\nhidden b = b\n", encoding="utf-8")
             self.assertEqual(list(declarations(folder.absolute(), "antt")), [("tiny", "chosen", "Bit → Bit")])
+
+    @unittest.skipUnless(shutil.which("antt"), "requires antt on PATH")
+    def test_export_identity_not_the_last_declaration_with_this_spelling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            dep = folder / "other"
+            dep.mkdir()
+            (dep / "antt-project.json").write_text('{"name":"dep","src":"."}', encoding="utf-8")
+            (dep / "Lib.antt").write_text(
+                "pub data Bit : Type 0 where\n  low : Bit\npub one : Bit → Bit\none x = x\n"
+                "pub extra : Bit → Bit\nextra x = x\n", encoding="utf-8")
+            (folder / "src").mkdir()
+            (folder / "antt-project.json").write_text(
+                '{"name":"tiny","mounts":{"dep":"other"}}', encoding="utf-8")
+            (folder / "src/Lib.antt").write_text(
+                "pub from dep use one as chosen\nfrom dep use Bit\npub keep : Bit → Bit\nkeep x = x\n"
+                "pub «elim» : Bit → Bit\n«elim» x = x\nmod Inner where\n  keep : Type 0 → Type 0\n  keep t = t\n",
+                encoding="utf-8")
+            self.assertCountEqual(declarations(folder, "antt"), [
+                ("tiny", "keep", "Bit → Bit"), ("tiny", "chosen", "Bit → Bit"), ("tiny", "«elim»", "Bit → Bit"),
+            ])

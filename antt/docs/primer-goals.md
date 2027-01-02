@@ -530,7 +530,8 @@ More: `docs/tooling.md`; the flags and the cache, `docs/packaging.md`.
 
 ## 3. Finding a lemma, a name, a module: ripgrep, `antt info`, `antt type`, `antt nf`, `antt report`
 
-For a lemma by conclusion, see [the pattern search in §3](primer.md#3-finding-a-lemma-a-name-a-module-ripgrep-antt-info-antt-type-antt-nf). For a name, find a declaration with ripgrep (or `grep -R`) over the `src` folder of each library that `antt-project.json` names or mounts (DIR below).
+For a lemma by conclusion, see [the pattern search in §3](primer.md#3-finding-a-lemma-a-name-a-module-ripgrep-antt-info-antt-type-antt-nf).
+For a name, find a declaration with ripgrep (or `grep -R`) over the `src` folder of each library that `antt-project.json` names or mounts (DIR below).
 A signature is `name : type`, or `name {ℓ} : type`, at the start of a line after its indentation and its marks, if it has any (`instance`, `pattern`, `unfoldable`, `abbrev`, `axiom`, `pub`).
 So `rg -L -n '^\s*((instance|pattern|unfoldable|abbrev|axiom|pub) )*NAME( \{[^}]*\})? :' DIR` finds where NAME is declared.
 The command `rg -L -n '^\s*((instance|pattern|unfoldable|abbrev|axiom|pub) )*\S*PIECE\S*( \{[^}]*\})? :' DIR` finds the names that hold a piece.
