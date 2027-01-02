@@ -118,6 +118,7 @@ import sys
 import sysconfig
 import textwrap
 import time
+import tokenize
 import types
 import unicodedata
 import zlib
@@ -5412,10 +5413,22 @@ def bazel_module_root(start):
     return None
 
 
+def _code_names_rattle_test(data):
+    """Whether Starlark text names `rattle_test` outside its comments. Python's tokenizer reads them and the
+    strings as Starlark does. Text that it cannot read may name it."""
+    named = re.compile(r"\brattle_test\b")
+    if not re.search(rb"\brattle_test\b", data):
+        return False
+    try:
+        return any(named.search(token.string) for token in tokenize.tokenize(io.BytesIO(data).readline)
+                   if token.type != tokenize.COMMENT)
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return True
+
+
 def _may_have_rattle_test(root):
-    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test`, outside the lines that are
-    only a comment. After code, a `#` may stand in a string, so such a line is read whole. If none does,
-    Bazel has no test target to run. What Bazel leaves out is not read: links, folders where another
+    """Whether a BUILD or .bzl file of the module at `root` names `rattle_test` outside a comment. If none
+    does, Bazel has no test target to run. What Bazel leaves out is not read: links, folders where another
     module starts, what .bazelignore lists, and `target`. A file that cannot be read may name it."""
     ignored = _bazel_ignored(root)
     unread = []
@@ -5429,8 +5442,7 @@ def _may_have_rattle_test(root):
         for filename in files:
             if filename in ("BUILD", "BUILD.bazel") or filename.endswith(".bzl"):
                 data = read_regular(here / filename, MOST_MANIFEST)
-                if data is None or any(re.search(rb"\brattle_test\b", line) for line in data.splitlines()
-                                       if not line.lstrip().startswith(b"#")):
+                if data is None or _code_names_rattle_test(data):
                     return True
     return bool(unread)
 
