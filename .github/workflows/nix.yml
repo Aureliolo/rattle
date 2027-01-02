@@ -20,8 +20,6 @@ on:
       - rattle/bazel/rust.bzl
       - rattle/third_party/llvm-libc/bootstrap/image/memory.rs
       - rattle/third_party/llvm-libc/LICENSE.TXT
-      - LICENSE
-      - NOTICE
       - .github/workflows/nix.yml
       - tools/ci/test_nix_workflow.py
   push:
@@ -40,8 +38,6 @@ on:
       - rattle/bazel/rust.bzl
       - rattle/third_party/llvm-libc/bootstrap/image/memory.rs
       - rattle/third_party/llvm-libc/LICENSE.TXT
-      - LICENSE
-      - NOTICE
       - .github/workflows/nix.yml
       - tools/ci/test_nix_workflow.py
   schedule:
@@ -69,31 +65,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-        with:
-          enable_kvm: false
-          extra_nix_config: |
-            cores = 4
-            max-jobs = 1
-            keep-outputs = true
-            keep-derivations = true
+      - name: Install Ubuntu's Nix packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes nix-bin nix-setup-systemd
+          sudo tee -a /etc/nix/nix.conf > /dev/null <<'EOF'
+          experimental-features = nix-command flakes
+          cores = 4
+          max-jobs = 1
+          sandbox = true
+          EOF
+          sudo systemctl restart nix-daemon.service
+          nix --version
       - name: Evaluate the flake
         run: nix flake check --no-build --no-update-lock-file
-      - name: Identify the bootstrap AnTT for caching
-        id: bootstrap
-        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        run: |
-          prepared=$(nix eval --raw .#rattle-from-release.RATTLE_BOOTSTRAP_ANTT --no-update-lock-file)
-          echo "antt=$(basename "${prepared%/bin/antt}")" >> "$GITHUB_OUTPUT"
-      # Restore and save only on main. A PR-scoped cache can shadow a main cache of the same name,
-      # so PRs use only Nix's normal signed substitutes and build the remaining inputs themselves.
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
-        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        with:
-          primary-key: nix-${{ runner.os }}-v2-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix') }}-${{ steps.bootstrap.outputs.antt }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-v2-${{ hashFiles('flake.lock') }}-
-          save: true
-          gc-max-store-size: 4G
       - name: Build and measure
         run: |
           start=$SECONDS

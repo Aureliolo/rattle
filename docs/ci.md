@@ -571,8 +571,7 @@ administrator runs once (replace OWNER/REPO):
 
     gh api -X PUT repos/OWNER/REPO/actions/permissions -F enabled=true -f allowed_actions=selected -F sha_pinning_required=true
     gh api -X PUT repos/OWNER/REPO/actions/permissions/selected-actions -F github_owned_allowed=true -F verified_allowed=false \
-      -f 'patterns_allowed[]=Swatinem/rust-cache@*' -f 'patterns_allowed[]=zizmorcore/zizmor-action@*' \
-      -f 'patterns_allowed[]=cachix/install-nix-action@*' -f 'patterns_allowed[]=nix-community/cache-nix-action@*'
+      -f 'patterns_allowed[]=Swatinem/rust-cache@*' -f 'patterns_allowed[]=zizmorcore/zizmor-action@*'
     gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
     gh api -X PUT repos/OWNER/REPO/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
     gh api -X POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.json
