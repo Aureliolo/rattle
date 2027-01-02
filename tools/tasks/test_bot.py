@@ -3,6 +3,7 @@
 """The task bot against a fake GitHub: claims, refusals, leases, splits, pull requests, hostile text, failures."""
 import datetime
 import unittest
+from unittest import mock
 
 import api
 import bot
@@ -251,6 +252,18 @@ class Limits(World):
         self.assertEqual([self.holder(n) for n in ids], [["alice"]] * LIMIT)
         self.assertEqual(self.holder(over), [])
         self.assertIn(f"limit for you is {LIMIT}", [t for t in self.says(over) if "limit" in t][0])
+
+    def test_merged_pull_requests_make_room_if_the_config_says_so(self):
+        with mock.patch.dict(CFG, limits=[{"merged": 0, "claims": 1}, {"merged": 1, "claims": 2}]):
+            a, c, d = self.task(), self.task(), self.task()
+            self.send(a, "alice", "/claim")
+            self.send(c, "alice", "/claim")
+            self.assertEqual(self.holder(c), [])
+            self.g.merged["alice"] = 1
+            self.send(c, "alice", "/claim")
+            self.assertEqual(self.holder(c), ["alice"])
+            self.send(d, "alice", "/claim")
+            self.assertEqual(self.holder(d), [])
 
     def test_releasing_makes_room(self):
         a, *_, c = self.fill("alice", 1)
