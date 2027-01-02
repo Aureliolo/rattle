@@ -392,7 +392,7 @@ fn header_line(line: &str) -> Result<(String, String), Refused> {
 
 /// The tests that tie the text above, between its two marks, and the types that it uses to the proved ones:
 /// `framing/src/framing.rt` without its contracts. Not in `mod tests`, for the reason that `head::proved` gives.
-#[cfg(test)]
+#[cfg(all(test, panic = "unwind"))]
 mod proved {
     use crate::head::proved::without_clauses;
 

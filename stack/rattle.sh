@@ -31,6 +31,9 @@ cd "$(dirname "$0")"
 # Left out, and not in the lists below: a test or module under `#[cfg(panic = "unwind")]` is in the build with rustc
 # and not in the build with Rattle, whose `panic` is "abort". The script does not check this list; whoever makes one
 # of them work under Rattle deletes its attribute and its line here.
+#   http: chunked::proved::text_is_that_of_chunked_rt, request::proved::text_is_that_of_framing_rt and
+#       types_are_those_of_framing_rt, and tests::the_two_roots_have_the_same_modules, and x509:
+#       der::proved::text_is_that_of_der_rt (they compare two texts, and read one outside src/)
 #   ui: tests::html::translated_html_compiles_and_renders_back_to_the_same_page,
 #       tests::markup::a_misspelled_name_is_a_compile_error_at_the_markup,
 #       tests::props::a_missing_required_prop_is_a_compile_error_and_a_missing_optional_one_is_not

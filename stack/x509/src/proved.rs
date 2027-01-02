@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // As in http, keep the text check outside the tests whose failures controls.py counts.
+#[cfg(panic = "unwind")]
 #[path = "../../crypto/src/proved.rs"]
 mod check;
 
+#[cfg(panic = "unwind")]
 #[test]
 fn text_is_that_of_der_rt() {
     let rust = include_str!("der.rs").replace("\r\n", "\n");

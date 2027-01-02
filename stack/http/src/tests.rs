@@ -1219,6 +1219,7 @@ fn a_body_has_one_reading_or_the_head_is_refused() {
 /// `../test_root.rs` is the crate's root for the tests under Rattle, and says why. A module that it lacks would lose its
 /// tests there without a word, so it has to have those of `lib.rs`, with the same attributes and in the same order.
 #[test]
+#[cfg(panic = "unwind")]
 fn the_two_roots_have_the_same_modules() {
     fn code(text: &str) -> Vec<&str> {
         text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).collect()
