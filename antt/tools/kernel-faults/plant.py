@@ -113,11 +113,11 @@ def left(toks, op, prec):
 
 
 def in_condition(toks, i):
-    """Whether token `i` stands in the head of an `if`, a `while` or a `match`, where `X { .. }` is no struct."""
+    """Whether token `i` stands in the head of an `if`, a `while`, a `match` or a `for`, where `X { .. }` is no struct."""
     i -= 1
     while i >= 0:
         t = toks[i]
-        if t.kind == "id" and t.text in ("if", "while", "match"):
+        if t.kind == "id" and t.text in ("if", "while", "match", "for"):
             return True
         if t.text in OPEN or t.text in (";", "=>", ",") or t.text == "}" and toks[i + 1].text != "=":
             return False

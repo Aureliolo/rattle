@@ -82,6 +82,12 @@ CASES = [
         "if (if on(1) {a < MOST} else {a > MOST}) { b } }",
     ),
     (
+        "nor is that of a `for`",
+        "fn f() { { for i in 0..n - ONE { y(); } } }",
+        [("BinaryOperator", "-", "+")],
+        "for i in 0..(if on(1) {n + ONE} else {n - ONE}) { y(); } }",
+    ),
+    (
         "a struct elsewhere is an operand",
         "fn f() { x(a == S { b }) }",
         [("BinaryOperator", "==", "!=")],

@@ -46,6 +46,7 @@ SLOW_KERNEL_TESTS = ("antt_judge_runs",)
 SECONDS = {"kernel": 90, "gate": 300}
 # In memory, and not of address space: the kernel reserves much more than it uses.
 KIBIBYTES = 3 << 20
+LOOK_EVERY = 0.2
 
 SWITCH = """
 /// Which planted fault is awake: the number in `ANTT_KERNEL_FAULT`, and none without it.
@@ -214,12 +215,15 @@ def watched(command, cwd, env, seconds):
     why, over, end = [], threading.Event(), time.time() + seconds
 
     def look():
-        while not over.wait(0.2):
+        while not over.wait(LOOK_EVERY):
             used = resident(process.pid)
-            if used is None:  # it has ended, and if it hasn't, nobody watches it
-                if process.poll() is None:
-                    why.append("unwatched")
-                    process.kill()
+            if used is None:
+                if over.wait(1):  # it was about to end
+                    return
+                used = resident(process.pid)
+            if used is None:
+                why.append("unwatched")
+                process.kill()
                 return
             if used > KIBIBYTES or time.time() > end:
                 why.append("memory" if used > KIBIBYTES else "time")
