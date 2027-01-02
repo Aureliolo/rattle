@@ -31,6 +31,8 @@ Charon and Aeneas translate its rules to Lean, where that translation is proved 
 
 A script, which is not published, translates the crates, builds the proof from nothing, checks its axioms, has Lean's kernel check it again, and then records the sums of what it checked. A check of ours, which is not published, fails if the crates have changed since, or the proof where it is laid over this tree. The translation is made at each run and is not kept; the record has its sum and the proof's.
 
+The released Charon and Aeneas can translate `kernels/proved/kernel` too, all but `advice/`: [`tools/proved-to-lean`](../../tools/proved-to-lean/README.md) does it and proves one property of one function. It is no part of the proof above.
+
 ## How the Rust is written
 
 Texts and values are one sort of tree (`tag.rs`), and each denotes a term (`Refine/Den.lean`). The only state is the memo, and each row of it claims the postcondition of the function that wrote it (`Refine/Spec.lean`). A closure that is entered often is partially evaluated into register code (`lower.rs`, `code.rs`).
