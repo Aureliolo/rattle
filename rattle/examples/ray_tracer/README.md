@@ -11,6 +11,27 @@ The `demo` binary is a driver with no contract around the verified renderer; [`c
 
 ![The room scene](room.jpg)
 
+## With a release
+
+Use a full checkout on x86-64 Linux with the compiler and proof kit from the same release
+(tested with Preview 4 and 0.1.0). Run from the repository root. If Cargo is not installed, use
+`cargo-rattle` in place of `cargo rattle`. Several sources and proofs are links
+into `third_party`. The release manifest describes a copy with those files inside it and selects
+the default AVX2 width and machine, not the AVX-512 variant.
+
+```sh
+work=$(mktemp -d)
+cp -RL rattle/examples/ray_tracer/. "$work/"
+cd "$work"
+cp Rattle.release.json Rattle.json
+cargo rattle build --bin demo
+target/debug/demo fast room 32 24 > room.ppm
+cargo rattle prove
+```
+
+The proved programs are under `target/prove/bin/`. Proving the demo does not give its driver
+an image contract. Use `claim` for the statement below and Bazel for its optimization settings.
+
 ## The Top-Level Theorems
 
 Defining correctness of a ray-tracer requires defining a mathematical model of what a [`Scene`](optics/src/lib.rt) (a collection of spheres and boxes, along with a sun, a sky and a camera) looks like. To this end, we structure the verification in three layers:
