@@ -3965,6 +3965,21 @@ fn a_call_on_what_a_case_of_an_elim_binds_is_told_to_write_clauses() {
 #[test]
 fn a_call_with_only_variables_can_first_try_a_pattern() {
     let t = refused_and_mended(
+        "pred : ℕ → ℕ\npred zero = zero\npred (suc m) = m\ndown : ℕ → ℕ\ndown zero = zero\ndown n = down (pred n)\n",
+        "down (pred n)",
+        &["match on the argument", "`suc m` in the pattern", "fuel"],
+        &["down : ℕ → ℕ\ndown zero = zero\ndown (suc m) = down m\n"],
+    );
+    assert!(
+        t.words.find("match on") < t.words.find("fuel"),
+        "{}",
+        t.words
+    );
+}
+
+#[test]
+fn a_call_with_only_variables_can_also_recur_on_fuel() {
+    let t = refused_and_mended(
         "step : ℕ → ℕ → ℕ\nstep a zero = a\nstep a b = step b (a + b)\n",
         "step b (a + b)",
         &["fuel", "`fix` of `std.WellFounded`"],
