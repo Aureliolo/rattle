@@ -12910,6 +12910,75 @@ _PYEXT_C_RESERVED = frozenset({
     "rattle_py_parse_sint", "rattle_py_methods", "rattle_py_module",
 })
 
+_PYEXT_C_MATH_BASES = (
+    "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil",
+    "copysign", "cos", "cosh", "erf", "erfc", "exp", "exp2", "expm1", "fabs",
+    "fdim", "floor", "fma", "fmax", "fmin", "fmod", "frexp", "hypot", "ilogb",
+    "ldexp", "lgamma", "llrint", "llround", "log", "log10", "log1p", "log2",
+    "logb", "lrint", "lround", "modf", "nan", "nearbyint", "nextafter",
+    "nexttoward", "pow", "remainder", "remquo", "rint", "round", "scalbln",
+    "scalbn", "sin", "sinh", "sqrt", "tan", "tanh", "tgamma", "trunc",
+)
+
+# C11 / POSIX / libm / GNU-predefined symbol names that collide with standard headers or
+# runtime symbols in a `-Wl,-Bsymbolic` Linux extension image.
+_PYEXT_C_SYMBOL_RESERVED = frozenset({
+    # GNU compiler predefined macros in non-strict mode
+    "linux", "unix", "i386",
+    # C99/C11 <math.h> classification and comparison macros + POSIX Bessel/gamma
+    "fpclassify", "isfinite", "isinf", "isnan", "isnormal", "signbit",
+    "isgreater", "isgreaterequal", "isless", "islessequal", "islessgreater", "isunordered",
+    "j0", "j1", "jn", "y0", "y1", "yn", "gamma",
+    # <string.h> / <strings.h>
+    "memcpy", "memmove", "memset", "memcmp", "memchr", "strcpy", "strncpy",
+    "strcat", "strncat", "strcmp", "strncmp", "strcoll", "strxfrm", "strchr",
+    "strrchr", "strcspn", "strspn", "strpbrk", "strstr", "strtok", "strlen",
+    "strerror", "strdup", "strndup", "strnlen", "stpcpy", "stpncpy",
+    "strcasecmp", "strncasecmp", "bcopy", "bzero", "bcmp", "index", "rindex", "ffs",
+    # <stdlib.h>
+    "malloc", "calloc", "realloc", "free", "aligned_alloc", "posix_memalign",
+    "abort", "exit", "quick_exit", "atexit", "at_quick_exit", "system",
+    "getenv", "setenv", "unsetenv", "putenv", "qsort", "bsearch",
+    "abs", "labs", "llabs", "div", "ldiv", "lldiv", "rand", "srand",
+    "atoi", "atol", "atoll", "atof", "strtol", "strtoul", "strtoll", "strtoull",
+    "strtof", "strtod", "strtold", "mblen", "mbtowc", "wctomb", "mbstowcs",
+    "wcstombs", "realpath", "mkstemp", "mkdtemp",
+    # <stdio.h>
+    "printf", "fprintf", "sprintf", "snprintf", "vprintf", "vfprintf",
+    "vsprintf", "vsnprintf", "scanf", "fscanf", "sscanf", "fopen", "freopen",
+    "fdopen", "fclose", "fflush", "fread", "fwrite", "fgetc", "getc", "getchar",
+    "fgets", "fputc", "putc", "putchar", "fputs", "puts", "ungetc", "fseek",
+    "ftell", "rewind", "fgetpos", "fsetpos", "clearerr", "feof", "ferror",
+    "perror", "fileno", "remove", "rename", "tmpfile", "tmpnam", "setbuf",
+    "setvbuf", "stdin", "stdout", "stderr",
+    # <fenv.h>
+    "feclearexcept", "fegetexceptflag", "feraiseexcept", "fesetexceptflag",
+    "fetestexcept", "fegetround", "fesetround", "fegetenv", "feholdexcept",
+    "fesetenv", "feupdateenv",
+    # <unistd.h> / <fcntl.h> / POSIX core
+    "read", "write", "pread", "pwrite", "open", "openat", "creat", "close",
+    "lseek", "pipe", "dup", "dup2", "fork", "vfork", "execve", "execv",
+    "execvp", "execl", "execlp", "execle", "_exit", "wait", "waitpid", "kill",
+    "raise", "signal", "sigaction", "sigprocmask", "alarm", "sleep", "usleep",
+    "pause", "access", "unlink", "rmdir", "link", "symlink", "readlink",
+    "chdir", "fchdir", "getcwd", "chown", "fchown", "lchown", "chmod",
+    "fchmod", "stat", "fstat", "lstat", "mkdir", "isatty", "ttyname", "getpid",
+    "getppid", "getuid", "geteuid", "getgid", "getegid", "setuid", "setgid",
+    "getpgid", "setpgid", "setsid", "getpgrp", "sysconf", "fpathconf",
+    "pathconf", "confstr", "fsync", "fdatasync", "sync", "truncate",
+    "ftruncate", "fcntl", "ioctl", "mmap", "munmap", "mprotect", "msync",
+    "brk", "sbrk", "select", "poll", "getopt", "umask",
+    # <time.h> / <ctype.h> / <setjmp.h> / <locale.h> / <dlfcn.h>
+    "time", "clock", "difftime", "mktime", "strftime", "gmtime", "localtime",
+    "asctime", "ctime", "clock_gettime", "nanosleep", "gettimeofday",
+    "isalnum", "isalpha", "isblank", "iscntrl", "isdigit", "isgraph",
+    "islower", "isprint", "ispunct", "isspace", "isupper", "isxdigit",
+    "tolower", "toupper", "setjmp", "longjmp", "sigsetjmp", "siglongjmp",
+    "setlocale", "localeconv", "dlopen", "dlsym", "dlclose", "dlerror", "dladdr",
+}) | frozenset(
+    base + suf for base in _PYEXT_C_MATH_BASES for suf in ("", "f", "l")
+)
+
 _PYEXT_PY_RESERVED = frozenset({
     "_ext", "_typing", "annotations",
     "__all__", "__name__", "__doc__", "__package__", "__loader__", "__spec__",
@@ -12948,13 +13017,16 @@ def _pyext_check_name(name, kind):
     if kind in ("function", "module") and name in _PYEXT_PY_RESERVED:
         raise ValueError("%s name %r is reserved by the generated Python module" % (kind, name))
     if kind == "symbol" and (
-        name.startswith("PyInit_")
+        name in _PYEXT_C_SYMBOL_RESERVED
+        or name.startswith("PyInit_")
         or name.startswith("Py_")
         or name.startswith("_Py")
+        or (len(name) >= 3 and name.startswith("Py") and name[2].isupper())
+        or name.startswith("pthread_")
         or name.startswith("rattle_py_")
         or (len(name) >= 2 and name[0] == "_" and name[1].isupper())
     ):
-        raise ValueError("exported symbol %r collides with reserved C/CPython binding names" % name)
+        raise ValueError("exported symbol %r collides with reserved C/POSIX/CPython names" % name)
     return name
 
 
@@ -13034,25 +13106,29 @@ def _pyext_strip_comments(text):
     return "".join(out)
 
 
-def _pyext_c_symbol(fn_obj, crate_folder):
+def _pyext_c_symbol(fn_obj, base_folder):
     """Determine the exported C linker symbol for a compiler-listed `extern "C"` function.
 
-    Returns the symbol name if the function carries `#[unsafe(no_mangle)]` or
-    `#[unsafe(export_name = "...")]`, or None if it is a non-exported `extern "C"` callback."""
+    `at.file` in `contract-list` is relative to the package folder (`Rattle.json`), so `base_folder`
+    should be `project.folder`. Returns the symbol name if the function carries `#[unsafe(no_mangle)]`
+    or `#[unsafe(export_name = "...")]`, or None if it is a non-exported `extern "C"` callback."""
     if fn_obj.get("export_name"):
         return str(fn_obj["export_name"])
     if fn_obj.get("c_name"):
         return str(fn_obj["c_name"])
     if fn_obj.get("no_mangle") is True:
         return str(fn_obj.get("name") or "")
+    if fn_obj.get("from_macro"):
+        return None
     at = fn_obj.get("at") or {}
     rel = at.get("file")
     start = at.get("byte_start")
     body = fn_obj.get("body") or {}
     stop = body.get("byte_start", at.get("byte_end"))
-    if not rel or start is None or stop is None or crate_folder is None:
+    if not rel or start is None or stop is None or base_folder is None:
         return None
-    src_path = Path(crate_folder) / rel
+    rel_path = Path(rel)
+    src_path = rel_path if rel_path.is_absolute() else (Path(base_folder) / rel_path)
     if not src_path.is_file():
         return None
     raw = src_path.read_bytes()
@@ -13100,6 +13176,21 @@ def pyext_parse_export(fn_obj, c_name=None, strip_prefix=""):
     """Validate and lower one compiler-resolved `extern "C"` export (scalars and slices only)."""
     if fn_obj.get("extern") != "C":
         raise ValueError("function `%s` is not `extern \"C\"`" % fn_obj.get("name"))
+    if fn_obj.get("unsafe"):
+        raise ValueError(
+            "export `%s` is `unsafe fn`, which is refused for Python bindings "
+            "(Python callers cannot uphold unsafe preconditions)" % (c_name or fn_obj.get("name"))
+        )
+    if fn_obj.get("clauses_complete") is False:
+        raise ValueError(
+            "export `%s` has incomplete contract clauses, so `pyext` cannot verify it has no `requires` precondition"
+            % (c_name or fn_obj.get("name"))
+        )
+    if any(isinstance(c, dict) and c.get("kind") == "requires" for c in (fn_obj.get("clauses") or [])):
+        raise ValueError(
+            "export `%s` has a `requires` precondition, which is refused for Python bindings "
+            "(Python callers cannot be held to preconditions)" % (c_name or fn_obj.get("name"))
+        )
     if fn_obj.get("generics"):
         raise ValueError("export `%s` is generic, which is not supported for Python bindings" % fn_obj.get("name"))
     if fn_obj.get("async"):
@@ -13121,10 +13212,24 @@ def pyext_parse_export(fn_obj, c_name=None, strip_prefix=""):
     c_params = []
     buffers = []
     seen_params = set()
+    raw_params = fn_obj.get("parameters") or []
+    explicit_names = {
+        (p.get("name") or p.get("pattern") or "")
+        for p in raw_params
+        if (p.get("name") or p.get("pattern") or "") != "_"
+    }
 
-    for idx, p in enumerate(fn_obj.get("parameters") or []):
+    for idx, p in enumerate(raw_params):
         raw_pname = p.get("name") or p.get("pattern") or ""
-        pname = _pyext_check_name(raw_pname, "parameter")
+        if raw_pname == "_":
+            cand = "_arg%d" % idx
+            suffix = idx
+            while cand in explicit_names or cand in seen_params:
+                suffix += 1
+                cand = "_arg%d" % suffix
+            pname = _pyext_check_name(cand, "parameter")
+        else:
+            pname = _pyext_check_name(raw_pname, "parameter")
         if pname in seen_params:
             raise ValueError("export `%s`: duplicate parameter name `%s`" % (sym, pname))
         seen_params.add(pname)
@@ -13198,7 +13303,7 @@ def pyext_generate_c(module_name, exports):
     ext_mod = "_" + module_name
 
     extern_decls = []
-    for ex in exports:
+    for wi, ex in enumerate(exports):
         c_ret = "void" if ex["ret_ty"] in ("()", "") else _PYEXT_SCALARS[ex["ret_ty"]][0]
         plist = []
         for ci, cp in enumerate(ex["c_params"]):
@@ -13212,7 +13317,11 @@ def pyext_generate_c(module_name, exports):
                 c_ty = _PYEXT_SCALARS[cp["elem"]][0]
                 plist.append("%s p%d" % (c_ty, ci))
         params_str = ", ".join(plist) if plist else "void"
-        extern_decls.append("extern %s %s(%s);" % (c_ret, ex["c_name"], params_str))
+        # Bind the exact ELF symbol name via an asm label so C headers/macros cannot collide or expand it.
+        extern_decls.append(
+            "extern %s rattle_py_sym_%d(%s) __asm__(%s);"
+            % (c_ret, wi, params_str, _pyext_c_string_literal(ex["c_name"]))
+        )
 
     lines = [
         "/* SPDX-License-Identifier: Apache-2.0 */",
@@ -13330,17 +13439,41 @@ def pyext_generate_c(module_name, exports):
         "}",
         "",
         "RATTLE_UNUSED static int rattle_py_parse_uint(PyObject *obj, unsigned long long max_val, unsigned long long *out, const char *type_name) {",
-        "    if (PyBool_Check(obj) || !PyLong_Check(obj)) {",
+        "    if (PyBool_Check(obj)) {",
         "        PyErr_Format(PyExc_TypeError, \"expected int for %s\", type_name);",
         "        return -1;",
         "    }",
+        "    PyObject *owned = NULL;",
+        "    PyObject *long_obj = obj;",
+        "    if (!PyLong_Check(obj)) {",
+        "        if (!PyIndex_Check(obj)) {",
+        "            PyErr_Format(PyExc_TypeError, \"expected int for %s\", type_name);",
+        "            return -1;",
+        "        }",
+        "        owned = PyNumber_Index(obj);",
+        "        if (owned == NULL) {",
+        "            return -1;",
+        "        }",
+        "        if (PyBool_Check(owned)) {",
+        "            Py_DECREF(owned);",
+        "            PyErr_Format(PyExc_TypeError, \"expected int for %s\", type_name);",
+        "            return -1;",
+        "        }",
+        "        long_obj = owned;",
+        "    }",
         "    int overflow = 0;",
-        "    long long signed_v = PyLong_AsLongLongAndOverflow(obj, &overflow);",
+        "    long long signed_v = PyLong_AsLongLongAndOverflow(long_obj, &overflow);",
+        "    if (signed_v == -1 && overflow == 0 && PyErr_Occurred()) {",
+        "        Py_XDECREF(owned);",
+        "        return -1;",
+        "    }",
         "    if (overflow < 0 || (overflow == 0 && signed_v < 0)) {",
+        "        Py_XDECREF(owned);",
         "        PyErr_Format(PyExc_OverflowError, \"negative value out of range for %s\", type_name);",
         "        return -1;",
         "    }",
-        "    unsigned long long v = PyLong_AsUnsignedLongLong(obj);",
+        "    unsigned long long v = PyLong_AsUnsignedLongLong(long_obj);",
+        "    Py_XDECREF(owned);",
         "    if (v == (unsigned long long)-1 && PyErr_Occurred()) {",
         "        return -1;",
         "    }",
@@ -13353,13 +13486,32 @@ def pyext_generate_c(module_name, exports):
         "}",
         "",
         "RATTLE_UNUSED static int rattle_py_parse_sint(PyObject *obj, long long min_val, long long max_val, long long *out, const char *type_name) {",
-        "    if (PyBool_Check(obj) || !PyLong_Check(obj)) {",
+        "    if (PyBool_Check(obj)) {",
         "        PyErr_Format(PyExc_TypeError, \"expected int for %s\", type_name);",
         "        return -1;",
         "    }",
+        "    PyObject *owned = NULL;",
+        "    PyObject *long_obj = obj;",
+        "    if (!PyLong_Check(obj)) {",
+        "        if (!PyIndex_Check(obj)) {",
+        "            PyErr_Format(PyExc_TypeError, \"expected int for %s\", type_name);",
+        "            return -1;",
+        "        }",
+        "        owned = PyNumber_Index(obj);",
+        "        if (owned == NULL) {",
+        "            return -1;",
+        "        }",
+        "        if (PyBool_Check(owned)) {",
+        "            Py_DECREF(owned);",
+        "            PyErr_Format(PyExc_TypeError, \"expected int for %s\", type_name);",
+        "            return -1;",
+        "        }",
+        "        long_obj = owned;",
+        "    }",
         "    int overflow = 0;",
-        "    long long v = PyLong_AsLongLongAndOverflow(obj, &overflow);",
-        "    if (v == -1 && PyErr_Occurred()) {",
+        "    long long v = PyLong_AsLongLongAndOverflow(long_obj, &overflow);",
+        "    Py_XDECREF(owned);",
+        "    if (v == -1 && overflow == 0 && PyErr_Occurred()) {",
         "        return -1;",
         "    }",
         "    if (overflow != 0 || v < min_val || v > max_val) {",
@@ -13376,7 +13528,6 @@ def pyext_generate_c(module_name, exports):
 
     for wi, ex in enumerate(exports):
         py_name = ex["py_name"]
-        c_name = ex["c_name"]
         n_py = len(ex["py_args"])
         args_param = "PyObject *const *Py_UNUSED(rattle_py_args)" if n_py == 0 else "PyObject *const *rattle_py_args"
         needs_cleanup = False
@@ -13523,7 +13674,7 @@ def pyext_generate_c(module_name, exports):
             # Volatile load prevents -O2 from hoisting the double->float cast before fesetenv.
             body.append("    volatile double %s_in = %s_raw;" % (fa["c_var"], fa["c_var"]))
             body.append("    float %s = (float)%s_in;" % (fa["c_var"], fa["c_var"]))
-        call_expr = "%s(%s)" % (c_name, ", ".join(call_args))
+        call_expr = "rattle_py_sym_%d(%s)" % (wi, ", ".join(call_args))
         if ex["ret_ty"] in ("()", ""):
             body.append("    %s;" % call_expr)
             body.append("    if (rattle_py_got_fenv) { fesetenv(&rattle_py_fenv); }")
@@ -13638,13 +13789,76 @@ def _pyext_python_includes():
 
 
 def _pyext_refuse_symlink(path, label):
-    if path.is_symlink():
+    if is_link(path):
         die("refusing to write %s through symbolic link `%s`" % (label, path))
+
+
+def _pyext_check_dir_path(base_dir, raw_path, label, trusted_prefixes):
+    """Walk `raw_path` (relative to `base_dir` if not absolute) without following symlinks.
+
+    Refuses any symlink component not in `trusted_prefixes`, and refuses any existing
+    non-directory component so `--out-dir FILE` exits cleanly without a traceback."""
+    p = Path(raw_path)
+    if p.is_absolute():
+        cur = Path(p.anchor)
+        parts = p.parts[1:]
+    else:
+        cur = Path(base_dir)
+        parts = p.parts
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if cur not in trusted_prefixes and is_link(cur):
+                die("refusing to write %s through symbolic link `%s`" % (label, cur))
+            cur = cur.parent
+            continue
+        cur = cur / part
+        if cur not in trusted_prefixes and is_link(cur):
+            die("refusing to write %s through symbolic link `%s`" % (label, cur))
+        if os.path.lexists(cur) and not cur.is_dir():
+            die("%s path `%s` exists and is not a directory" % (label, cur))
+    if cur not in trusted_prefixes and is_link(cur):
+        die("refusing to write %s through symbolic link `%s`" % (label, cur))
+    if os.path.lexists(cur) and not cur.is_dir():
+        die("%s path `%s` exists and is not a directory" % (label, cur))
+    return cur
+
+
+def _pyext_check_pkg_dir_safe(pkg_dir, module_name):
+    """Verify `pkg_dir` is absent or holds only files owned by `cargo rattle pyext` for `module_name`."""
+    _pyext_refuse_symlink(pkg_dir, "package directory")
+    if not os.path.lexists(pkg_dir):
+        return
+    if not pkg_dir.is_dir():
+        die("package output path `%s` exists and is not a directory" % pkg_dir)
+    owned = {"__init__.py", "__init__.pyi", "_%s.abi3.so" % module_name}
+    unknown = []
+    for entry in sorted(pkg_dir.iterdir(), key=lambda p: p.name):
+        if entry.name == "__pycache__":
+            if is_link(entry) or not entry.is_dir():
+                unknown.append(entry.name)
+                continue
+            for pyc in sorted(entry.iterdir(), key=lambda p: p.name):
+                if is_link(pyc) or not pyc.is_file() or not (pyc.name.startswith("__init__.") and pyc.name.endswith(".pyc")):
+                    unknown.append("__pycache__/%s" % pyc.name)
+        elif entry.name in owned:
+            if is_link(entry):
+                die("refusing to overwrite symbolic link `%s`" % entry)
+            if not entry.is_file():
+                die("package output path `%s` exists and is not a regular file" % entry)
+        else:
+            unknown.append(entry.name)
+    if unknown:
+        shown = ", ".join(unknown[:5]) + (" ..." if len(unknown) > 5 else "")
+        die("package directory `%s` contains file(s) not created by `cargo rattle pyext` (%s); "
+            "choose a clean --out-dir or remove them first" % (pkg_dir, shown))
 
 
 def cmd_pyext(args):
     """Build a CPython 3.11+ stable ABI (`abi3`) extension module for a library crate (Linux)."""
     _safe_streams()
+    invoke_cwd = Path.cwd()
     emit_only = bool(getattr(args, "emit_only", False))
     if not emit_only and sys.platform != "linux":
         die("`cargo rattle pyext` currently builds Linux ELF shared extensions only (use `--emit-only` to inspect generated sources)")
@@ -13698,12 +13912,30 @@ def cmd_pyext(args):
     seen_py = set()
     for row in contract_rows:
         if (row.get("reason") != "function"
-                or not row.get("exported")
                 or row.get("extern") != "C"
                 or row.get("test_only")
                 or row.get("implementation") != "written"):
             continue
-        c_sym = _pyext_c_symbol(row, crate.folder)
+        c_sym = _pyext_c_symbol(row, project.folder)
+        fn_label = row.get("path") or row.get("name") or "<unknown>"
+        if row.get("from_macro") and c_sym is None:
+            print(
+                "note: skipping macro-generated `extern \"C\"` function `%s`: "
+                "`contract-list` does not report export attributes on macro expansions"
+                % fn_label,
+                file=sys.stderr,
+            )
+            continue
+        if not row.get("exported"):
+            if c_sym is not None:
+                print(
+                    "note: skipping `extern \"C\"` export `%s` (`%s`): "
+                    "it is not reachable as a public item from the crate root "
+                    "(make its module `pub` or re-export it to bind it in Python)"
+                    % (c_sym, fn_label),
+                    file=sys.stderr,
+                )
+            continue
         if c_sym is None:
             continue  # `pub extern "C" fn` callback without no_mangle / export_name
         try:
@@ -13724,46 +13956,46 @@ def cmd_pyext(args):
         die("crate `%s` has no `#[unsafe(no_mangle)]` or `#[unsafe(export_name = ...)]` `pub extern \"C\" fn` exports to bind"
             % crate.name)
 
-    # 2. Prepare output directory safely (refuse symlinks, stage cleanly so stale files never linger).
+    # 2. Validate output paths safely before creating or writing anything.
+    trusted_prefixes = set()
+    for root in (invoke_cwd, project.folder):
+        trusted_prefixes.add(root)
+        trusted_prefixes.update(root.parents)
+
     out_arg = getattr(args, "out_dir", None)
-    out_root = Path(out_arg) if out_arg else (job.out / "pyext")
-    if not out_root.is_absolute():
-        out_root = project.folder / out_root
-    _pyext_refuse_symlink(out_root, "output directory")
-    for parent in reversed(out_root.parents):
-        if parent == project.folder:
-            break
-        if str(parent).startswith(str(project.folder)) and parent.is_symlink():
-            die("refusing to write through symbolic link `%s`" % parent)
-    out_root.mkdir(parents=True, exist_ok=True)
-    if out_root.is_symlink():
-        die("refusing to write output directory through symbolic link `%s`" % out_root)
+    if out_arg is not None:
+        if not str(out_arg).strip():
+            die("--out-dir cannot be empty")
+        out_root = _pyext_check_dir_path(invoke_cwd, out_arg, "output directory", trusted_prefixes)
+    else:
+        out_root = _pyext_check_dir_path(project.folder, job.out / "pyext", "output directory", trusted_prefixes)
 
     pkg_dir = out_root / module_name
-    _pyext_refuse_symlink(pkg_dir, "package directory")
-    if pkg_dir.exists() and not pkg_dir.is_dir():
-        die("package output path `%s` exists and is not a directory" % pkg_dir)
+    _pyext_check_pkg_dir_safe(pkg_dir, module_name)
 
     c_src_path = out_root / ("_%s.c" % module_name)
     _pyext_refuse_symlink(c_src_path, "generated C file")
+    if os.path.lexists(c_src_path) and not c_src_path.is_file():
+        die("generated C output path `%s` exists and is not a regular file" % c_src_path)
 
     c_src_text = pyext_generate_c(module_name, exports)
     init_py = pyext_generate_init(module_name, exports)
     init_pyi = pyext_generate_pyi(module_name, exports)
 
-    c_tmp = out_root / ("._%s.%d.c.tmp" % (module_name, os.getpid()))
-    staging = out_root / (".%s.pyext.staging.%d" % (module_name, os.getpid()))
     try:
-        if staging.is_symlink() or staging.exists():
-            if staging.is_symlink() or not staging.is_dir():
-                staging.unlink()
-            else:
-                shutil.rmtree(staging)
-        staging.mkdir(parents=True, exist_ok=False)
+        out_root.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        die("cannot create output directory `%s`: %s" % (out_root, e))
+    if out_root not in trusted_prefixes and is_link(out_root):
+        die("refusing to write output directory through symbolic link `%s`" % out_root)
+
+    ext_name = "_%s.abi3.so" % module_name
+    staging = Path(tempfile.mkdtemp(prefix=".%s.pyext.staging." % module_name, dir=str(out_root)))
+    try:
+        c_stage = staging / ("_%s.c" % module_name)
+        c_stage.write_text(c_src_text, encoding="utf-8", newline="\n")
         (staging / "__init__.py").write_text(init_py, encoding="utf-8", newline="\n")
         (staging / "__init__.pyi").write_text(init_pyi, encoding="utf-8", newline="\n")
-        c_tmp.write_text(c_src_text, encoding="utf-8", newline="\n")
-        os.replace(c_tmp, c_src_path)
 
         if not emit_only:
             cc = find_c_compiler()
@@ -13772,21 +14004,38 @@ def cmd_pyext(args):
             py_includes = _pyext_python_includes()
             if not job.steps(order, "object"):
                 sys.exit(FAILED)
-            ext_so = staging / ("_%s.abi3.so" % module_name)
-            if not job.build_pyext(crate, order, c_src_path, ext_so, cc, py_includes):
+            ext_so = staging / ext_name
+            if not job.build_pyext(crate, order, c_stage, ext_so, cc, py_includes):
                 sys.exit(FAILED)
 
-        # Replace package directory cleanly so stale files from earlier runs are removed.
-        _pyext_refuse_symlink(pkg_dir, "package directory")
-        if pkg_dir.exists():
-            shutil.rmtree(pkg_dir)
-        staging.rename(pkg_dir)
+        # Install only the files `pyext` owns; never delete unknown files or rmtree `pkg_dir`.
+        _pyext_check_pkg_dir_safe(pkg_dir, module_name)
+        _pyext_refuse_symlink(c_src_path, "generated C file")
+        if os.path.lexists(c_src_path) and not c_src_path.is_file():
+            die("generated C output path `%s` exists and is not a regular file" % c_src_path)
+        if not os.path.lexists(pkg_dir):
+            pkg_dir.mkdir(exist_ok=False)
+
+        os.replace(c_stage, c_src_path)
+        os.replace(staging / "__init__.py", pkg_dir / "__init__.py")
+        os.replace(staging / "__init__.pyi", pkg_dir / "__init__.pyi")
+        if not emit_only:
+            os.replace(staging / ext_name, pkg_dir / ext_name)
+        else:
+            old_so = pkg_dir / ext_name
+            if os.path.lexists(old_so) and not is_link(old_so) and old_so.is_file():
+                old_so.unlink()
+        pycache = pkg_dir / "__pycache__"
+        if os.path.lexists(pycache) and not is_link(pycache) and pycache.is_dir():
+            for pyc in pycache.iterdir():
+                if not is_link(pyc) and pyc.is_file() and pyc.name.startswith("__init__.") and pyc.name.endswith(".pyc"):
+                    pyc.unlink()
+            try:
+                pycache.rmdir()
+            except OSError:
+                pass
     finally:
-        if c_tmp.is_symlink() or c_tmp.exists():
-            c_tmp.unlink()
-        if staging.is_symlink():
-            staging.unlink()
-        elif staging.exists():
+        if staging.exists() and not is_link(staging):
             shutil.rmtree(staging)
 
     if emit_only:
@@ -27062,7 +27311,7 @@ def _run_command():
     p.add_argument("--emit-only", action="store_true",
                    help="emit generated C, `__init__.py`, and `__init__.pyi` without compiling or linking")
     p.add_argument("--out-dir", metavar="DIR",
-                   help="output directory (default: target/<profile>/pyext)")
+                   help="output directory, relative to the current directory (default: target/<profile>/pyext)")
     p.set_defaults(fn=cmd_pyext)
 
     p = sub.add_parser(

@@ -65,24 +65,28 @@ def _py_includes():
 
 
 def _fn_row(name, params, result="()", *, extern="C", exported=True, export_name=None,
-            no_mangle=True, generics=(), is_async=False, implementation="written"):
+            no_mangle=True, generics=(), is_async=False, is_unsafe=False, clauses=(),
+            clauses_complete=True, from_macro=False, at_file="src/lib.rt", path=None,
+            implementation="written"):
     row = {
         "reason": "function",
         "version": 1,
         "name": name,
-        "path": "demo::%s" % name,
-        "at": {"file": "src/lib.rt", "line": 1, "column": 1, "end_line": 1, "end_column": 20,
+        "path": path or ("demo::%s" % name),
+        "at": {"file": at_file, "line": 1, "column": 1, "end_line": 1, "end_column": 20,
                "byte_start": 0, "byte_end": 20},
-        "body": {"file": "src/lib.rt", "line": 1, "column": 18, "end_line": 1, "end_column": 20,
-                 "byte_start": 18, "byte_end": 20},
+        "body": None if from_macro else {
+            "file": at_file, "line": 1, "column": 18, "end_line": 1, "end_column": 20,
+            "byte_start": 18, "byte_end": 20,
+        },
         "header": 'pub extern "C" fn %s' % name,
-        "from_macro": False,
+        "from_macro": from_macro,
         "owner": None,
         "visibility": "pub",
         "exported": exported,
         "test_only": False,
         "async": is_async,
-        "unsafe": False,
+        "unsafe": is_unsafe,
         "const": False,
         "implementation": implementation,
         "extern": extern,
@@ -90,14 +94,14 @@ def _fn_row(name, params, result="()", *, extern="C", exported=True, export_name
         "generics": list(generics),
         "bounds": [],
         "parameters": [
-            {"name": pname, "pattern": pname, "mode": "value",
+            {"name": None if pname == "_" else pname, "pattern": pname, "mode": "value",
              "type": {"written": pty, "resolved": pty}}
             for pname, pty in params
         ],
         "result": {"written": result, "resolved": result},
-        "clauses": [],
+        "clauses": list(clauses),
         "contract_from": None,
-        "clauses_complete": True,
+        "clauses_complete": clauses_complete,
         "antt": {"module": "Rattle.demo.contracts", "name": name},
     }
     if export_name is not None:
@@ -131,7 +135,7 @@ class PyextValidation(unittest.TestCase):
                          ["scalar", "scalar", "scalar", "scalar", "scalar", "slice_ptr", "slice_len"])
         c_src = cargo_rattle.pyext_generate_c("demo", [ex])
         self.assertNotIn("typedef struct", c_src)
-        self.assertIn("extern uint64_t sum_sixth(uint64_t p0, uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4, const uint64_t *p5_ptr, size_t p6_len);", c_src)
+        self.assertIn('extern uint64_t rattle_py_sym_0(uint64_t p0, uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4, const uint64_t *p5_ptr, size_t p6_len) __asm__("sum_sixth");', c_src)
 
     def test_refuses_raw_pointers_and_scalar_references(self):
         for bad_ty in ("*const f64", "*mut f64", "*const u8", "*mut u8", "&f64", "&mut f64", "&u64", "&mut u64", "&[bool]", "&mut [bool]", "MyStruct"):
@@ -235,6 +239,43 @@ class PyextValidation(unittest.TestCase):
         self.assertIn("def version() -> int: ...", pyi)
         self.assertIn("def clamp(xs: _typing.Any, lo: float, /) -> int: ...", pyi)
 
+    def test_refuses_unsafe_fn_requires_clause_and_incomplete_clauses(self):
+        with self.assertRaisesRegex(ValueError, "unsafe fn"):
+            cargo_rattle.pyext_parse_export(_fn_row("at", [("xs", "&[u64]"), ("i", "usize")], "u64", is_unsafe=True))
+        with self.assertRaisesRegex(ValueError, "requires"):
+            cargo_rattle.pyext_parse_export(
+                _fn_row("put", [("s", "&mut [u64]"), ("i", "usize"), ("v", "u64")], "()",
+                        clauses=[{"kind": "requires", "text": "i < length s.now"}])
+            )
+        with self.assertRaisesRegex(ValueError, "incomplete contract clauses"):
+            cargo_rattle.pyext_parse_export(_fn_row("inc", [("x", "u64")], "u64", clauses_complete=False))
+        # An `ensures` clause alone without `requires` is allowed.
+        ex = cargo_rattle.pyext_parse_export(
+            _fn_row("ok_ens", [("x", "u64")], "u64", clauses=[{"kind": "ensures", "text": "result == x"}])
+        )
+        self.assertEqual(ex["py_name"], "ok_ens")
+
+    def test_refuses_c_posix_libm_gcc_and_cpython_symbols(self):
+        for bad in ("isnan", "isinf", "memcpy", "sin", "sinf", "write", "open", "free",
+                    "linux", "unix", "PyErr_Clear", "PyObject_GetBuffer", "pthread_create"):
+            with self.subTest(symbol=bad):
+                with self.assertRaises(ValueError):
+                    cargo_rattle.pyext_parse_export(_fn_row("ok", [("x", "u64")], "u64", export_name=bad))
+        # Using a safe C export_name with --strip-prefix still permits clean Python names like `sin`.
+        ex = cargo_rattle.pyext_parse_export(
+            _fn_row("my_sin", [("x", "f64")], "f64", export_name="my_sin"),
+            strip_prefix="my_",
+        )
+        self.assertEqual((ex["c_name"], ex["py_name"]), ("my_sin", "sin"))
+
+    def test_anonymous_underscore_parameters_lower_cleanly(self):
+        ex = cargo_rattle.pyext_parse_export(
+            _fn_row("anon", [("_", "u64"), ("_", "f64"), ("_arg0", "u64")], "u64")
+        )
+        self.assertEqual([a["name"] for a in ex["py_args"]], ["_arg1", "_arg2", "_arg0"])
+        pyi = cargo_rattle.pyext_generate_pyi("demo", [ex])
+        self.assertIn("def anon(_arg1: int, _arg2: float, _arg0: int, /) -> int: ...", pyi)
+
 
 class _PyextFake(Fake):
     """Stand-in compiler & C compiler for CLI orchestration tests."""
@@ -322,34 +363,81 @@ class PyextCli(ForeignBase):
         self.assertIn("target/debug/pyext/tiny/_tiny.abi3.so", err)
         self.assertNotIn("PROVED", err)
 
-    def test_second_run_cleans_stale_files_in_package_dir(self):
+    def test_refuses_non_owned_files_in_package_dir_and_never_deletes_user_files(self):
         folder = self._make_lib("tiny")
         row = _fn_row("inc", [("x", "u64")], "u64")
         fake = _PyextFake({"tiny": listed(row, crate="tiny")})
-        code, _, err = self._run_pyext(folder, fake)
-        self.assertEqual(code, 0, err)
-        stale = folder / "target/debug/pyext/tiny/stale_leftover.py"
-        stale.write_text("# stale\n", encoding="utf-8")
-        code, _, err = self._run_pyext(folder, fake)
-        self.assertEqual(code, 0, err)
-        self.assertFalse(stale.exists())
 
-    def test_refuses_symlinks_at_output_or_package_destination(self):
+        # 1. --out-dir . --module src must NOT wipe src/lib.rt (both normal and --emit-only).
+        for extra in ((), ("--emit-only",)):
+            code, _, err = self._run_pyext(folder, fake, "--out-dir", ".", "--module", "src", *extra)
+            self.assertNotEqual(code, 0)
+            self.assertIn("not created by `cargo rattle pyext`", err)
+            self.assertTrue((folder / "src/lib.rt").is_file())
+            self.assertFalse((folder / "_src.c").exists())
+
+        # 2. Running inside package `tiny` with `--out-dir ..` targets `../tiny` (the project itself).
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", "..")
+        self.assertNotEqual(code, 0)
+        self.assertIn("not created by `cargo rattle pyext`", err)
+        self.assertTrue((folder / "Rattle.json").is_file())
+        self.assertTrue((folder / "src/lib.rt").is_file())
+        self.assertFalse((folder.parent / "_tiny.c").exists())
+
+        # 3. Hand-written helper in python/tiny/helpers.py is preserved and refused.
+        py_out = folder / "python"
+        (py_out / "tiny").mkdir(parents=True)
+        helper = py_out / "tiny/helpers.py"
+        helper.write_text("def keep(): return 1\n", encoding="utf-8")
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(py_out), "--emit-only")
+        self.assertNotEqual(code, 0)
+        self.assertIn("helpers.py", err)
+        self.assertEqual(helper.read_text(encoding="utf-8"), "def keep(): return 1\n")
+
+        # 4. Second run over an existing pyext-only package folder updates in place; switching to
+        #    --emit-only removes the owned .abi3.so and refreshes __pycache__/__init__.*.pyc.
+        code, _, err = self._run_pyext(folder, fake)
+        self.assertEqual(code, 0, err)
+        pkg_dir = folder / "target/debug/pyext/tiny"
+        pycache = pkg_dir / "__pycache__"
+        pycache.mkdir()
+        (pycache / "__init__.cpython-312.pyc").write_bytes(b"old-pyc")
+        code, _, err = self._run_pyext(folder, fake, "--emit-only")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(p.name for p in pkg_dir.iterdir()), ["__init__.py", "__init__.pyi"])
+        self.assertFalse((pkg_dir / "_tiny.abi3.so").exists())
+        self.assertFalse(pycache.exists())
+
+    def test_refuses_symlinks_inside_project_nested_and_at_destination(self):
         folder = self._make_lib("tiny")
         row = _fn_row("inc", [("x", "u64")], "u64")
         fake = _PyextFake({"tiny": listed(row, crate="tiny")})
         outside = self.work / "outside_target"
-        outside.mkdir()
-        sentinel = outside / "keep.txt"
+        (outside / "out/tiny").mkdir(parents=True)
+        sentinel = outside / "out/tiny/precious.txt"
         sentinel.write_text("safe", encoding="utf-8")
+
+        # Symlink INSIDE the project followed via relative and absolute --out-dir sub/out
+        sub_link = folder / "sub"
+        sub_link.symlink_to(outside)
+        for out_val in ("sub/out", str(folder / "sub/out"), "sub/../out"):
+            with self.subTest(out_dir=out_val):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", out_val)
+                self.assertNotEqual(code, 0)
+                self.assertIn("symbolic link", err)
+                self.assertEqual(sentinel.read_text(encoding="utf-8"), "safe")
+
+        # Symlink outside the project (direct and nested)
         link_out = self.work / "out_link"
         link_out.symlink_to(outside)
+        for out_val in (str(link_out), str(link_out / "out")):
+            with self.subTest(out_dir=out_val):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", out_val)
+                self.assertNotEqual(code, 0)
+                self.assertIn("symbolic link", err)
+                self.assertEqual(sentinel.read_text(encoding="utf-8"), "safe")
 
-        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(link_out))
-        self.assertNotEqual(code, 0)
-        self.assertIn("symbolic link", err)
-        self.assertEqual(sentinel.read_text(encoding="utf-8"), "safe")
-
+        # Symlink at package dir or generated C file or file inside package dir
         real_out = self.work / "real_out"
         real_out.mkdir()
         (real_out / "tiny").symlink_to(outside)
@@ -357,6 +445,83 @@ class PyextCli(ForeignBase):
         self.assertNotEqual(code, 0)
         self.assertIn("symbolic link", err)
         self.assertEqual(sentinel.read_text(encoding="utf-8"), "safe")
+
+        (real_out / "tiny").unlink()
+        (real_out / "tiny").mkdir()
+        (real_out / "tiny/__init__.py").symlink_to(sentinel)
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(real_out))
+        self.assertNotEqual(code, 0)
+        self.assertIn("symbolic link", err)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "safe")
+
+    def test_out_dir_file_and_relative_out_dir_from_caller_cwd(self):
+        folder = self._make_lib("tiny")
+        row = _fn_row("inc", [("x", "u64")], "u64")
+        fake = _PyextFake({"tiny": listed(row, crate="tiny")})
+
+        # --out-dir pointing to an existing regular file (or under it) exits cleanly, no traceback
+        reg = folder / "a_file"
+        reg.write_text("not a dir\n", encoding="utf-8")
+        for out_val in (str(reg), str(reg / "nested")):
+            code, _, err = self._run_pyext(folder, fake, "--out-dir", out_val, "--emit-only")
+            self.assertNotEqual(code, 0)
+            self.assertNotIn("Traceback", err)
+            self.assertIn("not a directory", err)
+
+        # Relative --out-dir is resolved from the caller's cwd, not the package root
+        nested = folder / "caller_sub"
+        nested.mkdir()
+        code, _, err = self._run_pyext(nested, fake, "--out-dir", "rel_out", "--emit-only")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((nested / "rel_out/tiny/__init__.py").is_file())
+        self.assertFalse((folder / "rel_out").exists())
+
+        # Help text documents relative --out-dir resolution
+        code, out, err = self.run_in(folder, "pyext", "--help")
+        self.assertEqual(code, 0, err)
+        self.assertIn("current directory", out)
+
+    def test_subfolder_crate_and_notes_for_macro_and_private_module_exports(self):
+        folder = self.work / "subproj"
+        (folder / "api/src").mkdir(parents=True)
+        write(folder / "Rattle.json", json.dumps({
+            "name": "subproj",
+            "version": "0.1.0",
+            "crates": {"api": {"path": "api"}},
+        }))
+        lib_src = (
+            '#[unsafe(no_mangle)]\n'
+            'pub extern "C" fn add_one(x: u64) -> u64 { x + 1 }\n'
+        )
+        other_src = (
+            '#[unsafe(no_mangle)]\n'
+            'pub extern "C" fn hidden_mod_fn(x: u64) -> u64 { x + 2 }\n'
+        )
+        write(folder / "api/src/lib.rt", lib_src)
+        write(folder / "api/src/other.rt", other_src)
+
+        r_pub = _fn_row("add_one", [("x", "u64")], "u64", no_mangle=False,
+                        at_file="api/src/lib.rt", path="api::add_one")
+        r_pub["at"]["byte_start"] = 0
+        r_pub["at"]["byte_end"] = len(lib_src)
+        r_pub["body"]["byte_start"] = lib_src.index("{")
+
+        r_priv = _fn_row("hidden_mod_fn", [("x", "u64")], "u64", exported=False, no_mangle=False,
+                         at_file="api/src/other.rt", path="api::other::hidden_mod_fn")
+        r_priv["at"]["byte_start"] = 0
+        r_priv["at"]["byte_end"] = len(other_src)
+        r_priv["body"]["byte_start"] = other_src.index("{")
+
+        r_macro = _fn_row("from_macro", [("x", "u64")], "u64", exported=True, no_mangle=False,
+                          from_macro=True, at_file="api/src/lib.rt", path="api::from_macro")
+
+        fake = _PyextFake({"api": listed(r_pub, r_priv, r_macro, crate="api")})
+        code, _, err = self._run_pyext(folder, fake, "--crate", "api", "--emit-only")
+        self.assertEqual(code, 0, err)
+        self.assertIn("api::from_macro", err)
+        self.assertIn("hidden_mod_fn", err)
+        init_txt = (folder / "target/debug/pyext/api/__init__.py").read_text(encoding="utf-8")
+        self.assertIn("add_one = _ext.add_one", init_txt)
 
     def test_contract_list_failure_refuses_with_no_regex_fallback(self):
         folder = self._make_lib("tiny")
@@ -478,6 +643,9 @@ class PyextBuiltAndCalled(unittest.TestCase):
             cargo_rattle.pyext_parse_export(
                 _fn_row("self", [("x", "u64")], "u64")
             ),
+            cargo_rattle.pyext_parse_export(
+                _fn_row("anon_keep_second", [("_", "u64"), ("x", "u64")], "u64")
+            ),
         ]
 
         stub_c = """
@@ -551,6 +719,7 @@ uint64_t adler32(uint64_t a, uint64_t b, uint64_t c) { (void)b; (void)c; return 
 uint64_t gnu_get_libc_release(uint64_t x) { return x; }
 uint64_t args(uint64_t x) { return x + 10; }
 uint64_t self(uint64_t x) { return x + 20; }
+uint64_t anon_keep_second(uint64_t a, uint64_t x) { (void)a; return x + 3; }
 """
         cls._build_pkg("pyext_live", cls.exports, stub_c)
 
@@ -648,6 +817,47 @@ for fn_name in ("id_f32", "id_f64"):
             raise AssertionError(f"expected TypeError for {fn_name}({bad!r})")
         except TypeError:
             pass
+
+# __index__ integer objects (including NumPy integer scalars when installed)
+class CustomIdx:
+    def __init__(self, v):
+        self.v = v
+    def __index__(self):
+        return self.v
+
+assert pyext_live.id_u64(CustomIdx((1 << 64) - 1)) == (1 << 64) - 1
+assert pyext_live.id_i64(CustomIdx(-(1 << 63))) == -(1 << 63)
+assert pyext_live.anon_keep_second(CustomIdx(99), CustomIdx(5)) == 8
+try:
+    pyext_live.id_u64(CustomIdx(-1))
+    raise AssertionError("expected OverflowError for negative __index__")
+except OverflowError:
+    pass
+try:
+    pyext_live.id_u8(CustomIdx(256))
+    raise AssertionError("expected OverflowError for out-of-range __index__")
+except OverflowError:
+    pass
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+if np is not None:
+    assert pyext_live.id_u64(np.uint64((1 << 64) - 1)) == (1 << 64) - 1
+    assert pyext_live.id_i64(np.int64(-(1 << 63))) == -(1 << 63)
+    assert pyext_live.id_i8(np.int8(-128)) == -128
+    assert pyext_live.id_f32(np.float32(0.5)) == 0.5
+    try:
+        pyext_live.id_u64(np.int64(-1))
+        raise AssertionError("expected OverflowError for np.int64(-1) -> u64")
+    except OverflowError:
+        pass
+    try:
+        pyext_live.id_u64(np.float32(1.5))
+        raise AssertionError("expected TypeError for np.float32 -> u64")
+    except TypeError:
+        pass
 
 # Keyword args and wrong arity raise TypeError
 for call in (lambda: pyext_live.id_u64(v=1), lambda: pyext_live.id_u64(), lambda: pyext_live.id_u64(1, 2)):
@@ -798,7 +1008,22 @@ ro = array.array("Q", [1, 2, 3, 4])
 
 rc_mv_0 = sys.getrefcount(mv)
 rc_ro_0 = sys.getrefcount(ro)
+class IdxObj:
+    def __init__(self, v):
+        self.v = v
+    def __index__(self):
+        return self.v
+
+idx_ok = IdxObj(5)
+idx_oob = IdxObj(-1)
+rc_idx_ok_0 = sys.getrefcount(idx_ok)
+rc_idx_oob_0 = sys.getrefcount(idx_oob)
 for _ in range(2000):
+    assert pyext_live.id_u64(idx_ok) == 5
+    try:
+        pyext_live.id_u64(idx_oob)
+    except OverflowError:
+        pass
     try:
         pyext_live.copy_u64(mv, mv)
     except ValueError:
@@ -814,6 +1039,8 @@ for _ in range(2000):
 
 assert sys.getrefcount(mv) == rc_mv_0
 assert sys.getrefcount(ro) == rc_ro_0
+assert sys.getrefcount(idx_ok) == rc_idx_ok_0
+assert sys.getrefcount(idx_oob) == rc_idx_oob_0
 mv.release()
 # Resizing bytearray fails with BufferError if any Py_buffer export was leaked.
 buf.extend(b"ok")
@@ -979,6 +1206,78 @@ assert list(xs) == [0.0, 0.5, 1.0]
 assert python_clamp.sum_u64(array.array("Q", [10, 20, 30])) == 60
 """)
             self.assertEqual(child.returncode, 0, child.stderr)
+
+    def test_real_rattle_subfolder_crate_anon_param_and_skipped_export_notes(self):
+        with tempfile.TemporaryDirectory(prefix="rattle_pyext_sub_") as tmp:
+            work = Path(tmp)
+            pkg = work / "workspace_pkg"
+            (pkg / "api/src").mkdir(parents=True)
+            (pkg / "Rattle.json").write_text(
+                json.dumps({"name": "workspace_pkg", "version": "0.1.0", "crates": {"api": {"path": "api"}}}),
+                encoding="utf-8",
+            )
+            (pkg / "api/src/other.rt").write_text(
+                '#[unsafe(no_mangle)]\npub extern "C" fn hidden_mod_fn(x: u64) -> u64 { x + 1 }\n',
+                encoding="utf-8",
+            )
+            (pkg / "api/src/lib.rt").write_text("""
+mod other;
+
+macro_rules! make_exp {
+    ($name:ident) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(x: u64) -> u64 { x + 2 }
+    };
+}
+make_exp!(from_macro);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn anon_add(_: u64, x: u64) -> u64 { x + 5 }
+""", encoding="utf-8")
+            out_dir = work / "out"
+            res = self._run_cr(pkg, "pyext", "--crate", "api", "--out-dir", str(out_dir))
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("api::from_macro", res.stderr)
+            self.assertIn("hidden_mod_fn", res.stderr)
+            child = _run_py_child([out_dir], """
+import api
+assert api.anon_add(123, 7) == 12
+assert not hasattr(api, "hidden_mod_fn")
+assert not hasattr(api, "from_macro")
+""")
+            self.assertEqual(child.returncode, 0, child.stderr)
+
+    def test_real_rattle_refuses_unsafe_fn_requires_and_reserved_symbol(self):
+        cases = [
+            (
+                "unsafe_fn",
+                '#[unsafe(no_mangle)]\npub unsafe extern "C" fn bad_at(xs: &[u64], i: usize) -> u64 { *xs.as_ptr().add(i) }\n',
+                "unsafe fn",
+            ),
+            (
+                "requires_fn",
+                '#[unsafe(no_mangle)]\npub extern "C" fn bad_put(s: &mut [u64], i: usize, v: u64) requires { i < length s.now } { s[i] = v; }\n',
+                "requires",
+            ),
+            (
+                "reserved_isnan",
+                '#[unsafe(export_name = "isnan")]\npub extern "C" fn check_nan(x: f64) -> bool { x != x }\n',
+                "collides with reserved",
+            ),
+        ]
+        for tag, body, expect in cases:
+            with self.subTest(case=tag):
+                with tempfile.TemporaryDirectory(prefix=f"rattle_pyext_{tag}_") as tmp:
+                    pkg = Path(tmp) / "bad"
+                    (pkg / "src").mkdir(parents=True)
+                    (pkg / "Rattle.json").write_text(
+                        json.dumps({"name": "bad", "version": "0.1.0", "crates": {"bad": {"path": "."}}}),
+                        encoding="utf-8",
+                    )
+                    (pkg / "src/lib.rt").write_text(body, encoding="utf-8")
+                    res = self._run_cr(pkg, "pyext", "--unchecked")
+                    self.assertNotEqual(res.returncode, 0, f"expected refusal for {tag}")
+                    self.assertIn(expect, res.stderr)
 
 
 if __name__ == "__main__":
