@@ -3156,6 +3156,15 @@ CONTROLS += [
     (".github/workflows/ci.yml", 'run.sh library - "$RUNNER_TEMP/mathlib"', 'run.sh library - "$RUNNER_TEMP/mathlib" || true', "test_plan", "test_a_change_to_mathlib_or_to_what_it_reads_requires_its_proofs_to_be_checked"),
 ]
 
+# The Actions cache holds no CodeQL database.
+CONTROLS += [
+    # The scans save a database a push again, or what they extract instead.
+    (".github/workflows/codeql.yml", "      CODEQL_OVERLAY_DATABASE_MODE: none\n", "",
+     "test_workflow_rules.TriggersOfMain", "test_the_scans_store_no_database_in_the_actions_cache"),
+    (".github/workflows/codeql.yml", "          trap-caching: false\n", "",
+     "test_workflow_rules.TriggersOfMain", "test_the_scans_store_no_database_in_the_actions_cache"),
+]
+
 # Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
 FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release",
            "tools/ci", "stack/cargo-rattle/tests")
