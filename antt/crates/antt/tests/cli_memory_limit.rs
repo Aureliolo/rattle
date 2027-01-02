@@ -285,7 +285,7 @@ fn a_malformed_memory_limit_is_a_usage_error_that_says_what_to_write() {
             &says_what_to_write,
         );
     }
-    for cmd in ["check", "report", "nf", "type", "print"] {
+    for cmd in ["check", "report", "nf", "type", "reads", "print"] {
         refused(&[cmd, "--memory-limit", "16", file], &says_what_to_write);
         refused(
             &[

@@ -16,8 +16,8 @@
 //!                            than threads are busy and the file's checking so far pays for
 //!                            them (default N: the available parallelism, at most 8) — the
 //!                            verdict and every line printed except times and --timings' last
-//!                            line are the same for every N (docs/parallelism.md); print, nf
-//!                            and type take -j too. A surface file's own elaboration takes one
+//!                            line are the same for every N (docs/parallelism.md); print, nf,
+//!                            type and reads take -j too. A surface file's own elaboration takes one
 //!                            thread
 //! antt check -j N FILE|DIR   … and from -j 2 on with up to N modules (a library's; those a
 //!                            surface file's imports reach) elaborated side by side, on
@@ -25,13 +25,12 @@
 //! antt check --step-limit N FILE
 //!                            … each item's check (and an `nf`) refused past N kernel steps
 //!                            instead of the default;
-//!                            print, nf, type, report and info take it too
+//!                            print, nf, type, reads, report and info take it too
 //! antt check --memory-limit SIZE FILE|DIR
 //!                            … each item's check (and an `nf`) refused once its values take
 //!                            more than SIZE of memory instead of the default, 8GiB. SIZE is a
 //!                            whole number with its unit, MiB or GiB: 16GiB, 512MiB;
-//!                            print, nf, type
-//!                            and report take it too
+//!                            print, nf, type, reads and report take it too
 //! antt … --process-memory SIZE
 //!                            … the process ends, with one line and exit status 3, once it holds
 //!                            more than SIZE of memory all told, instead of the default, nine
@@ -47,13 +46,13 @@
 //!                            larger than what the default leaves room for (about 500 million
 //!                            nodes with no address-space limit; the arena-full message tells
 //!                            you when); print,
-//!                            nf, type and report take it too (docs/parallelism.md "The session
+//!                            nf, type, reads and report take it too (docs/parallelism.md "The session
 //!                            arena")
 //! antt check --no-cache FILE|DIR
 //!                            … reading and writing nothing in the cache directory: everything is
 //!                            elaborated and checked in this run. Without the flag what the cache
 //!                            holds of unchanged text is taken ON TRUST, neither elaborated nor
-//!                            checked again (docs/packaging.md §4.3a); nf, type, report and info
+//!                            checked again (docs/packaging.md §4.3a); nf, type, reads, report and info
 //!                            take it too
 //! antt check --allow-holes FILE|DIR
 //!                            … a surface declaration whose signature checks but whose body has
@@ -73,7 +72,7 @@
 //!                            … with the named native extensions enabled (Rust implementations of
 //!                            chosen types, compiled in: `--help` lists them; each one's
 //!                            requirements must be named too). What an enabled one computes
-//!                            is trusted, not checked; print, nf, type, report, info and tokens
+//!                            is trusted, not checked; print, nf, type, reads, report, info and tokens
 //!                            take it too
 //! antt print FILE            check FILE, then print what the kernel holds of it, in the core text format: each item's type and term as they were
 //!                            admitted, nothing unfolded. Of a surface file: the items that its own declarations were elaborated to
@@ -160,7 +159,7 @@ fn usage_text(registry: NativeRegistry) -> String {
          antt interface [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--allow-axioms NAME,…] [--allow-native-ext EXT,…] DIR FILE | antt init --project-notes [DIR]\n       \
          antt help [COMMAND] | antt COMMAND --help | antt --version\n\
          Except for lsp, a command's flags may stand anywhere among its arguments, each at most once.\n\
-         progress: while check, print, nf, type, info, report or interface runs, a terminal on standard error shows one line with the step's seconds, what antt is doing and any count of modules done. antt erases it before the results. TERM=dumb turns it off.\n\
+         progress: while check, print, nf, type, reads, info, report or interface runs, a terminal on standard error shows one line with the step's seconds, what antt is doing and any count of modules done. antt erases it before the results. TERM=dumb turns it off.\n\
          the cache: an imported (or project) module whose checked artifact in the cache is still valid is admitted on the verdicts\n\
          recorded there, neither elaborated nor checked by the kernel in this run, and so is any unchanged declaration group installed from the cache's records (the\n\
          checked file's own, or a re-elaborated module's). So the INTEGRITY of the cache directory (artifacts and record packs: nobody but antt wrote them) is part of what the verdict rests on; the summary line and `antt report`'s \"trust\" say what was taken so.\n\

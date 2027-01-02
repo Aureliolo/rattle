@@ -101,7 +101,9 @@ fn help_lists_every_extension_under_the_flag() {
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr.contains("\n  nat "), "{stderr}");
     // a command's own help names them all on the flag's line
-    for cmd in ["check", "print", "nf", "type", "info", "tokens", "report"] {
+    for cmd in [
+        "check", "print", "nf", "type", "reads", "info", "tokens", "report",
+    ] {
         let out = antt(&[cmd, "--help"]);
         let (stdout, _) = text(&out);
         let line = (stdout.lines())
