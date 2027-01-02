@@ -261,7 +261,9 @@ class Actions(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         if "bazel_select.py" not in text:
             self.skipTest("this tree has no Bazel jobs")
-        self.assertIn('if [ "$EVENT" = pull_request ]; then range=(--base "$(git rev-parse HEAD^1)" --head HEAD); else range=(--all); fi', text)
+        # a pull request has its base, a push to main the commit of the last green run, and a run by hand neither
+        self.assertIn('case "$EVENT" in pull_request) base=$(git rev-parse HEAD^1) ;; push) base=$SINCE ;; esac', text)
+        self.assertIn('if [ -n "$base" ]; then range=(--base "$base" --head HEAD); else range=(--all); fi', text)
         self.assertNotIn("pull_request.base.sha }}\n          TOOLS", text)
 
     def test_every_cache_entry_is_restored_from_the_path_it_is_saved_from(self):
@@ -366,13 +368,37 @@ class RequiredChecks(unittest.TestCase):
             self.assertIn("  pull_request:", on, context)
             self.assertIn("  merge_group:", on, context)
             self.assertNotIn("paths", on, context)
-            self.assertNotIn("branches", on, context)
+            # the two events of the check take no branch filter; ci.yml's push to main has one
+            for event in ("pull_request", "merge_group"):
+                block = re.search(rf"^  {event}:\n((?:    .*\n|\n)*)", on + "\n", re.M)[1]
+                self.assertNotIn("branches", block, context)
 
     def test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request(self):
         text = (ROOT / ".github/workflows/contracts.yml").read_text(encoding="utf-8")
         steps = text[text.index("    steps:\n"):]
         self.assertIn("if: ${{ github.event_name == 'merge_group' }}", steps)
         self.assertEqual(steps.count("if: ${{ github.event_name == 'pull_request' }}"), 4)
+
+
+class Scalars(unittest.TestCase):
+    def test_every_workflow_and_action_file_has_no_value_that_yaml_refuses(self):
+        files = sorted((ROOT / ".github").glob("workflows/*.yml")) + sorted((ROOT / ".github").glob("actions/*/action.yml"))
+        self.assertTrue(files)
+        self.assertEqual([p for f in files for p in W.scalar_problems(f.name, f.read_text(encoding="utf-8"))], [])
+
+    def test_an_anchor_or_a_tag_is_not_the_value(self):
+        for good in ("      - run: &script |\n          echo result: a: b\n      - run: *script", "      - run: !!str |\n          a: b: c",
+                     "env: &shared\n  A: b", "name: &n 'a: b'"):
+            self.assertEqual(W.scalar_problems("w", good + "\n"), [], good)
+
+    def test_a_value_without_quotes_that_holds_a_colon_and_a_space_is_refused(self):
+        for bad in ("shell: bash: with pipefail", "      - name: tests: all of them", "  if: ${{ a && 'b: c' }}", "  name: ends:",
+                    "      - run: &script echo result: a: b", "name: !!str a: b"):
+            self.assertEqual(len(W.scalar_problems("w", bad + "\n")), 1, bad)
+        for good in ('name: "tests: all"', "name: 'tests: all'", "shell: bash    # note: pipefail", "url: https://example.org/a",
+                     "  run: |\n    echo a: b\n    x: y: z", "      - run: >-\n          a: b: c\n        shell: bash", "# a: b: c",
+                     "on: { push: { branches: [main] } }", "  - { name: Linux x86-64, os: ubuntu-latest }"):
+            self.assertEqual(W.scalar_problems("w", good + "\n"), [], good)
 
 
 class CompilerCache(unittest.TestCase):
@@ -396,7 +422,7 @@ class CompilerCache(unittest.TestCase):
         step = job[job.index("- name: Every manual test that no run reaches"):job.index("- uses: actions/upload-artifact")]
         self.assertIn('python3 -B "$TOOLS/tools/ci/manual_tests.py" check --root rattle', step)
         self.assertIn("manual-tests", step)
-        patterns = step.replace("\\\n", " ").split("git diff --quiet --no-renames HEAD^1 HEAD -- ", 1)[1].split("; then", 1)[0]
+        patterns = step.replace("\\\n", " ").split('git diff --quiet --no-renames "$base" HEAD -- ', 1)[1].split("; then", 1)[0]
         wanted = {"rattle/BUILD", "rattle/lib/BUILD.bazel", "rattle/pkg/défs.bzl", "rattle/rules.bzl",
                   "rattle/MODULE.bazel", "rattle/tests/manual-tests.txt"}
         with TemporaryDirectory() as tmp:

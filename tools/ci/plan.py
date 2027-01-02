@@ -540,7 +540,7 @@ def changed_files(event, base, head, root=ROOT):
 
 def controls_before(event, base, root=ROOT):
     """The text of stack/controls.py in the base of a pull request (the first parent of the merge), or None."""
-    if event != "pull_request":
+    if event not in ("pull_request", "push"):
         return None
     done = git("show", f"{base or 'HEAD^1'}:stack/controls.py", check=False, cwd=root)
     return None if done.returncode else done.stdout
@@ -583,15 +583,15 @@ def main(argv):
         print("plan: the antt dependency graph could not be read (cargo metadata in antt/), so the tests cannot be chosen", file=sys.stderr)
         return 1
     files = [l for l in sys.stdin.read().splitlines() if l] if args.stdin else changed_files(args.event, args.base, args.head, root)
-    if args.event in ("push", "workflow_dispatch", "schedule") and not args.stdin:
-        files = None  # main and manual runs test everything
+    if args.event in ("push", "workflow_dispatch", "schedule") and not args.stdin and not (args.event == "push" and args.base):
+        files = None  # manual runs test everything, and so does a push that names no base
     if files is None:
         plan = build(["<unknown change>"], args.event, graph, root, draft=args.draft)
         plan["reasons"].append("the changed paths could not be read")
     else:
         before = None if args.stdin else controls_before(args.event, args.base, root)
         plan = build(files, args.event, graph, root, draft=args.draft, controls_before=before,
-                     base=(args.base or "HEAD^1") if args.event == "pull_request" else None)
+                     base=(args.base or "HEAD^1") if args.event in ("pull_request", "push") else None)
     text = json.dumps(plan, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

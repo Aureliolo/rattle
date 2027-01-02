@@ -5,10 +5,14 @@
 
     python3 tools/ci/lanes.py changed --repo OWNER/REPO --workflow platforms.yml --sha SHA [--github-output FILE]
     python3 tools/ci/lanes.py busy --repo OWNER/REPO --workflow ci.yml --prefix rattle/ --prefix antt/ [--github-output FILE]
+    python3 tools/ci/lanes.py since --repo OWNER/REPO --workflow ci.yml
     python3 tools/ci/lanes.py report --repo OWNER/REPO --title TEXT --state red|green --url RUN_URL --sha SHA
 
 `changed` prints `changed=true` unless the newest successful run of the workflow on `main` was made for exactly this commit.
 A lane that was never green, or a question GitHub cannot answer, counts as changed: the lane then runs, never the other way.
+
+`since` prints the commit of the newest successful run that a push to `main` started, or nothing: what the run after a merge
+compares with, so that the merges that came while another run was going are judged too. It fails when GitHub does not answer.
 
 `busy` prints `busy=true` when a pull request has an unfinished run of the workflow and changes a file under one of the
 prefixes, or a run names no pull request (a branch of this repository without one, or a fork): a night by hand that took its
@@ -24,6 +28,7 @@ Only the standard library and the `gh` program (preinstalled on GitHub's runners
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 
@@ -43,12 +48,18 @@ def must(what, result):
     return result
 
 
-def last_green_sha(repo, workflow, runner=subprocess.run):
-    """The commit of the newest successful run of `workflow` on main, or None."""
-    code, out, _ = gh("api", f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=success&per_page=1",
+def last_green_sha(repo, workflow, runner=subprocess.run, event="", strict=False):
+    """The commit of the newest successful run of `workflow` on main, or None. With `event`, only a run that it started: a pull
+    request from a fork's branch `main` is a run on a branch of that name too. With `strict`, a question that GitHub did not answer
+    raises: None then means that there is no such run, and never that it is unknown."""
+    only = f"&event={event}" if event else ""
+    code, out, err = gh("api", f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=success{only}&per_page=1",
                       "--jq", ".workflow_runs[0].head_sha // empty", runner=runner)
     sha = out.strip()
-    return sha if code == 0 and len(sha) == 40 else None
+    known = code == 0 and re.fullmatch("[0-9a-f]{40}", sha)
+    if strict and not known and (code != 0 or sha):
+        raise RuntimeError(f"GitHub did not say which run of {workflow} was green last (status {code}): {(err or out)[-300:]}")
+    return sha if known else None
 
 
 def changed(repo, workflow, sha, runner=subprocess.run):
@@ -131,6 +142,9 @@ def main(argv):
     b.add_argument("--workflow", required=True)
     b.add_argument("--prefix", action="append", required=True)
     b.add_argument("--github-output")
+    s = sub.add_parser("since")
+    s.add_argument("--repo", required=True)
+    s.add_argument("--workflow", required=True)
     r = sub.add_parser("report")
     r.add_argument("--repo", required=True)
     r.add_argument("--title", required=True)
@@ -145,6 +159,9 @@ def main(argv):
         if a.github_output:
             with open(a.github_output, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
+        return 0
+    if a.cmd == "since":
+        print(last_green_sha(a.repo, a.workflow, event="push", strict=True) or "")
         return 0
     if a.cmd == "busy":
         found = busy(a.repo, a.workflow, a.prefix)
