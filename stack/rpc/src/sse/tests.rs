@@ -116,3 +116,21 @@ fn the_ids_that_small_events_inherit_are_bounded_for_each_feed() {
     }
     assert_eq!(parser.feed("data\n\n".repeat(fit + 1).as_bytes()), Err(TooLarge::Ids));
 }
+
+#[test]
+fn an_id_counts_from_the_blank_line_after_it() {
+    let mut parser = Parser::new();
+    assert_eq!(parser.feed(b"id: 4\ndata: a\n\nid: 5\ndata: b\n").unwrap().len(), 1);
+    assert_eq!(parser.last_id(), Some("4")); // where to go on if the stream is cut here
+    assert_eq!(parser.feed(b"\n").unwrap()[0].id.as_deref(), Some("5"));
+    assert_eq!(parser.last_id(), Some("5"));
+    // An event without an id keeps the last one, and an id without data sets it.
+    assert_eq!(parser.feed(b"data: c\n\n").unwrap()[0].id.as_deref(), Some("5"));
+    parser.feed(b"id: 6\n\n").unwrap();
+    assert_eq!(parser.last_id(), Some("6"));
+    // An empty id clears it, also only then.
+    parser.feed(b"id\n").unwrap();
+    assert_eq!(parser.last_id(), Some("6"));
+    parser.feed(b"\n").unwrap();
+    assert_eq!(parser.last_id(), Some(""));
+}
