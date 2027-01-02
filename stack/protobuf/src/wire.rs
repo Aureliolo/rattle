@@ -9,6 +9,7 @@ pub const MAX_FIELD: u32 = 0x1fff_ffff;
 
 /// A tag's field number, wire type and byte offset.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Tag {
     pub number: u32,
     pub wire: u8,

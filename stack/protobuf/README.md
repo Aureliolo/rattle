@@ -38,7 +38,9 @@ order.name = "paper".to_string();
 order.paid = Some(Paid::Cash(0));
 let bytes = order.encode();
 let order = Order::decode(&bytes)?;
-let limits = protobuf::Limits { depth: 20, elements: 500 };
+let mut limits = protobuf::Limits::default();
+limits.depth = 20;
+limits.elements = 500;
 let order = Order::decode_with(&bytes, &limits)?;
 ```
 
@@ -56,3 +58,6 @@ known field whose wire type doesn't fit: the specification leaves that open.
 
 Unsupported: `.proto` files, groups as fields, extensions, JSON mapping,
 `Any` and other well-known types, and gRPC.
+
+`Limits`, `Error` and `ErrorKind` are `#[non_exhaustive]`: a later 0.1 version may add a limit, a field or a
+case. The modules `field` and `wire` are for what `message!` writes, not for callers.

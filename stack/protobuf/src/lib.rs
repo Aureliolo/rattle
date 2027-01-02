@@ -18,6 +18,7 @@ pub use message::valid_numbers;
 
 /// Limits shared by all parts of one decoded message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// Nesting below the root, including map entries and skipped groups.
     pub depth: usize,
@@ -33,6 +34,7 @@ impl Default for Limits {
 
 /// A refused input and its zero-based byte offset from the start of the message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Error {
     pub offset: usize,
     pub kind: ErrorKind,
@@ -40,6 +42,7 @@ pub struct Error {
 
 /// Why a message was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ErrorKind {
     Truncated,
     VarintOverflow,
