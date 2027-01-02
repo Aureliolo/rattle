@@ -64,6 +64,16 @@ class Prose(unittest.TestCase):
         files = {"antt/crates/core/src/lib.rs": '#![doc = include_str!("../../../tools/x/DOC.md")]\n'}
         self.assertEqual(self.selected(files, "antt/tools/x/DOC.md")[:2], (["core"], False))
 
+    def test_a_markdown_file_inside_a_tree_that_a_gate_walks_selects_as_before(self):
+        for path in ("antt/lib/src/NOTES.md", "antt/lib/native/src/NOTES.md", "antt/port/collections/src/NOTES.md",
+                     "antt/mathlib/src/deep/NOTES.md", "antt/fixtures/surface/accept/NOTES.md"):
+            self.assertTrue(self.selected({}, path)[1], path)
+        for path in ("stack/ws/src/NOTES.md", "stack/ws/proofs/NOTES.md", "stack/ws/specs/NOTES.md"):
+            self.assertEqual(self.selected({}, path)[2], [path], path)
+        # the documents beside those trees are free
+        for path in ("antt/lib/NOTES.md", "antt/port/collections/README.md", "antt/mathlib/DETAILS.md", "stack/ws/NOTES.md"):
+            self.assertEqual(self.selected({}, path), ([], False, []), path)
+
     def test_a_markdown_file_that_is_gone_selects_what_it_did_before(self):
         p = P.Plan(self.GRAPH, {"ws": set()}, {}, {}, root=self.tree({}))
         p.add("antt/tools/x/README.md")
@@ -96,7 +106,6 @@ class Prose(unittest.TestCase):
 
     def test_what_the_fixture_gate_walks_over_selects_its_crate(self):
         files = {"antt/crates/antt/tests/fixture_gate.rs": 'match x { Some("md") => {} }\n'}
-        self.assertEqual(self.selected(files, "antt/fixtures/surface/README.md")[:2], (["antt"], False))
         self.assertEqual(self.selected(files, "antt/mathlib/DETAILS.md")[:2], ([], False))
 
     def test_every_source_of_this_tree_that_walks_over_markdown_files_is_listed(self):

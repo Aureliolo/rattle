@@ -3106,6 +3106,8 @@ for rel, old, new, module, test in (
 for rel, old, new, test in (
         ("tools/ci/readers.py", "== path:\n            return True", "== path:\n            return False",
          "test_a_markdown_file_that_a_crate_includes_still_selects_that_crate"),
+        ("tools/ci/readers.py", "if GATED.match(path):", "if False:",
+         "test_a_markdown_file_inside_a_tree_that_a_gate_walks_selects_as_before"),
         ("tools/ci/readers.py", "not (self.root / path).is_file() or ", "",
          "test_a_markdown_file_that_is_gone_selects_what_it_did_before"),
         ("tools/ci/readers.py", "                    return None\n        controls", "                    continue\n        controls",

@@ -8,6 +8,9 @@ the file; a planted bug of stack/controls.py in it. A source of a crate selects 
 runs on every pull request (cargo-rattle, tools/, .github/) selects nothing more. A reader that is none of these, or one that walks
 over Markdown files whose folder is not written in WALKERS, makes the answer unknown, and plan.py then selects what it selected
 before: too much, never too little.
+
+A tree of sources or data (GATED) is never asked: a gate may walk it and refuse a file that does not belong there, without ever
+naming Markdown (library_gate and port_gate of crate antt do). A Markdown file in one selects what it did before.
 """
 import os
 import re
@@ -16,6 +19,8 @@ from pathlib import Path
 import stack_scope
 
 AREAS = ("stack", "antt")
+# The trees that gates walk: the fixtures, and every folder of sources, specs or proofs (antt/lib/src, antt/port/*/src, ...).
+GATED = re.compile(r"^(?:antt/fixtures/|(?:antt|stack)/(?:[^/]+/)*(?:src|specs|proofs|lemmas)/)")
 SKIP = {"target", "node_modules", "__pycache__", ".git"}
 SOURCES = {"", ".rs", ".py", ".sh", ".ps1", ".bzl", ".bazel", ".js", ".mjs", ".ts", ".c", ".h"}
 INCLUDE = re.compile(r'\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+\.md)"\s*\)')
@@ -78,6 +83,8 @@ class Readers:
     def of(self, path):
         """(antt crates, paths that stand for stack crates) that a change to `path` selects, or None when that is not known."""
         area = path.split("/", 1)[0]
+        if GATED.match(path):
+            return None
         # (a file that is not there was removed or renamed away: a link or a walk may miss it, so it counts as unknown)
         if area not in AREAS or not path.endswith(".md") or not (self.root / path).is_file() or not self.antt_graph or not self.stack_graph:
             return None
