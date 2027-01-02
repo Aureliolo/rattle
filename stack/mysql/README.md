@@ -6,19 +6,14 @@ Written by ggerasimenkov (Apache License 2.0). The repository's NOTICE says wher
 
 ## Connect and run a query
 
-Pass the DER bytes of the trusted root certificate as `ca`. The server certificate must match the host or IP address. Set `database` to `Some(name)` to select a database at login.
+Pass the DER bytes of the trusted root certificate as `ca`. `Config::new` takes port 3306, no database and a ten second timeout; set `port`, `database` or `timeout` on it for others. The server certificate must match the host or IP address. Set `database` to `Some(name)` to select a database at login.
 
 ```rust
 use mysql::{Config, Connection, Error, Transport, Value};
-use std::time::Duration;
 
-fn example(host: String, port: u16, user: String, password: String, ca: Vec<u8>) -> Result<(), Error> {
-    let mut db = Connection::connect(&Config {
-        host, port, user, password,
-        database: None,
-        transport: Transport::Tls { roots: vec![ca] },
-        timeout: Duration::from_secs(10),
-    })?;
+fn example(host: &str, user: &str, password: &str, ca: Vec<u8>) -> Result<(), Error> {
+    let config = Config::new(host, user, password, Transport::Tls { roots: vec![ca] });
+    let mut db = Connection::connect(&config)?;
     db.begin()?;
     let result = db.execute("SELECT CAST(? AS SIGNED) AS n", &[Value::Int(-7)])?;
     assert_eq!(result.rows, vec![vec![Value::Int(-7)]]);
@@ -66,6 +61,10 @@ MySQL can round a FLOAT when formatting it as text for `query`. Use `execute` wi
 Run `stack/test.sh mysql` from the repository root. The regular tests need no database. [The recorded session](src/tests.rt) checks the bytes sent by the client against replies from MySQL 8.0.46 with a fixed handshake challenge. It covers login, recovery after a server error, both query protocols and transaction commands. Separate tests run TLS over loopback.
 
 [The live test](src/tests/live.rt) is opt-in. Use a disposable MySQL 8 server on 127.0.0.1 with a certificate for that IP and an account named `rattle_test` using `caching_sha2_password`. Grant it CREATE TEMPORARY TABLES on the database `rattle_test`. Start with a fresh account to exercise full authentication. In a private directory put `port` and `password` without trailing newlines, the DER root in `ca.der` and an unrelated DER root in `other.der`.
+
+`Config`, `Transport`, `Value`, `QueryResult` and `Error` are `#[non_exhaustive]`: a later 0.1 version may
+add a field or a case. A new setting of TLS comes as a new case of `Transport` or a field of `Config`, not as
+a field of `Transport::Tls`.
 
 ```sh
 export RATTLE_MYSQL_TEST_DIR=/absolute/path/to/private/directory

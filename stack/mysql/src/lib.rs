@@ -16,6 +16,7 @@ mod wire;
 mod tests;
 
 /// How a connection is carried. There is no default: a caller names one of the two.
+#[non_exhaustive]
 pub enum Transport {
     /// TLS 1.3. The server's certificate must chain to one of these roots (DER) and match
     /// `Config::host`.
@@ -27,6 +28,7 @@ pub enum Transport {
 }
 
 /// Connection settings. A failed TLS handshake never falls back to a plain connection.
+#[non_exhaustive]
 pub struct Config {
     pub host: String,
     pub port: u16,
@@ -35,6 +37,23 @@ pub struct Config {
     pub database: Option<String>,
     pub transport: Transport,
     pub timeout: Duration,
+}
+
+impl Config {
+    /// Settings for a server on port 3306, with no database chosen and ten seconds for the login
+    /// and for each later read or write. The fields can be set afterwards. There is no default
+    /// transport: the caller names one.
+    pub fn new(host: &str, user: &str, password: &str, transport: Transport) -> Self {
+        Self {
+            host: host.to_owned(),
+            port: 3306,
+            user: user.to_owned(),
+            password: password.to_owned(),
+            database: None,
+            transport,
+            timeout: Duration::from_secs(10),
+        }
+    }
 }
 
 /// A single blocking MySQL session. Commands on a connection run one at a time.
@@ -54,6 +73,7 @@ impl Connection {
 
 /// An input parameter or a value from a row.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Value {
     Null,
     Int(i64),
@@ -65,6 +85,7 @@ pub enum Value {
 
 /// A complete result set, or the counters from a statement with no rows.
 #[derive(Debug, PartialEq)]
+#[non_exhaustive]
 pub struct QueryResult {
     /// Names in the same order as the values in each row.
     pub columns: Vec<String>,
@@ -75,10 +96,12 @@ pub struct QueryResult {
 
 /// Why login or a command failed. Only a synchronized session can accept more commands.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     Io(io::ErrorKind),
     Tls(tls::stream::Error),
     /// A complete error reply. A failed statement leaves the protocol in sync.
+    #[non_exhaustive]
     Server { code: u16, state: Option<String>, message: String },
     /// Invalid input. A parameter count mismatch is detected after PREPARE, before EXECUTE.
     Invalid(&'static str),

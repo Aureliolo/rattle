@@ -317,3 +317,11 @@ fn a_server_that_offers_no_tls_gets_not_one_byte() {
     });
     assert_eq!(result, Err(Error::Authentication("the server does not offer TLS")));
 }
+
+#[test]
+fn new_settings_have_the_usual_port_no_database_and_a_timeout() {
+    let settings = Config::new("db.example", "reader", "secret", Transport::Unencrypted); // not-a-secret
+    assert_eq!((settings.port, settings.database.as_deref()), (3306, None));
+    assert_eq!(settings.timeout, Duration::from_secs(10));
+    assert_eq!((settings.host.as_str(), settings.user.as_str(), settings.password.as_str()), ("db.example", "reader", "secret"));
+}

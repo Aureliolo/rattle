@@ -11175,6 +11175,9 @@ CONTROLS = [
     ("mysql", "mysql/src/response.rs",
      "None if hour != 0 || minute != 0", "None if hour != hour || minute != 0",
      "a_date_or_time_that_cannot_be_is_refused"),
+    ("mysql", "mysql/src/lib.rs",
+     "port: 3306,", "port: 3307,",
+     "new_settings_have_the_usual_port_no_database_and_a_timeout"),
 ]
 
 
