@@ -324,6 +324,31 @@ class Runners(unittest.TestCase):
         self.assertTrue(self.refused(" ${{ matrix.os }}", "    strategy:\n      matrix: ${{ fromJSON(needs.a.outputs.m) }}\n"))
 
 
+class ProblemMatcher(unittest.TestCase):
+    """The setup action registers a matcher that reads rustc's messages."""
+    SAID = ("error[E0308]: mismatched types\n  --> crates/antt/src/main.rs:12:9\n   |\n"
+            "warning: unused variable: `x`\n --> src/lib.rs:3:5\nerror: aborting due to 1 previous error\n")
+
+    def test_it_reads_the_file_the_line_and_the_message(self):
+        import json
+        folder = ROOT / ".github/actions/setup"
+        head, place = (json.loads((folder / "rustc-matcher.json").read_text(encoding="utf-8"))["problemMatcher"][0]["pattern"])
+        found, message = [], None
+        # GitHub's runner tries the first pattern on a line and the second on the line after a match.
+        for line in self.SAID.splitlines():
+            where = message and re.search(place["regexp"], line)
+            if where:
+                found.append((message[head["severity"]], message[head["code"]], message[head["message"]],
+                              where[place["file"]], where[place["line"]], where[place["column"]]))
+            message = re.search(head["regexp"], line)
+        self.assertEqual(found, [("error", "E0308", "mismatched types", "crates/antt/src/main.rs", "12", "9"),
+                                 ("warning", None, "unused variable: `x`", "src/lib.rs", "3", "5")])
+
+    def test_the_action_registers_it_when_it_sets_up_rust(self):
+        text = (ROOT / ".github/actions/setup/action.yml").read_text(encoding="utf-8")
+        self.assertIn("""    - if: ${{ inputs.rust-key != '' }}\n      shell: bash\n      run: echo "::add-matcher::$GITHUB_ACTION_PATH/rustc-matcher.json"\n""", text)
+
+
 class BaseChange(unittest.TestCase):
     """`ci-ok` must not stay valid when the base branch of a pull request changes: the plan is made from the base."""
 

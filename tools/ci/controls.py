@@ -3173,6 +3173,14 @@ CONTROLS += [
      "test_workflow_rules", "test_a_matrix_that_writes_out_no_os_is_refused"),
 ]
 
+# rustc's errors become annotations.
+CONTROLS += [
+    (".github/actions/setup/rustc-matcher.json", '"file": 1, "line": 2', '"file": 2, "line": 1',
+     "test_workflow_rules", "test_it_reads_the_file_the_line_and_the_message"),
+    (".github/actions/setup/action.yml", '"::add-matcher::', '"add-matcher ',
+     "test_workflow_rules", "test_the_action_registers_it_when_it_sets_up_rust"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [
