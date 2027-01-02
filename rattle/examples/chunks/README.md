@@ -9,7 +9,7 @@ It is safe code over `thread::join`, whose contract has both closures' postcondi
 With the compiler package and proof kit from the same release, run this in a copy of `rattle/examples/chunks`:
 
 ```sh
-cargo rattle prove
+cargo rattle prove  # or cargo-rattle prove without Cargo
 ```
 
 This checks the library, not the separate programs in `tests/`.

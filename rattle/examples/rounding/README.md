@@ -9,7 +9,7 @@ Core's methods round a number that is within a part in 2^52 of the value. So the
 With the compiler package and proof kit from the same release, run this in a copy of `rattle/examples/rounding`:
 
 ```sh
-cargo rattle prove
+cargo rattle prove  # or cargo-rattle prove without Cargo
 ```
 
 This checks the library, not the separate programs in `tests/`. The search can take a few minutes.
