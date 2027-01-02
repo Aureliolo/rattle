@@ -386,8 +386,14 @@ class Scalars(unittest.TestCase):
         self.assertTrue(files)
         self.assertEqual([p for f in files for p in W.scalar_problems(f.name, f.read_text(encoding="utf-8"))], [])
 
+    def test_an_anchor_or_a_tag_is_not_the_value(self):
+        for good in ("      - run: &script |\n          echo result: a: b\n      - run: *script", "      - run: !!str |\n          a: b: c",
+                     "env: &shared\n  A: b", "name: &n 'a: b'"):
+            self.assertEqual(W.scalar_problems("w", good + "\n"), [], good)
+
     def test_a_value_without_quotes_that_holds_a_colon_and_a_space_is_refused(self):
-        for bad in ("shell: bash: with pipefail", "      - name: tests: all of them", "  if: ${{ a && 'b: c' }}", "  name: ends:"):
+        for bad in ("shell: bash: with pipefail", "      - name: tests: all of them", "  if: ${{ a && 'b: c' }}", "  name: ends:",
+                    "      - run: &script echo result: a: b", "name: !!str a: b"):
             self.assertEqual(len(W.scalar_problems("w", bad + "\n")), 1, bad)
         for good in ('name: "tests: all"', "name: 'tests: all'", "shell: bash    # note: pipefail", "url: https://example.org/a",
                      "  run: |\n    echo a: b\n    x: y: z", "      - run: >-\n          a: b: c\n        shell: bash", "# a: b: c",

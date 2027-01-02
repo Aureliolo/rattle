@@ -26,7 +26,7 @@ When a run fails, its summary page lists each failed step with the one command t
 A draft pull request runs stage 1 only. Marking it ready starts stage 2.
 
 **After a merge** `ci.yml` runs on `main` too, on every push: the jobs that the plan selects for everything that came since the
-newest green run of this kind (`tools/ci/lanes.py since`; without one, the last merge). One such run goes at a time, and of the pushes that
+newest green run of this kind (`tools/ci/lanes.py since`). Without one, everything is selected; if GitHub does not say which it was, the run is red. One such run goes at a time, and of the pushes that
 come meanwhile only the newest waits, which then judges all of them. A red run leaves the base where it is, so what made it red
 is judged again until it is green. Bazel targets that do not fit the shards are said and left to the night.
 

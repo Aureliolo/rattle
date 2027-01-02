@@ -305,10 +305,11 @@ def scalar_problems(name, text):
         m = re.match(r"""^( *(?:- +)*)(?:(?!- )[^\s#'"\[{][^:#]*|"[^"]*"|'[^']*'):(?: +|$)(.*)$""", line)
         if not m:
             continue
-        value = m.group(2).strip()
+        # an anchor or a tag stands before the value and is not a part of it
+        value = re.sub(r"^(?:[&!]\S*(?:\s+|$))+", "", m.group(2).strip())
         if re.match(r"[|>][-+0-9]*(\s+#.*)?$", value):
             block = len(m.group(1))
-        elif value and value[0] not in "'\"[{&*#!":
+        elif value and value[0] not in "'\"[{*#":
             value = re.split(r"\s#", value)[0]
             if ": " in value or value.endswith(":"):
                 out.append(f"{name}:{n}: a value without quotes holds `: `, which is not YAML")

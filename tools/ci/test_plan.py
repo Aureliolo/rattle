@@ -4,10 +4,13 @@
 import contextlib
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -400,12 +403,57 @@ class Workflow(unittest.TestCase):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
         self.assertIn('lanes.py" since --repo "$REPO" --workflow ci.yml', plan_job)
         self.assertIn('merge-base --is-ancestor "$green" HEAD', plan_job)
-        self.assertIn('if [ "$EVENT" = push ]; then args+=(--base "$SINCE" --head HEAD); fi', plan_job)
+        self.assertIn('if [ "$EVENT" = push ] && [ -n "$SINCE" ]; then args+=(--base "$SINCE" --head HEAD); fi', plan_job)
         self.assertIn('case "$EVENT" in pull_request) base=$(git rev-parse HEAD^1) ;; push) base=$SINCE ;; esac', self.text)
         self.assertIn('base="${MG_BASE:-${SINCE:-$(git rev-parse HEAD^1)}}"', self.text)
         # what already fails is excused only if it failed at the last green run, not merely one merge ago
         self.assertIn('git archive "${SINCE:-HEAD^1}" stack rattle/examples', self.text)
         self.assertIn("fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}\n", self.text)
+
+    def test_without_a_green_run_after_a_merge_nothing_is_taken_for_checked(self):
+        """The step itself, on a history of a green commit, a merge that began the runs, and two merges after it."""
+        if os.name == "nt" or not shutil.which("bash"):
+            self.skipTest("bash is not installed")
+        job = self.text[self.text.index("\n      - id: since\n"):self.text.index("\n      - id: plan\n")]
+        script = textwrap.dedent(job[job.index("        run: |\n") + len("        run: |\n"):])
+        with tempfile.TemporaryDirectory() as tmp:
+            subject, tools = Path(tmp, "subject"), Path(tmp, "tools/ci")
+            tools.mkdir(parents=True)
+            (subject / ".github/workflows").mkdir(parents=True)
+
+            def git(*a):
+                return subprocess.run(["git", "-C", str(subject), "-c", "user.name=t", "-c", "user.email=t@invalid", *a], check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            def commit(text):
+                (subject / ".github/workflows/ci.yml").write_text(text, encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-qm", "c", "--allow-empty")
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            before = commit("on: x\n")
+            began = commit("group: main-after-merge\n")
+            commit("group: main-after-merge\n# more\n")
+            commit("group: main-after-merge\n# more\n")
+            for said, status, wanted in (("", 0, ("", before)), (began, 0, (began, began)), ("f" * 40, 0, ("", before)),
+                                         ("", 1, None)):
+                (tools / "lanes.py").write_text(f"import sys\nprint({said!r})\nsys.exit({status})\n", encoding="utf-8")
+                out = Path(tmp, "out")
+                out.write_text("", encoding="utf-8")
+                done = subprocess.run(["bash", "-e", "-c", script], cwd=tmp, capture_output=True, text=True, timeout=60,
+                                      env={**os.environ, "DIR": tmp, "REPO": "o/r", "GITHUB_OUTPUT": str(out),
+                                           "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary"))})
+                with self.subTest(said=said, status=status):
+                    if wanted is None:
+                        self.assertNotEqual(done.returncode, 0)
+                        self.assertEqual(out.read_text(encoding="utf-8"), "")
+                    else:
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        self.assertEqual(out.read_text(encoding="utf-8"), f"base={wanted[0]}\nfrom={wanted[1]}\n")
+        for name in ("stage1-repo", "stack-rattle"):
+            body = self.text[self.text.index(f"\n  {name}:\n"):]
+            self.assertIn("SINCE: ${{ needs.plan.outputs.from }}\n", body[:body.index("python3 -B tools/")], name)
 
     def test_a_push_with_a_base_selects_what_changed_since_and_without_one_everything(self):
         with tempfile.TemporaryDirectory() as tmp:

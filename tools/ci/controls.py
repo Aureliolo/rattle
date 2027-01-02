@@ -3090,6 +3090,18 @@ for rel, old, new, module, test in (
         (CI + "workflow_rules.py", 'if ": " in value or value.endswith(":"):', 'if value.endswith(":"):',
          "test_workflow_rules", "test_a_value_without_quotes_that_holds_a_colon_and_a_space_is_refused")):
     CONTROLS.append((rel, old, new, module, test))
+# --- a lookup that fails is never a smaller set, added programs are read from the tree, an anchor is no value
+for rel, old, new, module, test in (
+        (CI + "lanes.py", "if strict and not known and (code != 0 or sha):", "if False:",
+         "test_lanes", "test_a_question_that_github_did_not_answer_is_an_error_and_not_no_run"),
+        (".github/workflows/ci.yml", '! git -C subject merge-base --is-ancestor "$green" HEAD; then green=""; fi',
+         '! git -C subject merge-base --is-ancestor "$green" HEAD; then green=""; fi\n          green=${green:-$(git -C subject rev-parse HEAD^1)}',
+         "test_plan", "test_without_a_green_run_after_a_merge_nothing_is_taken_for_checked"),
+        (".github/workflows/nightly.yml", "compatibility --sources /work --corpus", "compatibility --corpus",
+         "test_compat_night", "test_what_the_tree_has_added_is_read_from_the_tree_and_the_rest_from_the_release"),
+        (CI + "workflow_rules.py", 're.sub(r"^(?:[&!]\\S*(?:\\s+|$))+", "", m.group(2).strip())', "m.group(2).strip()",
+         "test_workflow_rules", "test_an_anchor_or_a_tag_is_not_the_value")):
+    CONTROLS.append((rel, old, new, module, test))
 COPY += ["rattle/bootstrap/notices.sh", "rattle/bootstrap/windows.sh", "rattle/bootstrap/release"]
 # What test_prove.py of cargo-rattle compares its own numbers with.
 COPY += ["rattle/compiler/backend/codegen/optimizing/worker/src/zeroed.windows.rt", "rattle/compiler/limits/src/lib.rt"]

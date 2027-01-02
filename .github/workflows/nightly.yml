@@ -333,7 +333,8 @@ jobs:
             if [ -n "$added" ]; then
               only=()
               for name in $added; do only+=(--only "$name"); done
-              compatibility --corpus /work/rattle/tests/compatibility "${only[@]}" --json /out/added.json
+              # what the tree has added is read from the tree: the last --sources counts
+              compatibility --sources /work --corpus /work/rattle/tests/compatibility "${only[@]}" --json /out/added.json
               python3 -B tools/ci/compat_night.py --results "$RUNNER_TEMP/out/added.json" --corpus rattle/tests/compatibility --not-in "$released" \
                 --summary "$GITHUB_STEP_SUMMARY" || wrong=1
             fi

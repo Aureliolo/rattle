@@ -144,7 +144,7 @@ class Fixes(unittest.TestCase):
 class Steps(unittest.TestCase):
     """The step that runs the programs, with stand-ins for docker and zstd: each part alone makes it red."""
 
-    def run_step(self, failing=""):
+    def run_step(self, failing="", added=""):
         if os.name == "nt" or not shutil.which("bash"):
             self.skipTest("bash is not installed")
         body = job("compat")
@@ -156,19 +156,31 @@ class Steps(unittest.TestCase):
             bin_.mkdir()
             stubs = {"docker": '#!/bin/sh\necho "$*" >> "$LOG"\ncase "$*" in *"$FAILING"*) [ -z "$FAILING" ] || exit 1;; esac\n',
                      "zstd": "#!/bin/sh\nexit 0\n", "tar": '#!/bin/sh\nmkdir -p "$RUNNER_TEMP/package/rattle-x86_64-linux"\n',
-                     "python3": "#!/bin/sh\nexit 0\n"}
+                     "python3": '#!/bin/sh\ncase "$*" in *--list*) echo "$ADDED";; esac\n'}
             for name, text in stubs.items():
                 (bin_ / name).write_text(text, encoding="utf-8", newline="\n")
                 (bin_ / name).chmod(0o755)
+            if added:
+                (tmp / "rattle/tests/compatibility").mkdir(parents=True)
+                (tmp / "rattle/tests/compatibility/programs.json").write_text("{}", encoding="utf-8")
             (tmp / "compat-kit").mkdir()
             (tmp / "compat-kit/kit.tar.zst").write_bytes(b"k")
             (tmp / "antt").mkdir()
             (tmp / "antt/antt").write_bytes(b"a")
             env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(tmp), "GITHUB_WORKSPACE": str(tmp),
                    "GITHUB_STEP_SUMMARY": str(tmp / "summary"), "IMAGE": "i", "SHA256": hashlib.sha256(b"k").hexdigest(),
-                   "LOG": str(tmp / "log"), "FAILING": failing}
+                   "LOG": str(tmp / "log"), "FAILING": failing, "ADDED": added}
             done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
             return done.returncode, (tmp / "log").read_text(encoding="utf-8"), done.stdout + done.stderr
+
+    def test_what_the_tree_has_added_is_read_from_the_tree_and_the_rest_from_the_release(self):
+        status, ran, said = self.run_step(added="new-one")
+        self.assertEqual(status, 0, said)
+        calls = [line.split() for line in ran.splitlines() if "compatibility.py" in line]
+        self.assertEqual(len(calls), 2, ran)
+        # compatibility.py takes the last of two --sources
+        self.assertEqual([[w[i + 1] for i, x in enumerate(w) if x == "--sources"][-1] for w in calls], ["/work/released", "/work"])
+        self.assertIn("new-one", calls[1])
 
     def test_everything_runs_and_is_green(self):
         status, ran, said = self.run_step()

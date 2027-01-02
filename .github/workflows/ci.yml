@@ -60,8 +60,10 @@ jobs:
       antt_shards: ${{ steps.plan.outputs.antt_shards }}
       stack_parts: ${{ steps.plan.outputs.stack_parts }}
       controls_parts: ${{ steps.plan.outputs.controls_parts }}
-      # the run after a merge: the commit that it compares with
+      # the run after a merge: the commit of the last green one (empty: there is none, and everything runs), and the commit that
+      # the checks of two trees compare with
       base: ${{ steps.since.outputs.base }}
+      from: ${{ steps.since.outputs.from }}
     steps:
       # The planner and the gate come from the base of the change: a change cannot loosen
       # the rule that says what it must pass. The change itself is only read as data.
@@ -101,11 +103,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # None yet, or one that is not below this commit: the parent.
+          # Red if GitHub does not answer. Empty if no run after a merge was green yet, or the last one is not below this commit:
+          # then everything runs, and never a smaller set.
           green=$(python3 -B "$DIR/tools/ci/lanes.py" since --repo "$REPO" --workflow ci.yml)
-          if [ -z "$green" ] || ! git -C subject merge-base --is-ancestor "$green" HEAD; then green=$(git -C subject rev-parse HEAD^1); fi
+          if [ -n "$green" ] && ! git -C subject merge-base --is-ancestor "$green" HEAD; then green=""; fi
+          from=$green
+          if [ -z "$from" ]; then
+            # for the checks that compare two trees: the commit before the runs after merges began
+            began=$(git -C subject log --first-parent --diff-merges=first-parent --no-patch --format=%H -S main-after-merge -- .github/workflows/ci.yml | tail -n 1)
+            from=$(git -C subject rev-parse "$began^1")
+          fi
           echo "base=$green" >> "$GITHUB_OUTPUT"
-          echo "This run judges what came since $green." >> "$GITHUB_STEP_SUMMARY"
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          echo "Last green run after a merge: ${green:-none, so everything runs}. Trees are compared with $from." >> "$GITHUB_STEP_SUMMARY"
       - id: plan
         env:
           DIR: ${{ steps.pick.outputs.dir }}
@@ -119,7 +129,7 @@ jobs:
         run: |
           args=(--root subject --event "$EVENT" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")
           if [ "$EVENT" = merge_group ]; then args+=(--base "$MG_BASE" --head "$MG_HEAD"); fi
-          if [ "$EVENT" = push ]; then args+=(--base "$SINCE" --head HEAD); fi
+          if [ "$EVENT" = push ] && [ -n "$SINCE" ]; then args+=(--base "$SINCE" --head HEAD); fi
           if [ "$DRAFT" = true ]; then args+=(--draft); fi
           python3 -B "$DIR/tools/ci/plan.py" "${args[@]}"
 
@@ -142,7 +152,7 @@ jobs:
         env:
           PLAN: ${{ needs.plan.outputs.plan }}
           MG_BASE: ${{ github.event.merge_group.base_sha }}
-          SINCE: ${{ needs.plan.outputs.base }}
+          SINCE: ${{ needs.plan.outputs.from }}
         run: |
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
           base="${MG_BASE:-${SINCE:-$(git rev-parse HEAD^1)}}"
@@ -523,7 +533,7 @@ jobs:
           # Some tests watch a clock, as in the job of the planted bugs.
           STACK_JOBS: "2"
           # the run after a merge: what the last green run was for
-          SINCE: ${{ needs.plan.outputs.base }}
+          SINCE: ${{ needs.plan.outputs.from }}
         run: |
           package="$RUNNER_TEMP/package"
           mkdir -p "$package" "$RUNNER_TEMP/base"

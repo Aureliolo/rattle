@@ -75,11 +75,21 @@ class Since(unittest.TestCase):
         for green, said in ((OTHER, OTHER + "\n"), ("", "\n")):
             f = Fake(green=green)
             out = io.StringIO()
-            with mock.patch.object(L.gh, "__defaults__", (f,)), mock.patch.object(L.last_green_sha, "__defaults__", (f, "")), \
+            with mock.patch.object(L.gh, "__defaults__", (f,)), mock.patch.object(L.last_green_sha, "__defaults__", (f, "", False)), \
                     contextlib.redirect_stdout(out):
                 self.assertEqual(L.main(["since", "--repo", "o/r", "--workflow", "ci.yml"]), 0)
             self.assertEqual(out.getvalue(), said)
             self.assertIn("branch=main&status=success&event=push&", f.calls[0][1])
+
+
+class SinceUnknown(unittest.TestCase):
+    def test_a_question_that_github_did_not_answer_is_an_error_and_not_no_run(self):
+        for answer in (Fake(fail=["api"]), Fake(green="<html>502</html>")):
+            out = io.StringIO()
+            with mock.patch.object(L.gh, "__defaults__", (answer,)), mock.patch.object(L.last_green_sha, "__defaults__", (answer, "", False)), \
+                    contextlib.redirect_stdout(out), self.assertRaises(RuntimeError):
+                L.main(["since", "--repo", "o/r", "--workflow", "ci.yml"])
+            self.assertEqual(out.getvalue(), "")
 
 
 class Report(unittest.TestCase):
