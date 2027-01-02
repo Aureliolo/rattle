@@ -45,7 +45,7 @@ macOS, Windows, iOS and Android have no stable system-call ABI, so their models 
 
 ## Linux distributions
 
-The x86-64 package of Preview 2 was installed and tried on 25 December 2026 in containers of Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora, openSUSE Leap 15.6 and 16.1, Arch, AlmaLinux 8 and 9, Amazon Linux 2023, Alpine and NixOS. In each of them `cargo-rattle new`, `build`, `run`, `check` and `prove` worked on a new package, with no C compiler and no git.
+See the [latest Linux release install runs](https://github.com/rattle-foundation/rattle/actions/workflows/linux-install.yml) for Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora, openSUSE Leap 15.6 and 16.1, Arch, AlmaLinux 8 and 9, Amazon Linux 2023, Alpine and NixOS. Each job checks the downloaded archive and tries `new`, `build`, `run`, `check` and `prove` in a fresh container without a network. The summary names the supplied Python and the steps that passed. This tests the Linux x86-64 package with that interpreter, not the distribution's default Python or the online installer.
 
 - `rattle` and `rattle_format` are static programs, so they need no particular C library.
 - `antt` and `antt-core`, in that package and in `antt-x86_64-linux.tar.gz`, need glibc 2.34 or newer. They don't start on Debian 11, Ubuntu 20.04, RHEL 8, Alpine or NixOS. `cargo-rattle prove` does not use them.

@@ -1,0 +1,100 @@
+# Run the published compiler, not the checkout, once in each Linux environment.
+name: Linux release installs
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions: {}
+concurrency:
+  group: linux-install-${{ github.event.release.id || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      url: ${{ steps.package.outputs.url }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      tag: ${{ steps.package.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/linux_install.py select
+
+  install:
+    permissions:
+      contents: read
+    needs: release
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - system: debian:bookworm
+            image: docker.io/library/debian@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+            python: gnu
+          - system: ubuntu:22.04
+            image: docker.io/library/ubuntu@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+            python: gnu
+          - system: ubuntu:24.04
+            image: docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+            python: gnu
+          - system: ubuntu:26.04
+            image: docker.io/library/ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+            python: gnu
+          - system: debian:13
+            image: docker.io/library/debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+            python: gnu
+          - system: fedora:44
+            image: docker.io/library/fedora@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+            python: gnu
+          - system: opensuse/leap:15.6
+            image: docker.io/opensuse/leap@sha256:79be7751205ea84559990fb76b1bec71e38d6fad41c70a4f6c921b803b58f421
+            python: gnu
+          - system: opensuse/leap:16.1
+            image: docker.io/opensuse/leap@sha256:b4c91e54541a62f5c1dd07aa604170ece3d8536da9072f5124d4fc39c10e7e47
+            python: gnu
+          - system: archlinux:base
+            image: docker.io/library/archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
+            python: gnu
+          - system: almalinux:8
+            image: docker.io/library/almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+            python: gnu
+          - system: almalinux:9
+            image: docker.io/library/almalinux@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+            python: gnu
+          - system: amazonlinux:2023
+            image: docker.io/library/amazonlinux@sha256:e07470f44106801bb05869f234fb902712e1aaf5dc6c55d57bfe0c098caab92c
+            python: gnu
+          - system: alpine:3.23
+            image: docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+            python: musl
+          - system: nixos/nix:latest
+            image: docker.io/nixos/nix@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
+            python: nix
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Prepare Python and test the download with no network
+        env:
+          IMAGE: ${{ matrix.image }}
+          SYSTEM: ${{ matrix.system }}
+          PYTHON: ${{ matrix.python }}
+          URL: ${{ needs.release.outputs.url }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: bash .github/scripts/linux_install.sh
