@@ -520,6 +520,8 @@ release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, n
 
 Bazel tries a test a second time only if `tools/ci/flaky_tests.txt` lists it, with why (at most 10; `tools/ci/flaky.py`). A listed test that needed the second try is named in the step summary, also when the run is green. The list is read from the base of the change.
 
+When a pull request is closed or merged, `cancel-closed.yml` cancels its unfinished run of `ci.yml`, with no token. It is one job for that one workflow: every further group would take one more runner for each closed pull request.
+
 ## What a job checks out
 
 A full checkout writes some 63,000 files (890 MB on disk; `antt/mathlib` is 45% of it), and a job that needs one folder

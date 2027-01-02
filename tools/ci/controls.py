@@ -3191,6 +3191,14 @@ CONTROLS += [
      "test_flaky", "test_a_green_shard_says_so_in_the_summary"),
 ]
 
+# The run of ci.yml of a closed pull request is cancelled.
+CONTROLS += [
+    (".github/workflows/cancel-closed.yml", "      cancel-in-progress: true\n", "      cancel-in-progress: false\n",
+     "test_workflow_rules", "test_it_joins_the_group_that_ci_gives_a_pull_request"),
+    (".github/workflows/cancel-closed.yml", "    types: [closed]\n", "    types: [closed, opened]\n",
+     "test_workflow_rules", "test_it_is_one_job_for_a_closed_pull_request_with_no_token"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [

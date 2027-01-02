@@ -349,6 +349,26 @@ class ProblemMatcher(unittest.TestCase):
         self.assertIn("""    - if: ${{ inputs.rust-key != '' }}\n      shell: bash\n      run: echo "::add-matcher::$GITHUB_ACTION_PATH/rustc-matcher.json"\n""", text)
 
 
+class ClosedPullRequests(unittest.TestCase):
+    """cancel-closed.yml joins ci.yml's concurrency group of a closed pull request, which cancels the run in it."""
+
+    def read(self, name):
+        return (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+
+    def test_it_joins_the_group_that_ci_gives_a_pull_request(self):
+        pr = "ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || "
+        self.assertIn(f"\nconcurrency:\n  group: {pr}", self.read("ci.yml"))
+        self.assertIn("\n    concurrency:\n      group: ci-pr-${{ github.event.pull_request.number }}\n      cancel-in-progress: true\n",
+                      self.read("cancel-closed.yml"))
+
+    def test_it_is_one_job_for_a_closed_pull_request_with_no_token(self):
+        text = self.read("cancel-closed.yml")
+        self.assertIn("\non:\n  pull_request:\n    types: [closed]\n\npermissions: {}\n", text)
+        self.assertEqual(list(W.jobs(text)), ["ci"])    # each job takes a runner
+        for word in ("write", "matrix", "uses:"):
+            self.assertNotIn(word, text)
+
+
 class BaseChange(unittest.TestCase):
     """`ci-ok` must not stay valid when the base branch of a pull request changes: the plan is made from the base."""
 
