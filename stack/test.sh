@@ -267,12 +267,12 @@ do_step() {
       ;;
     run)
       echo "== $folder"
+      local test_args=(-q)
       if [ -n "$no_node" ]; then
         # Only the long form names the ignored tests and gives each one's reason.
-        "$out/$name-tests" --format pretty
-      else
-        "$out/$name-tests" -q
+        test_args=(--format pretty)
       fi
+      "$out/$name-tests" "${test_args[@]}"
       ;;
     heads) python3 -B http/heads.py ;;
     bin)

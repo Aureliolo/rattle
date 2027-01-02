@@ -943,14 +943,18 @@ true
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "700\n700\ntaken: own\n");
 }
 
-/// Runs the function in Node.
 #[test]
-#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
-fn a_static_site_answers_a_page_at_its_link() {
+fn a_static_site_associates_the_page_function_with_viewer_requests() {
     let template = static_site::cloudfront_template("docs").unwrap();
     assert!(template.contains(&format!("\"FunctionCode\": \"{}\"", static_site::PAGE_FILE)));
     assert!(!static_site::PAGE_FILE.contains(['"', '\\', '\n']), "it stands in a JSON string");
     assert!(template.contains("\"EventType\": \"viewer-request\", \"FunctionARN\": { \"Fn::GetAtt\": [\"PageFile\", \"FunctionARN\"] }"));
+}
+
+/// Runs the function in Node.
+#[test]
+#[cfg_attr(stack_no_node, ignore = "needs Node.js")]
+fn a_static_site_answers_a_page_at_its_link() {
     let pages = [
         ("/", "/index.html"),
         ("/about", "/about/index.html"),

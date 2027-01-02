@@ -44,7 +44,7 @@ cd "$(dirname "$0")"
 #   cbindgen: tests::a_c_program_calls_the_crate_through_the_header (runs rustc)
 #   image: memory_tests (1 test; it has a #[global_allocator], and under Rattle the program that runs the tests sets one)
 #   rpc: tests::a_client_build_holds_no_server_body (runs rustc) and
-#       form::tests::a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script (runs node),
+#       form::tests::a_file_from_form_js_reaches_the_function (runs node),
 #       both with std::process::Command
 #   ui-live: tests::the_script_of_the_page_passes_its_own_tests (runs node)
 #   server: tests::h2::memory, and rpc: tests::memory (they count memory with a #[global_allocator], and under Rattle
