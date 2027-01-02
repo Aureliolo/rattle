@@ -647,5 +647,32 @@ class RunPassesTheChangedFolder(unittest.TestCase):
         # (the one that was interrupted, and at most one that the worker had already taken up)
         self.assertLessEqual(len(started), 2)
 
+class TheCopiesOfStack(unittest.TestCase):
+    def test_the_links_that_bazel_leaves_are_not_followed(self):
+        module, copied = load_controls(), []
+
+        with tempfile.TemporaryDirectory() as top:
+            top = Path(top)
+            for folder in ("stack/ui", "outputs"):
+                (top / folder).mkdir(parents=True)
+            (top / "stack/ui/a.rs").write_text("let a = 1;")
+            (top / "outputs/core.theorem").write_text("large")
+            for link in ("stack/bazel-bin", "stack/ui/bazel-out"):
+                (top / link).symlink_to(top / "outputs", target_is_directory=True)
+
+            def build(command, env, **kwargs):
+                work = Path(command[0]).parent
+                for at, _, files in os.walk(work):
+                    copied.extend(Path(at, name).relative_to(work).as_posix() for name in files)
+                return subprocess.CompletedProcess(command, 1, "", "enough")
+
+            with mock.patch.object(module, "STACK", str(top / "stack")), \
+                    mock.patch.object(module, "CONTROLS", [("ui", "ui/a.rs", "a = 1", "a = 2", "a_test")]), \
+                    mock.patch.object(module.subprocess, "run", build), mock.patch.object(sys, "argv", ["controls.py"]), \
+                    mock.patch.dict(os.environ, STACK_JOBS="1"), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(module.main(), 1)
+        self.assertEqual(copied, ["ui/a.rs"])
+
+
 if __name__ == "__main__":
     unittest.main()
