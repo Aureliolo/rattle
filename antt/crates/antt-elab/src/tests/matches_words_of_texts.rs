@@ -3976,6 +3976,19 @@ fn a_call_with_only_variables_has_no_pattern_part_to_pass() {
 }
 
 #[test]
+fn a_sibling_cannot_take_a_pattern_part_from_a_variable_either() {
+    let t = refused_and_mended(
+        "mutual\n  f : ℕ → ℕ\n  f zero = zero\n  f n = g n\n  g : ℕ → ℕ\n  g zero = zero\n  g (suc n) = f n\n",
+        "g n",
+        &["fuel", "`fix` of `std.WellFounded`"],
+        &[
+            "mutual\n  f : ℕ → ℕ\n  f zero = zero\n  f (suc n) = g n\n  g : ℕ → ℕ\n  g zero = zero\n  g (suc n) = f n\n",
+        ],
+    );
+    assert!(!t.words.contains("at a recursive field"), "{}", t.words);
+}
+
+#[test]
 fn a_call_at_which_only_a_size_gets_smaller_is_told_to_match_on_the_size() {
     let advice = "if only a size gets smaller, match on an index or an added number that counts it, and pass the smaller number at the call";
     let no = "no : {n : ℕ} → Even n → Odd n → ⊥\n";

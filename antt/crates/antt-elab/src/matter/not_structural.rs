@@ -352,6 +352,8 @@ impl Worded for Finding {
                         });
                 } else if no_pattern {
                     to.words("write the function by clauses that match on the argument that gets smaller; or, if its body is an `elim [ … ]`, name the hypothesis in the case, `(r → h)`, and write `h` for the call");
+                } else if *only_variables && !*bound_by_a_local_elim && path_constructor.is_none() {
+                    to.words("use an extra argument (fuel) and pass its predecessor, or use well-founded recursion (`fix` of `std.WellFounded`)");
                 } else if let (true, Some(callee)) = (*of_a_sibling, &call.callee) {
                     if *bound_by_a_local_elim {
                         to.words("write the match by clauses, and ");
@@ -367,8 +369,6 @@ impl Worded for Finding {
                         .name(path)
                         .words("`, or a part of one, write the call's value in its place (define it above if it is long): an end is no part of the pattern. Else ")
                         .words(PASS_A_PART);
-                } else if *only_variables {
-                    to.words("use an extra argument (fuel) and pass its predecessor, or use well-founded recursion (`fix` of `std.WellFounded`)");
                 } else {
                     to.words(PASS_A_PART);
                 }
