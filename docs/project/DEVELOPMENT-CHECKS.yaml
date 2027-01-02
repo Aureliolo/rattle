@@ -18,6 +18,8 @@ scripts:
   fork_changes.py: Checks FORK-CHANGES.yaml against the real diff from upstream.
   free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
+  linux_install.py: Selects the published archive, checks its sums and runs new, build, run, check and prove in a clean Linux container.
+  linux_install.sh: Supplies Python and the release download and starts the offline check in each distribution image.
   md_links.py: Fails a Markdown link to a repo file that is not there, and a link to an issue or pull request of another project's tracker.
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
