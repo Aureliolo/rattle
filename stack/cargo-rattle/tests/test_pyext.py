@@ -276,6 +276,58 @@ class PyextValidation(unittest.TestCase):
         pyi = cargo_rattle.pyext_generate_pyi("demo", [ex])
         self.assertIn("def anon(_arg1: int, _arg2: float, _arg0: int, /) -> int: ...", pyi)
 
+    def test_raw_string_export_name_and_unparsed_export_name_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_dir = root / "src"
+            src_dir.mkdir()
+            src_text = (
+                '#[unsafe(export_name = r"raw_sym")]\n'
+                'pub extern "C" fn f_raw(x: u64) -> u64 { x }\n\n'
+                '#[unsafe(export_name = r#"raw_hash_sym"#)]\n'
+                'pub extern "C" fn f_hash(x: u64) -> u64 { x }\n\n'
+                '#[doc = r#"#[unsafe(export_name = "fake")]"#]\n'
+                'pub extern "C" fn f_doc_only(x: u64) -> u64 { x }\n\n'
+                '#[doc = r"ends with \\"]\n'
+                '#[unsafe(no_mangle)]\n'
+                'pub extern "C" fn after_raw_doc(x: u64) -> u64 { x }\n\n'
+                '#[unsafe(export_name = "\\x73ym")]\n'
+                'pub extern "C" fn f_escaped(x: u64) -> u64 { x }\n'
+            )
+            (src_dir / "lib.rt").write_text(src_text, encoding="utf-8")
+            raw = src_text.encode("utf-8")
+
+            def row_for(marker, name):
+                s = raw.index(marker)
+                b = raw.index(b"{ x }", s)
+                return {
+                    "name": name,
+                    "at": {"file": "src/lib.rt", "byte_start": s, "byte_end": b + 5},
+                    "body": {"byte_start": b},
+                }
+
+            self.assertEqual(cargo_rattle._pyext_c_symbol_info(row_for(b'#[unsafe(export_name = r"raw_sym")]', "f_raw"), root),
+                             ("raw_sym", None))
+            self.assertEqual(cargo_rattle._pyext_c_symbol_info(row_for(b'#[unsafe(export_name = r#"raw_hash_sym"#)]', "f_hash"), root),
+                             ("raw_hash_sym", None))
+            self.assertEqual(cargo_rattle._pyext_c_symbol_info(row_for(b'#[doc = r#"#[unsafe(export_name = "fake")]"#]', "f_doc_only"), root),
+                             (None, None))
+            self.assertEqual(cargo_rattle._pyext_c_symbol_info(row_for(b'#[doc = r"ends with \\"]', "after_raw_doc"), root),
+                             ("after_raw_doc", None))
+            sym, note = cargo_rattle._pyext_c_symbol_info(row_for(b'#[unsafe(export_name = "\\x73ym")]', "f_escaped"), root)
+            self.assertIsNone(sym)
+            self.assertIsNotNone(note)
+            self.assertIn("export_name", note)
+
+    def test_scalars_are_converted_before_buffers_in_generated_c(self):
+        ex = cargo_rattle.pyext_parse_export(
+            _fn_row("scale_after", [("dst", "&mut [u64]"), ("factor", "u64")], "usize")
+        )
+        c_src = cargo_rattle.pyext_generate_c("demo", [ex])
+        idx_scalar = c_src.index("rattle_py_parse_uint(rattle_py_args[1],")
+        idx_buf = c_src.index("rattle_py_acquire_buffer(rattle_py_args[0],")
+        self.assertLess(idx_scalar, idx_buf)
+
 
 class _PyextFake(Fake):
     """Stand-in compiler & C compiler for CLI orchestration tests."""
@@ -407,6 +459,151 @@ class PyextCli(ForeignBase):
         self.assertEqual(sorted(p.name for p in pkg_dir.iterdir()), ["__init__.py", "__init__.pyi"])
         self.assertFalse((pkg_dir / "_tiny.abi3.so").exists())
         self.assertFalse(pycache.exists())
+
+    def test_refuses_handwritten_init_pyi_c_and_unowned_so_with_and_without_emit_only(self):
+        folder = self._make_lib("tiny")
+        row = _fn_row("inc", [("x", "u64")], "u64")
+        fake = _PyextFake({"tiny": listed(row, crate="tiny")})
+
+        # 1. Hand-written python/tiny/__init__.py (the only file there), with and without --emit-only.
+        init_out = folder / "hand_init"
+        (init_out / "tiny").mkdir(parents=True)
+        hand_init = init_out / "tiny/__init__.py"
+        hand_init_text = "def hand_written():\n    return 123\n"
+        hand_init.write_text(hand_init_text, encoding="utf-8")
+        for extra in ((), ("--emit-only",)):
+            with self.subTest(file="__init__.py", extra=extra):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", str(init_out), *extra)
+                self.assertNotEqual(code, 0)
+                self.assertIn("not created by `cargo rattle pyext`", err)
+                self.assertIn("__init__.py", err)
+                self.assertEqual(hand_init.read_text(encoding="utf-8"), hand_init_text)
+                self.assertFalse((init_out / "tiny/__init__.pyi").exists())
+                self.assertFalse((init_out / "tiny/_tiny.abi3.so").exists())
+                self.assertFalse((init_out / "_tiny.c").exists())
+
+        # 2. Hand-written python/tiny/__init__.pyi (alone, and beside a generated __init__.py),
+        #    with and without --emit-only.
+        pyi_out = folder / "hand_pyi"
+        (pyi_out / "tiny").mkdir(parents=True)
+        hand_pyi = pyi_out / "tiny/__init__.pyi"
+        hand_pyi_text = "def hand_stub(x: int) -> int: ...\n"
+        hand_pyi.write_text(hand_pyi_text, encoding="utf-8")
+        for extra in ((), ("--emit-only",)):
+            with self.subTest(file="__init__.pyi_alone", extra=extra):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", str(pyi_out), *extra)
+                self.assertNotEqual(code, 0)
+                self.assertIn("not created by `cargo rattle pyext`", err)
+                self.assertIn("__init__.pyi", err)
+                self.assertEqual(hand_pyi.read_text(encoding="utf-8"), hand_pyi_text)
+                self.assertFalse((pyi_out / "_tiny.c").exists())
+
+        pyi_mix = folder / "hand_pyi_beside_gen_init"
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(pyi_mix), "--emit-only")
+        self.assertEqual(code, 0, err)
+        gen_init_before = (pyi_mix / "tiny/__init__.py").read_text(encoding="utf-8")
+        (pyi_mix / "tiny/__init__.pyi").write_text(hand_pyi_text, encoding="utf-8")
+        for extra in ((), ("--emit-only",)):
+            with self.subTest(file="__init__.pyi_beside_gen", extra=extra):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", str(pyi_mix), *extra)
+                self.assertNotEqual(code, 0)
+                self.assertIn("not created by `cargo rattle pyext`", err)
+                self.assertIn("__init__.pyi", err)
+                self.assertEqual((pyi_mix / "tiny/__init__.pyi").read_text(encoding="utf-8"), hand_pyi_text)
+                self.assertEqual((pyi_mix / "tiny/__init__.py").read_text(encoding="utf-8"), gen_init_before)
+
+        # 3. Hand-written native/_tiny.c, with and without --emit-only.
+        c_out = folder / "hand_c"
+        c_out.mkdir()
+        hand_c = c_out / "_tiny.c"
+        hand_c_text = "/* hand-written native C file */\nint keep_me(void) { return 7; }\n"
+        hand_c.write_text(hand_c_text, encoding="utf-8")
+        for extra in ((), ("--emit-only",)):
+            with self.subTest(file="_tiny.c", extra=extra):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", str(c_out), *extra)
+                self.assertNotEqual(code, 0)
+                self.assertIn("not created by `cargo rattle pyext`", err)
+                self.assertIn("_tiny.c", err)
+                self.assertEqual(hand_c.read_text(encoding="utf-8"), hand_c_text)
+                self.assertFalse((c_out / "tiny").exists())
+
+        # 4. Standalone or unowned _tiny.abi3.so (without a generated __init__.py beside it)
+        #    must neither be overwritten nor removed by --emit-only.
+        so_out = folder / "hand_so"
+        (so_out / "tiny").mkdir(parents=True)
+        hand_so = so_out / "tiny/_tiny.abi3.so"
+        hand_so_bytes = b"\x7fELF-handwritten-binary-sentinel"
+        hand_so.write_bytes(hand_so_bytes)
+        for extra in ((), ("--emit-only",)):
+            with self.subTest(file="_tiny.abi3.so", extra=extra):
+                code, _, err = self._run_pyext(folder, fake, "--out-dir", str(so_out), *extra)
+                self.assertNotEqual(code, 0)
+                self.assertIn("not created by `cargo rattle pyext`", err)
+                self.assertIn("_tiny.abi3.so", err)
+                self.assertEqual(hand_so.read_bytes(), hand_so_bytes)
+
+        # 5. Generated header for a different module or raw non-UTF-8 bytes in __init__.py are refused.
+        other_out = folder / "wrong_mod_header"
+        (other_out / "tiny").mkdir(parents=True)
+        wrong_hdr = cargo_rattle.pyext_generate_init("other_mod", [cargo_rattle.pyext_parse_export(row)])
+        (other_out / "tiny/__init__.py").write_text(wrong_hdr, encoding="utf-8")
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(other_out), "--emit-only")
+        self.assertNotEqual(code, 0)
+        self.assertIn("not created by `cargo rattle pyext`", err)
+        self.assertEqual((other_out / "tiny/__init__.py").read_text(encoding="utf-8"), wrong_hdr)
+
+        bin_out = folder / "binary_init"
+        (bin_out / "tiny").mkdir(parents=True)
+        bin_bytes = b"\x80\x81\x00\xffnot-utf8"
+        (bin_out / "tiny/__init__.py").write_bytes(bin_bytes)
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(bin_out), "--emit-only")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("not created by `cargo rattle pyext`", err)
+        self.assertEqual((bin_out / "tiny/__init__.py").read_bytes(), bin_bytes)
+
+        # 6. Genuine pyext-generated outputs can be rebuilt, switched to --emit-only, and rebuilt again.
+        clean_out = folder / "clean_roundtrip"
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(clean_out))
+        self.assertEqual(code, 0, err)
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(clean_out))
+        self.assertEqual(code, 0, err)
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(clean_out), "--emit-only")
+        self.assertEqual(code, 0, err)
+        self.assertFalse((clean_out / "tiny/_tiny.abi3.so").exists())
+        code, _, err = self._run_pyext(folder, fake, "--out-dir", str(clean_out))
+        self.assertEqual(code, 0, err)
+        self.assertTrue((clean_out / "tiny/_tiny.abi3.so").is_file())
+
+    def test_raw_export_name_and_unparsed_export_name_note_in_cli(self):
+        src = (
+            '#[unsafe(export_name = r"raw_inc")]\n'
+            'pub extern "C" fn f_raw(x: u64) -> u64 { x + 1 }\n\n'
+            '#[unsafe(export_name = "\\x65sc")]\n'
+            'pub extern "C" fn f_esc(x: u64) -> u64 { x + 2 }\n'
+        )
+        folder = self._make_lib("tiny", body=src)
+        raw_bytes = src.encode("utf-8")
+
+        def make_row(marker, name):
+            s = raw_bytes.index(marker)
+            b = raw_bytes.index(b"{ x +", s)
+            r = _fn_row(name, [("x", "u64")], "u64", no_mangle=False, path="tiny::%s" % name)
+            r["at"]["byte_start"] = s
+            r["at"]["byte_end"] = raw_bytes.index(b"\n", b)
+            r["body"]["byte_start"] = b
+            return r
+
+        r_raw = make_row(b'#[unsafe(export_name = r"raw_inc")]', "f_raw")
+        r_esc = make_row(b'#[unsafe(export_name = "\\x65sc")]', "f_esc")
+        fake = _PyextFake({"tiny": listed(r_raw, r_esc, crate="tiny")})
+        code, _, err = self._run_pyext(folder, fake, "--emit-only")
+        self.assertEqual(code, 0, err)
+        self.assertIn("tiny::f_esc", err)
+        self.assertIn("export_name", err)
+        init_txt = (folder / "target/debug/pyext/tiny/__init__.py").read_text(encoding="utf-8")
+        self.assertIn("raw_inc = _ext.raw_inc", init_txt)
+        self.assertNotIn("f_esc", init_txt)
 
     def test_refuses_symlinks_inside_project_nested_and_at_destination(self):
         folder = self._make_lib("tiny")
@@ -646,6 +843,12 @@ class PyextBuiltAndCalled(unittest.TestCase):
             cargo_rattle.pyext_parse_export(
                 _fn_row("anon_keep_second", [("_", "u64"), ("x", "u64")], "u64")
             ),
+            cargo_rattle.pyext_parse_export(
+                _fn_row("scale_after", [("dst", "&mut [u64]"), ("factor", "u64")], "usize")
+            ),
+            cargo_rattle.pyext_parse_export(
+                _fn_row("scale_after_f64", [("dst", "&mut [f64]"), ("factor", "f64")], "usize")
+            ),
         ]
 
         stub_c = """
@@ -720,6 +923,14 @@ uint64_t gnu_get_libc_release(uint64_t x) { return x; }
 uint64_t args(uint64_t x) { return x + 10; }
 uint64_t self(uint64_t x) { return x + 20; }
 uint64_t anon_keep_second(uint64_t a, uint64_t x) { (void)a; return x + 3; }
+size_t scale_after(uint64_t *ptr, size_t len, uint64_t factor) {
+    for (size_t i = 0; i < len; ++i) ptr[i] *= factor;
+    return len;
+}
+size_t scale_after_f64(double *ptr, size_t len, double factor) {
+    for (size_t i = 0; i < len; ++i) ptr[i] *= factor;
+    return len;
+}
 """
         cls._build_pkg("pyext_live", cls.exports, stub_c)
 
@@ -828,6 +1039,29 @@ class CustomIdx:
 assert pyext_live.id_u64(CustomIdx((1 << 64) - 1)) == (1 << 64) - 1
 assert pyext_live.id_i64(CustomIdx(-(1 << 63))) == -(1 << 63)
 assert pyext_live.anon_keep_second(CustomIdx(99), CustomIdx(5)) == 8
+assert pyext_live.id_f64(CustomIdx(7)) == 7.0
+class MyInt(int):
+    pass
+assert pyext_live.id_u64(CustomIdx(MyInt(77))) == 77
+assert pyext_live.id_i64(CustomIdx(MyInt(-77))) == -77
+assert pyext_live.id_f64(CustomIdx(MyInt(77))) == 77.0
+for fn_name in ("id_u8", "id_u64", "id_i8", "id_i64", "id_f32", "id_f64"):
+    fn = getattr(pyext_live, fn_name)
+    for bad_idx in (True, False, "not-int"):
+        try:
+            fn(CustomIdx(bad_idx))
+            raise AssertionError(f"expected TypeError for {fn_name}(CustomIdx({bad_idx!r}))")
+        except TypeError:
+            pass
+class RaisingIdx:
+    def __index__(self):
+        raise RuntimeError("boom")
+for fn_name in ("id_u64", "id_i64", "id_f64"):
+    try:
+        getattr(pyext_live, fn_name)(RaisingIdx())
+        raise AssertionError(f"expected RuntimeError for {fn_name}(RaisingIdx())")
+    except RuntimeError as e:
+        assert "boom" in str(e)
 try:
     pyext_live.id_u64(CustomIdx(-1))
     raise AssertionError("expected OverflowError for negative __index__")
@@ -1014,16 +1248,59 @@ class IdxObj:
     def __index__(self):
         return self.v
 
-idx_ok = IdxObj(5)
-idx_oob = IdxObj(-1)
-rc_idx_ok_0 = sys.getrefcount(idx_ok)
-rc_idx_oob_0 = sys.getrefcount(idx_oob)
+# Use freshly allocated non-small integers and strings (never immortal small ints) so leaking
+# the object returned by `__index__` increases its refcount by 2000 and fails this test.
+res_u64_ok = int("1000000007")
+res_u64_neg = int("-1000000009")
+res_u64_big = (1 << 70) + 12345
+res_u8_hi = int("1000000011")
+res_i64_ok = int("-1000000013")
+res_i8_oob = int("-1000000017")
+res_bad_str = "not-an-int-" + str(987654321)
+res_f64_ok = int("1000000019")
+res_f64_big = (1 << 1100) + 7
+
+idx_u64_ok = IdxObj(res_u64_ok)
+idx_u64_neg = IdxObj(res_u64_neg)
+idx_u64_big = IdxObj(res_u64_big)
+idx_u8_hi = IdxObj(res_u8_hi)
+idx_i64_ok = IdxObj(res_i64_ok)
+idx_i8_oob = IdxObj(res_i8_oob)
+idx_bad_str = IdxObj(res_bad_str)
+idx_f64_ok = IdxObj(res_f64_ok)
+idx_f64_big = IdxObj(res_f64_big)
+
+tracked = [
+    ("mv", mv), ("ro", ro),
+    ("idx_u64_ok", idx_u64_ok), ("idx_u64_neg", idx_u64_neg),
+    ("res_u64_ok", res_u64_ok), ("res_u64_neg", res_u64_neg),
+    ("res_u64_big", res_u64_big), ("res_u8_hi", res_u8_hi),
+    ("res_i64_ok", res_i64_ok), ("res_i8_oob", res_i8_oob),
+    ("res_bad_str", res_bad_str), ("res_f64_ok", res_f64_ok),
+    ("res_f64_big", res_f64_big),
+]
+rc0 = {name: sys.getrefcount(obj) for name, obj in tracked}
+
 for _ in range(2000):
-    assert pyext_live.id_u64(idx_ok) == 5
-    try:
-        pyext_live.id_u64(idx_oob)
-    except OverflowError:
-        pass
+    assert pyext_live.id_u64(idx_u64_ok) == 1000000007
+    assert pyext_live.id_i64(idx_i64_ok) == -1000000013
+    assert pyext_live.id_f64(idx_f64_ok) == 1000000019.0
+    for fn, arg, exc in (
+        (pyext_live.id_u64, idx_u64_neg, OverflowError),
+        (pyext_live.id_u64, idx_u64_big, OverflowError),
+        (pyext_live.id_u8, idx_u8_hi, OverflowError),
+        (pyext_live.id_i8, idx_i8_oob, OverflowError),
+        (pyext_live.id_i64, idx_u64_big, OverflowError),
+        (pyext_live.id_u64, idx_bad_str, TypeError),
+        (pyext_live.id_i64, idx_bad_str, TypeError),
+        (pyext_live.id_f64, idx_bad_str, TypeError),
+        (pyext_live.id_f64, idx_f64_big, OverflowError),
+    ):
+        try:
+            fn(arg)
+            raise AssertionError(f"expected {exc.__name__}")
+        except exc:
+            pass
     try:
         pyext_live.copy_u64(mv, mv)
     except ValueError:
@@ -1037,14 +1314,53 @@ for _ in range(2000):
     except OverflowError:
         pass
 
-assert sys.getrefcount(mv) == rc_mv_0
-assert sys.getrefcount(ro) == rc_ro_0
-assert sys.getrefcount(idx_ok) == rc_idx_ok_0
-assert sys.getrefcount(idx_oob) == rc_idx_oob_0
+for name, obj in tracked:
+    got = sys.getrefcount(obj)
+    assert got == rc0[name], f"refcount leak on {name}: before={rc0[name]} after={got}"
 mv.release()
 # Resizing bytearray fails with BufferError if any Py_buffer export was leaked.
 buf.extend(b"ok")
 assert len(buf) == 34
+""")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_scalars_converted_before_buffers_resize_safe(self):
+        done = _run_py_child([self.root], """
+import array, pyext_live
+
+# If the buffer had been acquired before scalar conversion, array.extend() inside __index__
+# or __float__ would raise BufferError (and NumPy resize(refcheck=False) would UAF).
+arr_u = array.array("Q", [1, 2])
+class ResizingIdx:
+    def __index__(self):
+        arr_u.extend([3, 4, 5])
+        return 10
+
+assert pyext_live.scale_after(arr_u, ResizingIdx()) == 5
+assert list(arr_u) == [10, 20, 30, 40, 50]
+
+arr_f = array.array("d", [1.0, 2.0])
+class ResizingFloat:
+    def __float__(self):
+        arr_f.extend([3.0, 4.0])
+        return 2.0
+
+assert pyext_live.scale_after_f64(arr_f, ResizingFloat()) == 4
+assert list(arr_f) == [2.0, 4.0, 6.0, 8.0]
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+if np is not None:
+    np_arr = np.array([1, 2, 3, 4], dtype=np.uint64)
+    class NpResizingIdx:
+        def __index__(self):
+            np_arr.resize(4096, refcheck=False)
+            return 3
+    assert pyext_live.scale_after(np_arr, NpResizingIdx()) == 4096
+    assert list(np_arr[:4]) == [3, 6, 9, 12]
+    assert int(np_arr[4:].sum()) == 0
 """)
         self.assertEqual(done.returncode, 0, done.stderr)
 
