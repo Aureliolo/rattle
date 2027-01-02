@@ -1,0 +1,8 @@
+{
+  "name": "exprc",
+  "version": "0.1.0",
+  "crates": {
+    "exprc": {"path": ".", "deps": ["std"]},
+    "cli": {"path": "cli", "deps": ["exprc", "std"]}
+  }
+}
