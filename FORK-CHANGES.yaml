@@ -308,6 +308,7 @@ files:
   - {"path": "rattle/compiler/backend/refinement/linux/tests/src/lib.rt", "change": "edited", "why": "SPDX header on the refinement test crates (#479) (#479)"}
   - {"path": "rattle/compiler/backend/refinement/x86/tests/src/lib.rt", "change": "edited", "why": "SPDX header on the refinement test crates (#479) (#479)"}
   - {"path": "antt/docs/kernel/proved.md", "change": "edited", "why": "The proved kernel runs on macOS; names that limit of ids; says where steps beside wide numerals count for more; says what of a walk counts"}
+  - {"path": "antt/docs/kernel/proved.md", "change": "edited", "why": "Point to `tools/proved-to-lean`, which translates the kernel's rules with the released tools (#1606)"}
   - {"path": "antt/crates/antt-elab/src/tests/elab.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}
   - {"path": "antt/crates/antt-elab/src/tests/matches_words_of_texts.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488); the refused `unfold … in` names a variable bound inside the form, and one over a call's result is admitted (#31)"}
   - {"path": "antt/crates/antt-elab/src/tests/matter_matches.golden.txt", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}

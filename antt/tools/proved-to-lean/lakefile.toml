@@ -1,0 +1,10 @@
+# translate.sh puts the folder of the release in the place of AENEAS.
+name = "kernel"
+defaultTargets = ["Kernel"]
+
+[[require]]
+name = "aeneas"
+path = "AENEAS/backends/lean"
+
+[[lean_lib]]
+name = "Kernel"
