@@ -110,7 +110,7 @@ fn the_version_is_one_line_and_the_help_has_an_address() {
 #[test]
 fn a_command_has_a_help_of_its_own() {
     for cmd in [
-        "check", "print", "nf", "type", "fmt", "lsp", "info", "tokens", "report", "init",
+        "check", "print", "nf", "type", "reads", "fmt", "lsp", "info", "tokens", "report", "init",
     ] {
         let asked: [&[&str]; 7] = [
             &[cmd, "--help"],
@@ -280,7 +280,7 @@ fn a_word_that_is_no_command_is_named() {
             err.lines().collect::<Vec<_>>(),
             [
                 &*format!("antt: `{}` is not a command", args[0]),
-                "usage: antt COMMAND …, with COMMAND one of check, print, nf, type, fmt, lsp, info, tokens, report, interface, init (`antt help` has every command and flag)"
+                "usage: antt COMMAND …, with COMMAND one of check, print, nf, type, reads, fmt, lsp, info, tokens, report, interface, init (`antt help` has every command and flag)"
             ],
             "{args:?}"
         );
@@ -291,49 +291,58 @@ fn a_word_that_is_no_command_is_named() {
 /// flag that it takes leaves it to complain of the file, and any other is a usage error.
 #[test]
 fn each_command_takes_its_own_flags_and_no_others() {
-    const COMMANDS: [&str; 7] = ["check", "print", "nf", "type", "report", "info", "tokens"];
-    let flags: [(&[&str], [bool; 7]); 12] = [
-        (&["--allow-native-ext", "nat"], [true; 7]),
+    const COMMANDS: [&str; 8] = [
+        "check", "print", "nf", "type", "reads", "report", "info", "tokens",
+    ];
+    let flags: [(&[&str], [bool; 8]); 13] = [
+        (&["--allow-native-ext", "nat"], [true; 8]),
         (
             &["--memory-limit", "1GiB"],
-            [true, true, true, true, true, false, false],
+            [true, true, true, true, true, true, false, false],
         ),
-        (&["--step-limit", "9"], [true; 7]),
+        (&["--step-limit", "9"], [true; 8]),
         (
             &["--arena-nodes", "100000"],
-            [true, true, true, true, true, false, false],
+            [true, true, true, true, true, true, false, false],
         ),
-        (&["-j", "1"], [true, true, true, true, false, false, false]),
+        (
+            &["-j", "1"],
+            [true, true, true, true, true, false, false, false],
+        ),
         (
             &["--allow-holes"],
-            [true, false, false, false, true, false, false],
+            [true, false, false, false, false, true, false, false],
         ),
         (
             &["--no-advice"],
-            [true, false, false, false, true, false, false],
+            [true, false, false, false, false, true, false, false],
         ),
-        (&["--no-cache"], [true; 7]),
+        (&["--no-cache"], [true; 8]),
         (
             &["--goals"],
-            [true, false, false, false, true, false, false],
+            [true, false, false, false, false, true, false, false],
         ),
         (
             &["--timings"],
-            [true, false, false, false, false, false, false],
+            [true, false, false, false, false, false, false, false],
         ),
         (
             &["--json"],
-            [false, false, false, false, false, true, false],
+            [false, false, false, false, false, false, true, false],
         ),
         (
             &["--shared"],
-            [false, false, true, false, false, false, false],
+            [false, false, true, false, false, false, false, false],
+        ),
+        (
+            &["--argument", "0"],
+            [false, false, false, false, true, false, false, false],
         ),
     ];
     for (flag, takes) in flags {
         for (cmd, taken) in COMMANDS.into_iter().zip(takes) {
             let mut args = vec![cmd, "/nonexistent/X.antt"];
-            if matches!(cmd, "nf" | "type") {
+            if matches!(cmd, "nf" | "type" | "reads") {
                 args.push("x");
             }
             args.extend(flag);

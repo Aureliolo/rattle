@@ -39,6 +39,7 @@ mod EachCallOfARowHasItsLastTries
 mod NestedActionsInAContractsClauses
 mod NumeralsInOtherBases
 mod OpenTerms
+mod WhichFactsATermReads
 mod OneAnswerToManyGoalsKeepsThemApart
 mod PowerAndOrder
 mod RewritingBesideNumerals

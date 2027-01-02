@@ -16,8 +16,8 @@
 //!                            than threads are busy and the file's checking so far pays for
 //!                            them (default N: the available parallelism, at most 8) — the
 //!                            verdict and every line printed except times and --timings' last
-//!                            line are the same for every N (docs/parallelism.md); print, nf
-//!                            and type take -j too. A surface file's own elaboration takes one
+//!                            line are the same for every N (docs/parallelism.md); print, nf,
+//!                            type and reads take -j too. A surface file's own elaboration takes one
 //!                            thread
 //! antt check -j N FILE|DIR   … and from -j 2 on with up to N modules (a library's; those a
 //!                            surface file's imports reach) elaborated side by side, on
@@ -25,13 +25,12 @@
 //! antt check --step-limit N FILE
 //!                            … each item's check (and an `nf`) refused past N kernel steps
 //!                            instead of the default;
-//!                            print, nf, type, report and info take it too
+//!                            print, nf, type, reads, report and info take it too
 //! antt check --memory-limit SIZE FILE|DIR
 //!                            … each item's check (and an `nf`) refused once its values take
 //!                            more than SIZE of memory instead of the default, 8GiB. SIZE is a
 //!                            whole number with its unit, MiB or GiB: 16GiB, 512MiB;
-//!                            print, nf, type
-//!                            and report take it too
+//!                            print, nf, type, reads and report take it too
 //! antt … --process-memory SIZE
 //!                            … the process ends, with one line and exit status 3, once it holds
 //!                            more than SIZE of memory all told, instead of the default, nine
@@ -47,13 +46,13 @@
 //!                            larger than what the default leaves room for (about 500 million
 //!                            nodes with no address-space limit; the arena-full message tells
 //!                            you when); print,
-//!                            nf, type and report take it too (docs/parallelism.md "The session
+//!                            nf, type, reads and report take it too (docs/parallelism.md "The session
 //!                            arena")
 //! antt check --no-cache FILE|DIR
 //!                            … reading and writing nothing in the cache directory: everything is
 //!                            elaborated and checked in this run. Without the flag what the cache
 //!                            holds of unchanged text is taken ON TRUST, neither elaborated nor
-//!                            checked again (docs/packaging.md §4.3a); nf, type, report and info
+//!                            checked again (docs/packaging.md §4.3a); nf, type, reads, report and info
 //!                            take it too
 //! antt check --allow-holes FILE|DIR
 //!                            … a surface declaration whose signature checks but whose body has
@@ -73,7 +72,7 @@
 //!                            … with the named native extensions enabled (Rust implementations of
 //!                            chosen types, compiled in: `--help` lists them; each one's
 //!                            requirements must be named too). What an enabled one computes
-//!                            is trusted, not checked; print, nf, type, report, info and tokens
+//!                            is trusted, not checked; print, nf, type, reads, report, info and tokens
 //!                            take it too
 //! antt print FILE            check FILE, then print what the kernel holds of it, in the core text format: each item's type and term as they were
 //!                            admitted, nothing unfolded. Of a surface file: the items that its own declarations were elaborated to
@@ -91,6 +90,14 @@
 //! antt nf --shared FILE NAME … as the text of a module, in definitions that keep the sharing that the value has
 //!                            in memory: for closed first-order data too large to print as a tree
 //!                            (surface files; docs/slow-checks/4-long-run.md)
+//! antt reads FILE NAME       which fields of one argument of NAME its checked body reads, as JSON: one entry per path,
+//!                            each a list of field names from the argument, with `in` saying whether the path was read in
+//!                            the body, in the type, or both. The walk is over the body the KERNEL HOLDS, with nothing
+//!                            reduced, so a name in a position a reduction would throw away is still reported; the empty
+//!                            path means the argument was taken whole and everything beneath it may be read. `complete`
+//!                            is false when there is no checked body to read, and then the list is only a lower bound
+//!                            (--argument picks the argument; surface files). A body read counts for a clause when
+//!                            either path is a prefix of the other, including equal paths.
 //! antt type FILE NAME        check FILE, then print NAME's type (a surface file: with its signature's braces, `{x : A} →`)
 //! antt fmt FILE…             rewrite surface-language files in the canonical layout
 //! antt fmt --check FILE…     … or only list the files that are not in it (exit 1 if any)
@@ -147,11 +154,12 @@ fn usage_text(registry: NativeRegistry) -> String {
     let mut s = String::from(
         "usage: antt check [--timings] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--allow-holes] [--goals] [--no-advice] [--allow-axioms NAME,…] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE|DIR | antt print [--standalone] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE [NAME] | antt print FILE.oantt | antt print --json [-j N] FILE.oantt…|FILE.iantt…|DIR… | antt print FILE.decls.oantt\n       \
          antt nf [--shared] [--whole] [--proofs] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME | antt type [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME\n       \
+         antt reads [--argument N] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME\n       \
          antt fmt [--check | --stdout] [--turn-imports] FILE… | antt lsp [--stdio] | antt info [--json] [--no-cache] [--step-limit N] [--allow-native-ext EXT,…] FILE[:LINE:COL[-LINE:COL]] | antt tokens [--no-cache] [--step-limit N] [--type-limit BYTES] [--allow-native-ext EXT,…] FILE | antt report [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [--allow-holes] [--goals] [--no-advice] [--allow-axioms NAME,…] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE.antt | antt report [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--declared] [--allow-holes] [--goals] [--allow-axioms NAME,…] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] DIR\n       \
          antt interface [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--allow-axioms NAME,…] [--allow-native-ext EXT,…] DIR FILE | antt init --project-notes [DIR]\n       \
          antt help [COMMAND] | antt COMMAND --help | antt --version\n\
          Except for lsp, a command's flags may stand anywhere among its arguments, each at most once.\n\
-         progress: while check, print, nf, type, info, report or interface runs, a terminal on standard error shows one line with the step's seconds, what antt is doing and any count of modules done. antt erases it before the results. TERM=dumb turns it off.\n\
+         progress: while check, print, nf, type, reads, info, report or interface runs, a terminal on standard error shows one line with the step's seconds, what antt is doing and any count of modules done. antt erases it before the results. TERM=dumb turns it off.\n\
          the cache: an imported (or project) module whose checked artifact in the cache is still valid is admitted on the verdicts\n\
          recorded there, neither elaborated nor checked by the kernel in this run, and so is any unchanged declaration group installed from the cache's records (the\n\
          checked file's own, or a re-elaborated module's). So the INTEGRITY of the cache directory (artifacts and record packs: nobody but antt wrote them) is part of what the verdict rests on; the summary line and `antt report`'s \"trust\" say what was taken so.\n\
@@ -198,7 +206,7 @@ fn usage(registry: NativeRegistry) -> ExitCode {
 }
 
 /// What each command does, in a line, for its own help ([`help_for`]).
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 12] = [
     (
         "check",
         "checks every declaration of FILE, or of the project or library at DIR; prints each one that is not admitted, and FILE's holes with their goals (of DIR it counts them)",
@@ -214,6 +222,10 @@ const COMMANDS: [(&str, &str); 11] = [
     (
         "type",
         "checks FILE, then prints NAME's declared type, where `{x : A} →` is an implicit argument: a call gives it as `{x = …}` or leaves it out",
+    ),
+    (
+        "reads",
+        "checks FILE, then prints as JSON which fields of one argument of NAME its checked body reads, as whole paths; it reads the body the kernel holds, nothing reduced, so a discarded name counts too",
     ),
     (
         "fmt",
@@ -246,7 +258,7 @@ const COMMANDS: [(&str, &str); 11] = [
 ];
 
 /// What each flag does, in a line, for a command's own help ([`help_for`]). The usage text has the defaults, and more on some of them.
-const FLAGS: [(&str, &str); 26] = [
+const FLAGS: [(&str, &str); 27] = [
     (
         "--interfaces",
         "takes the project's interfaces on trust: interfaces that are not of one build can prove ⊥ together",
@@ -310,6 +322,10 @@ const FLAGS: [(&str, &str); 26] = [
     (
         "--proofs",
         "also computes the proofs in a surface file's normal form, whose calls are otherwise left as written; a computed proof can be very long (`--shared` always computes them)",
+    ),
+    (
+        "--argument",
+        "which argument of NAME to report on, counted from 0; the default is 0. The type is unfolded no further: it goes under the binders before that argument and reads what stands there",
     ),
     (
         "--standalone",
@@ -438,10 +454,20 @@ fn help_for(cmd: &str, registry: NativeRegistry) -> Option<String> {
         }
         help.push('\n');
     }
-    if ["check", "print", "nf", "type", "report", "interface"].contains(&cmd) {
+    if [
+        "check",
+        "print",
+        "nf",
+        "type",
+        "reads",
+        "report",
+        "interface",
+    ]
+    .contains(&cmd)
+    {
         help += "exit status: 0 accepted; 1 refused; 2 called incorrectly; 3 could not tell: a limit was met, or only a bug in antt refused anything\n";
     }
-    if ["print", "nf", "type"].contains(&cmd) {
+    if ["print", "nf", "type", "reads"].contains(&cmd) {
         help += "here 0 says only that it was printed: `antt check` says whether the file is accepted\n";
     }
     help += "`antt help` has every command, every default, and the rules of the cache, the limits and the verdicts at length";
@@ -457,7 +483,7 @@ const REPORT_TAKES: &str = "[flags] FILE.antt|DIR";
 fn miscalled(cmd: &str, given: &[String]) -> ExitCode {
     let (takes, line) = match cmd {
         "check" => ("one FILE or DIR", "[flags] FILE|DIR"),
-        "nf" | "type" => ("a FILE and a NAME", "[flags] FILE NAME"),
+        "nf" | "type" | "reads" => ("a FILE and a NAME", "[flags] FILE NAME"),
         "print" => ("a FILE and perhaps a NAME", "[flags] FILE [NAME]"),
         "info" => (
             "one FILE, FILE:LINE:COL or FILE:LINE:COL-LINE:COL",
@@ -6129,6 +6155,27 @@ fn take_number(args: &mut Vec<String>, flag: &str, why: &str) -> Result<Option<u
     }
 }
 
+/// `--argument N` anywhere among `args`: removed, and `Some` of N, which argument of the
+/// definition `antt reads` reports on, counted from 0. Unlike [`take_number`] it takes 0,
+/// since the first argument is the usual one. Anything else is a usage error (exit 2).
+fn take_index(args: &mut Vec<String>, flag: &str) -> Result<usize, ExitCode> {
+    let Some(i) = args.iter().position(|a| a == flag) else {
+        return Ok(0);
+    };
+    match (args.get(i + 1)).and_then(|s| s.parse::<usize>().ok()) {
+        Some(n) => {
+            args.drain(i..i + 2);
+            Ok(n)
+        }
+        None => {
+            say(format_args!(
+                "antt: `{flag}` takes which argument to report on, counted from 0, as in `{flag} 1`"
+            ));
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
 /// `--memory-limit SIZE` anywhere among `args`: removed, and `Some` of SIZE in bytes, the most
 /// memory one task's values may take before the task is refused with `[ResourceLimit]`. SIZE is a
 /// whole number followed by its unit, `MiB` or `GiB`. The unit is required, so that nobody has to
@@ -6188,11 +6235,12 @@ fn take_size(args: &mut Vec<String>, flag: &str, default: &str) -> Result<Option
 }
 
 /// The commands that check a file or a project. They take their flags through [`take_flags`].
-const CHECKING: [&str; 8] = [
+const CHECKING: [&str; 9] = [
     "check",
     "print",
     "nf",
     "type",
+    "reads",
     "report",
     "info",
     "tokens",
@@ -6218,6 +6266,7 @@ struct Flags {
     whole: bool,
     proofs: bool,
     standalone: bool,
+    argument: usize,
     declared: bool,
     goals: bool,
     no_advice: bool,
@@ -6286,6 +6335,10 @@ fn take_flags(
         whole: is(&["nf"]) && take_flag(args, "--whole"),
         proofs: is(&["nf"]) && take_flag(args, "--proofs"),
         standalone: is(&["print"]) && take_flag(args, "--standalone"),
+        argument: match is(&["reads"]) {
+            true => take_index(args, "--argument")?,
+            false => 0,
+        },
         declared: is(&["report"]) && take_flag(args, "--declared"),
         goals: is(&["check", "report"]) && take_flag(args, "--goals"),
         no_advice: is(&["check", "report"]) && take_flag(args, "--no-advice"),
@@ -6294,6 +6347,7 @@ fn take_flags(
 
 mod progress;
 mod project_yaml;
+mod reads;
 mod sweep;
 
 /// The program, with `kernel` in the judge's place. (What `antt info` fills in is checked by the judge all the same.)
@@ -6464,6 +6518,7 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         whole,
         proofs,
         standalone,
+        argument,
         declared,
         goals,
         no_advice,
@@ -6614,9 +6669,15 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
     }
     let (file, name) = match (cmd.as_str(), rest.as_slice()) {
         ("check" | "print", [f]) => (f.clone(), None),
-        ("nf" | "type" | "print", [f, n]) => (f.clone(), Some(n.clone())),
+        ("nf" | "type" | "reads" | "print", [f, n]) => (f.clone(), Some(n.clone())),
         (_, given) => return miscalled(&cmd, given),
     };
+    if cmd == "reads" && !antt_elab::ide::is_surface(&file) {
+        say(format_args!(
+            "antt reads expects a surface (.antt) file: {file}"
+        ));
+        return ExitCode::from(2);
+    }
     // the pool starts a thread only when the checking phase has more ready items than threads
     // to take them and has done the checking to pay for it, up to this many; so far it is only
     // a size (pool.rs)
@@ -6723,6 +6784,7 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
             }
             use antt_elab::session::{Checked, Left, Wanted};
             let alone = match &*cmd {
+                "reads" => None,
                 "type" => Some(Wanted::Type),
                 "print" => (!standalone).then_some(Wanted::Terms),
                 _ => (!shared).then_some(Wanted::Value),
@@ -6815,6 +6877,29 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
                 };
             }
             let name = name.expect("parsed above");
+            if cmd == "reads" {
+                // A refused file has no term to read, and a half-checked one could read short; the
+                // exit status is the check's, as `antt print` gives it, and no JSON is written.
+                if exit_number(verdict) != 0 {
+                    say(format_args!(
+                        "{file}: not every declaration was admitted, so there is no checked term to read: `antt check` says which and why"
+                    ));
+                    return exit_status(verdict);
+                }
+                if let Some(note) = rests_on(&file, &checked, (Some(name.as_str()), false)) {
+                    say(format_args!("{note}"));
+                }
+                return match reads::reads_json(&checked, &name, argument) {
+                    Ok(text) => {
+                        out.line(format_args!("{}", text.trim_end()));
+                        ExitCode::SUCCESS
+                    }
+                    Err(why) => {
+                        say(format_args!("antt: {why}"));
+                        ExitCode::from(2)
+                    }
+                };
+            }
             // a line for stderr on what was printed
             let mut counted = None;
             let mut way_out = "`--whole` prints all of it";
@@ -7468,6 +7553,7 @@ mod help_tests {
                     "--allow-axioms" => Some("l.M.a"),
                     "--recheck-links" => Some("records"),
                     "--step-limit" | "--arena-nodes" | "--type-limit" => Some("1000000"),
+                    "--argument" => Some("0"),
                     "-j" => Some("2"),
                     _ => None,
                 };
