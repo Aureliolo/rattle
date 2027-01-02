@@ -14,6 +14,8 @@ use std::cmp::Ordering;
 use table::{EMOJI, TONED, WIDE, ZERO};
 
 const JOINER: char = '\u{200d}';
+/// After a character that can be drawn as text or as an emoji, it asks for the emoji.
+const COLORED: char = '\u{fe0f}';
 
 fn within(ranges: &[(u32, u32)], c: char) -> bool {
     let c = c as u32;
@@ -72,6 +74,8 @@ fn first_cluster(text: &str) -> Option<usize> {
     let mut chars = text.char_indices().peekable();
     let (_, first) = chars.next()?;
     let mut last = first;
+    // What a skin tone would color: the last character, but for the selector that asks for its colored form.
+    let mut base = first;
     let mut end = first.len_utf8();
     if drives_terminal(first) {
         return Some(end);
@@ -82,11 +86,14 @@ fn first_cluster(text: &str) -> Option<usize> {
     }
     for (at, c) in chars {
         let joined = last == JOINER && emoji(first) && emoji(c);
-        let toned = tone(c) && within(TONED, last);
+        let toned = tone(c) && within(TONED, base);
         if drives_terminal(c) || !(char_width(c) == 0 || joined || toned) {
             break;
         }
         last = c;
+        if c != COLORED {
+            base = c;
+        }
         end = at + c.len_utf8();
     }
     Some(end)

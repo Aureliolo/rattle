@@ -48,6 +48,11 @@ fn keys_move_and_delete_whole_characters() {
     assert_eq!(edit.key("Backspace", false, true), Edited::Moved);
     assert_eq!(edit.value, "a");
     assert_eq!(edit.key("F5", false, false), Edited::No);
+    let mut edit = Edit::new("a\u{261d}\u{fe0f}\u{1f3fc}".into(), 99);
+    assert_eq!(edit.key("ArrowLeft", false, false), Edited::Moved);
+    assert_eq!(edit.caret, 1);
+    assert_eq!(edit.key("Delete", false, false), Edited::Changed);
+    assert_eq!(edit.value, "a");
     // A caret inside a character is moved before it.
     assert_eq!(Edit::new("\u{4e16}".into(), 2).caret, 0);
 }
