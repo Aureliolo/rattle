@@ -19,3 +19,4 @@ pub mod Numerals
 pub mod OmegaExamples
 pub mod Rat
 pub mod Str
+pub mod WellFounded

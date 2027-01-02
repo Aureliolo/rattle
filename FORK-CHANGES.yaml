@@ -2196,7 +2196,7 @@ files:
   - {"path": "antt/crates/antt-core/tests/core/honest.rs", "change": "edited", "why": "Test that the three size options refuse a leading plus and still take plain sizes"}
   - {"path": "antt/lib/README.md", "change": "edited", "why": "Document std.Lrat, std.Lrat.Decide, and native.BitEq (#132)"}
   - {"path": "antt/lib/src/Lib.antt", "change": "edited", "why": "Export std.Lrat and std.Lrat.Decide from the AnTT standard library (#132)"}
-  - {"path": "antt/lib/native/src/Lib.antt", "change": "edited", "why": "Export native.BitEq from the AnTT native library (#132)"}
+  - {"path": "antt/lib/native/src/Lib.antt", "change": "edited", "why": "Export native.BitEq (#132) and native.WellFounded (#1597) from the AnTT native library"}
   - {"path": "rattle/compiler/antt-facade/src/stacks.rs", "change": "edited", "why": "A parser that gets no thread of its own waits for one that runs, and if that thread has ended a successful retry stays in the pool for the next caller (#517)"}
   - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "`dbg!` prints its place in front, as Rust's does (test added)"}
   - {"path": "rattle/library/std/src/lang/rust/borrow.rt", "change": "edited", "why": "A `Vec` is borrowed as a slice through its own methods, since `AsSlice` is for any allocator (#786)"}
