@@ -4,7 +4,7 @@ X.509 certificates ([RFC 5280](https://www.rfc-editor.org/rfc/rfc5280)) as pure 
 
 ## Read this first
 
-This is plain Rust, **tested and not proved**, and it has had **no outside review**. `Certificate::parse` checks **nothing about trust**: a certificate that parses is only well formed. Whether it is signed by a key you trust, valid today, for this host and allowed to sign are questions for `verify`, which is part 1 of the verifier (see below). Do not use `Certificate::parse` as a reason to accept anything.
+The [proof](#proof-of-one-der-element) covers the framing of one element by `der::Reader::read`. The rest is plain Rust, **tested and not proved**. The crate has had **no outside review**. `Certificate::parse` checks **nothing about trust**: a certificate that parses is only well formed. Whether it is signed by a key you trust, valid today, for this host and allowed to sign are questions for `verify`, which is part 1 of the verifier (see below). Do not use `Certificate::parse` as a reason to accept anything.
 
 The rules that the tests hold it to:
 
@@ -12,6 +12,34 @@ The rules that the tests hold it to:
 - One way to write each value: DER and nothing else. A second encoding of the same value is a way to make two programs read one signed certificate differently, so it is refused.
 - Every refusal is an `Error` with a fixed text.
 - What this crate does not understand and a verifier must not overlook is refused (a critical extension) or kept apart (a name type, a key type). It is never skipped silently.
+
+## Proof of one DER element
+
+Start with the encoder in [`specs/Lib.antt`](specs/Lib.antt) and the four clauses on
+[`Reader::read`](src/der.rt). On x86_64-linux the method terminates without panic or
+overflow for every byte slice and cursor position. It leaves the input bytes unchanged.
+It succeeds exactly when the remaining input starts with
+
+- one identifier byte (X.690 §8.1.2, tag number below 31, any class, primitive or constructed),
+- the shortest definite length (X.690 §§8.1.3 and 10.1), with at most four digits after
+  the initial byte, a limit of this reader, and
+- that many bytes of content.
+
+On success it returns the identifier, content and exact bytes of this element and
+advances past just those bytes. On failure the cursor stays put.
+[`accepts` and `unique`](proofs/Unique.antt) show why refusing all inputs would fail
+the contract and why equal tags and contents imply equal consumed bytes. For example,
+`05 00` and `05 00 FF` have the same first element. Call `finish` to reject a suffix.
+
+The proof says nothing about the choice of error, slice addresses, the meaning of
+the content, the certificate parser or trust. For example, `02 00` passes this read
+and fails the separate INTEGER check.
+
+Run `bazel build //:der` here to check the proof. Nightly CI builds this target.
+Rattle checks the `.rt` file. Rustc builds [`src/der.rs`](src/der.rs).
+Change the marked method and its Rattle copy together. In `stack/test.sh x509`,
+[`der::proved::text_is_that_of_der_rt`](src/proved.rs) compares them without proof
+annotations and checks the shared types, including those in [`src/error.rs`](src/error.rs).
 
 ## What is here
 
@@ -119,7 +147,7 @@ Certificate (`certificate`, `extensions`, `name`, `algorithm`, `time`):
 - **The verifier against OpenSSL.** `src/testdata/openssl-verify.txt` is what `openssl verify` said about each recorded chain: as recorded, with a wrong name, a second before it starts, a second after it ends, a signature byte changed in the first or the second certificate, and with another root. The verifier must say the same (accepted or refused) for all 56, and the right error for each. `openssl_verify.py` makes the file.
 - **Built chains.** Chains of P-256 certificates, made and signed in the test, break one rule at a time: a CA flag, a key usage, a path length, a purpose, a limit.
 - **x509-limbo.** `src/testdata/limbo.txt` has 127 cases of [x509-limbo](https://github.com/C2SP/x509-limbo) (Apache-2.0), made by `limbo.py`: the rules and decisions below, name constraints and path building included. `X509_LIMBO=FILE x509-tests --ignored the_whole_limbo` runs the 9,769 cases of the whole suite that a server check can run (`limbo.py` writes the file), in about 4 seconds. Of those, 9,716 agree and 53 differ **for a reason that the test names**; a difference without a reason fails the test. All 9,572 BetterTLS cases agree (2,117 of the cases agree by a name constraint that refuses them, and 915 by being accepted). The 53 are choices: key identifiers are not required, the common name is not read, a root's own extensions are not read, no list of public suffixes, ML-DSA, and the like.
-- **Controls.** `controls.py` plants 174 bugs, one at a time, and requires that exactly the named tests fail.
+- **Controls.** `controls.py` plants 178 bugs, one at a time, and requires that exactly the named tests fail.
 
 ## Run
 
