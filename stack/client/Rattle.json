@@ -2,7 +2,7 @@
   "name": "client",
   "version": "0.1.0",
   "crates": {
-    "client": {"path": ".", "deps": ["std", "http", "ws", "server", "tls", "x509", "crypto"]}
+    "client": {"path": ".", "deps": ["std", "foreign", "http", "ws", "server", "tls", "x509", "crypto"]}
   },
   "packages": {
     "http": {"version": "0.1.0", "path": "../http"},
