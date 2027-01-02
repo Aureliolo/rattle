@@ -168,8 +168,8 @@ refuses 'text without quotes' 'package rattle '\''"a\"b"'\'
 refuses '`crates` of' 'package crates "{}"'
 
 # Archives
-refuses 'could not be downloaded' 'by_url; program sha256 "\"$zeros\""'
-refuses 'could not be downloaded' 'by_url; program url '\''"file:///nowhere/larger.zip"'\'
+refuses "the package \`larger\` could not be downloaded from file://$work/larger.zip with the sha256 $zeros: see any download warning above" 'by_url; program sha256 "\"$zeros\""'
+refuses 'the package `larger` could not be downloaded from file:///nowhere/larger.zip with the sha256 ' 'by_url; program url '\''"file:///nowhere/larger.zip"'\'
 refuses 'needs a `sha256`, with its `url`' 'by_url; program sha256'
 refuses '64 lowercase hex digits' 'by_url; program sha256 "\"$(tr a-f A-F <<< "$sum")\""'
 refuses '64 lowercase hex digits' 'by_url; program sha256 "\"${sum:0:63}\""'
