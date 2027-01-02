@@ -289,6 +289,14 @@ class Actions(unittest.TestCase):
             self.assertEqual(W.action_problems(f.parent.name, f.read_text(encoding="utf-8")), [], f.name)
 
 
+class Artifacts(unittest.TestCase):
+    def test_no_artifact_is_gone_after_one_day(self):
+        # "Re-run failed jobs" takes the compiler and the shard lists of the run it repeats, also the next day.
+        for f in sorted((ROOT / ".github").glob("*/**/*.yml")):
+            for days in re.findall(r"^\s+retention-days: (\d+)$", f.read_text(encoding="utf-8"), re.M):
+                self.assertNotEqual(days, "1", f.name)
+
+
 class BaseChange(unittest.TestCase):
     """`ci-ok` must not stay valid when the base branch of a pull request changes: the plan is made from the base."""
 

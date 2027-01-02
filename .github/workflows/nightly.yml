@@ -100,7 +100,7 @@ jobs:
         with:
           name: rattle-antt
           path: rattle/build/cargo/release/antt
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   # Every Bazel test builds its program with proofs, or as a proved one is built. This builds each as `rattle build --unproved` does, with the
@@ -183,13 +183,13 @@ jobs:
           name: prove-kit
           path: ${{ runner.temp }}/kit.tar.zst
           compression-level: 0
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prove-kit-check
           path: .github/scripts/prove_package.py
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   # Does `cargo-rattle prove` give the right answers with that kit? No checkout here: the script and the answers that it wants come apart
@@ -381,7 +381,7 @@ jobs:
         with:
           name: rattle-shards
           path: ${{ runner.temp }}/shards/shards.json
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   tests:

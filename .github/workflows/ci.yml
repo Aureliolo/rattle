@@ -689,7 +689,7 @@ jobs:
         with:
           name: rattle-shards
           path: ${{ runner.temp }}/shards/shards.json
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   # Does main hold a compiler built from the very trees that this run judges against (the base's tip)? One question, no build.
@@ -950,7 +950,7 @@ jobs:
           name: rattle-libraries-${{ github.run_id }}
           path: ${{ runner.temp }}/libraries/rattle-libraries.tar.gz
           compression-level: 0
-          retention-days: 1
+          retention-days: 3
           overwrite: true
           if-no-files-found: error
 

@@ -3159,6 +3159,12 @@ CONTROLS += [
      "test_lanes", "test_the_alert_runs_for_main_only_and_never_closes_or_passes_a_finding"),
 ]
 
+# An artifact that is gone after a day makes "re-run failed jobs" start over.
+CONTROLS += [
+    (".github/actions/compiler/action.yml", "retention-days: 3", "retention-days: 1",
+     "test_workflow_rules", "test_no_artifact_is_gone_after_one_day"),
+]
+
 # The advice after a call with a `&mut` argument reads signatures from code alone.
 _CARGO_RATTLE = "stack/cargo-rattle/cargo-rattle"
 CONTROLS += [
