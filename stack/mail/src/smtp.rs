@@ -7,8 +7,8 @@
 //! connection and what may come before it (`secure`).
 //!
 //! The conversation: `EHLO`, `STARTTLS` and `EHLO` again when that is the
-//! way into TLS, optional `AUTH PLAIN`, `MAIL FROM`, `RCPT TO` for each
-//! recipient, `DATA` with dot-stuffing, `QUIT`.
+//! way into TLS, optional `AUTH PLAIN` or `AUTH XOAUTH2`, `MAIL FROM`,
+//! `RCPT TO` for each recipient, `DATA` with dot-stuffing, `QUIT`.
 //! Multiline replies are read until the line without a dash after the
 //! code. Every read and write stops at a deadline.
 //!
@@ -22,6 +22,8 @@
 //! - Dot-stuffing: a line starting with `.` in the data is doubled;
 //! - AUTH PLAIN is refused unless the connection is encrypted, the peer
 //!   is loopback or the caller set `allow_cleartext_auth`;
+//! - AUTH XOAUTH2 is refused unless the connection is encrypted or the peer
+//!   is loopback, and unless the server lists it (`tests/xoauth2.rs`);
 //! - With `Options::tls`, only `EHLO` and `STARTTLS` ever go out in plain
 //!   text, whatever the server says (tested in `tests/secure.rs`);
 //! - Every line of a multiline reply must have the same code (RFC 5321 section 4.2.1);
@@ -89,11 +91,12 @@ pub enum Error {
     /// The connection failed after it was made.
     Io(io::ErrorKind),
     /// The server sent something that is not an SMTP reply, or a reply
-    /// that neither completes nor refuses the command.
+    /// that neither completes nor refuses the command, or does not list
+    /// `XOAUTH2`, which it was to be asked for.
     Protocol(&'static str),
     /// The server refused a command. The code and the text are the
     /// server's own, with U+FFFD for bytes that are not UTF-8 and the lines
-    /// of a longer reply joined by a space. For `AUTH PLAIN` the text is
+    /// of a longer reply joined by a space. For `AUTH` the text is
     /// ours.
     Server(u16, String),
     /// `STARTTLS` was asked for, and the greeting or the first `EHLO` was
@@ -104,9 +107,9 @@ pub enum Error {
     RefusedBeforeTls(u16),
     /// Our own check refused the call before anything was sent.
     BadRequest(&'static str),
-    /// AUTH PLAIN was asked for but is not allowed: the connection is not
-    /// encrypted, the peer is not loopback and `allow_cleartext_auth` is
-    /// not set.
+    /// Signing in was asked for but is not allowed: the connection is not
+    /// encrypted and the peer is not loopback. For `AUTH PLAIN`,
+    /// `allow_cleartext_auth` is not set either.
     AuthNotAllowed,
     /// `STARTTLS` was asked for and the server does not list it, or refused
     /// it. Only `EHLO` and `STARTTLS` were sent, and the client does not go
@@ -143,8 +146,8 @@ impl std::fmt::Display for Error {
             }
             Error::BadRequest(w) => write!(f, "bad request: {w}"),
             Error::AuthNotAllowed => f.write_str(
-                "AUTH PLAIN is not allowed: the connection has no TLS, so the password would go in clear text, \
-                 the peer is not loopback and allow_cleartext_auth is not set",
+                "signing in is not allowed: the connection has no TLS and the peer is not loopback, so the password \
+                 or the token would go in clear text (allow_cleartext_auth permits that, for a password alone)",
             ),
             Error::NoTls => f.write_str("the server does not do STARTTLS, and the client does not go on without it"),
             Error::Tls(e) => e.fmt(f),
@@ -157,12 +160,24 @@ impl std::error::Error for Error {}
 /// No further line of a reply is kept once their text has this many bytes.
 const MOST_TEXT: usize = 4096;
 
+/// The longest command line, with its CRLF (RFC 5321 section 4.5.3.1.4).
+const MOST_COMMAND: usize = 512;
+
+/// The longest line of a reply that is read, without its LF.
+const MOST_REPLY_LINE: usize = 512;
+
+/// The longest line of an `AUTH` exchange: of ours with its CRLF, of the server's without the LF. RFC 4954 section 4
+/// calls that sufficient, for its challenges and for our responses.
+const MOST_AUTH_LINE: usize = 12288;
+
 /// A blocking SMTP connection.
 pub struct Client {
     stream: Transport,
     peer: SocketAddr,
     options: Options,
     deadline: Instant,
+    /// Whether the last answer to `EHLO` lists `XOAUTH2`.
+    xoauth2: bool,
     /// The connection failed, a reply was not understood, or `RSET` was not accepted: the server is gone, or
     /// would take the next command for something else, or its answers are out of step. Nothing more is sent.
     broken: bool,
@@ -174,6 +189,26 @@ impl Client {
     /// after name resolution must finish within `options.timeout` (name
     /// resolution itself is a blocking std call, not bounded by it).
     pub fn connect(host: &str, port: u16, options: Options) -> Result<Client, Error> {
+        Client::open(host, port, options, None)
+    }
+
+    /// `connect`, and signs in as `user` with an access token, by
+    /// `AUTH XOAUTH2`. Getting the token and renewing it is the caller's job.
+    /// It is sent only when the connection is encrypted (`options.tls`) or to
+    /// loopback; otherwise this fails with `Error::AuthNotAllowed`, also with
+    /// `allow_cleartext_auth`. The server has to list `XOAUTH2` too, or this
+    /// fails with `Error::Protocol`. With `options.auth` set as well it is
+    /// `Error::BadRequest`. The client does not keep the token.
+    pub fn connect_with_token(host: &str, port: u16, user: &str, token: &str, options: Options) -> Result<Client, Error> {
+        if options.auth.is_some() {
+            return Err(Error::BadRequest("both a password and a token to sign in with"));
+        }
+        let response = xoauth2_response(user, token)?;
+        Client::open(host, port, options, Some(&response))
+    }
+
+    /// `token` is what `AUTH XOAUTH2` sends, if that is the way to sign in.
+    fn open(host: &str, port: u16, options: Options, token: Option<&str>) -> Result<Client, Error> {
         // First, so that a name that no certificate can be for is refused
         // before any connection is made.
         let secure = match &options.tls {
@@ -189,7 +224,7 @@ impl Client {
                 return Err(Error::Timeout);
             }
             match TcpStream::connect_timeout(&addr, left) {
-                Ok(stream) => return Client::begin(stream, addr, options, secure, deadline),
+                Ok(stream) => return Client::begin(stream, addr, options, token, secure, deadline),
                 Err(e) => last_error = Some(e),
             }
         }
@@ -202,10 +237,11 @@ impl Client {
         stream: TcpStream,
         peer: SocketAddr,
         options: Options,
+        token: Option<&str>,
         secure: Option<(TlsMode, Arc<ClientConfig>)>,
         deadline: Instant,
     ) -> Result<Client, Error> {
-        let mut client = Client { stream: Transport::Plain(stream), peer, options, deadline, broken: false };
+        let mut client = Client { stream: Transport::Plain(stream), peer, options, deadline, xoauth2: false, broken: false };
         match secure {
             None => {
                 client.read_completion()?; // the 220 greeting
@@ -232,14 +268,17 @@ impl Client {
         if let Some((user, password)) = auth {
             client.auth_plain(&user, &password)?;
         }
+        if let Some(response) = token {
+            client.auth_xoauth2(response)?;
+        }
         Ok(client)
     }
 
     /// The same client inside TLS. It takes the plain one: when the
     /// handshake fails there is no client left that could go on.
     fn encrypted(self, config: Arc<ClientConfig>) -> Result<Client, Error> {
-        let Client { stream, peer, options, deadline, broken } = self;
-        Ok(Client { stream: stream.encrypted(config, deadline)?, peer, options, deadline, broken })
+        let Client { stream, peer, options, deadline, xoauth2, broken } = self;
+        Ok(Client { stream: stream.encrypted(config, deadline)?, peer, options, deadline, xoauth2, broken })
     }
 
     /// Sends one message: `MAIL FROM`, `RCPT TO` for each recipient,
@@ -324,18 +363,22 @@ impl Client {
     }
 
     /// `EHLO` with this crate's name as the domain. Whether the server lists
-    /// `STARTTLS` is the answer, and nothing else of its list is kept.
+    /// `STARTTLS` is the answer. Of the rest of its list, only whether it has
+    /// `XOAUTH2` is kept, until the next `EHLO`.
     fn ehlo(&mut self) -> Result<bool, Error> {
         self.write_all(b"EHLO rattle.mail\r\n")?;
         let mut lines = 0;
         let mut starttls = false;
-        let code = self.read_reply_lines(|text| {
+        let mut xoauth2 = false;
+        let code = self.read_reply_lines(MOST_REPLY_LINE, |text| {
             // The first line is the server's name and greeting (RFC 5321
             // section 4.1.1.1): no extension, whatever it says.
             starttls |= lines > 0 && secure::is_starttls(text);
+            xoauth2 |= lines > 0 && lists_xoauth2(text);
             lines += 1;
         })?;
         completion(code)?;
+        self.xoauth2 = xoauth2;
         Ok(starttls)
     }
 
@@ -374,6 +417,54 @@ impl Client {
         }
     }
 
+    /// `AUTH XOAUTH2` (Google's form of a bearer token for SASL): the connection must be encrypted or the peer
+    /// must be loopback, and the server must list it. A refusal comes at once or after a `334` with the reason, which
+    /// has to be answered with an empty line. As for `AUTH PLAIN`, only its code is passed on.
+    fn auth_xoauth2(&mut self, response: &str) -> Result<(), Error> {
+        if !(self.stream.is_encrypted() || cleartext_auth_allowed(self.peer.ip(), false)) {
+            return Err(Error::AuthNotAllowed);
+        }
+        if !self.xoauth2 {
+            return Err(Error::Protocol("the server does not list XOAUTH2, so the token was not sent"));
+        }
+        let result = match self.xoauth2_exchange(response) {
+            // The server has refused the token and waits for a line before it says so.
+            Ok(334) => match self.write_all(b"\r\n").and_then(|()| self.read_reply()) {
+                Ok(_) => Err(Error::Protocol("a reply other than an error to the end of a refused AUTH XOAUTH2")),
+                refused => refused,
+            },
+            other => other,
+        };
+        match result {
+            Ok(235) => Ok(()),
+            Ok(_) => Err(Error::Protocol("a reply to AUTH XOAUTH2 other than 235")),
+            Err(Error::Server(code, _)) => Err(Error::Server(code, "the server refused AUTH XOAUTH2".to_string())),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Sends the token, in the command when that stays within the length of a command line. RFC 4954 section 4 forbids
+    /// it there otherwise: then it goes on a line of its own, once the server has said `334`. Gives the reply to it.
+    fn xoauth2_exchange(&mut self, response: &str) -> Result<u16, Error> {
+        let whole = format!("AUTH XOAUTH2 {response}\r\n");
+        if whole.len() > MOST_COMMAND {
+            self.write_all(b"AUTH XOAUTH2\r\n")?;
+            if self.read_reply()? != 334 {
+                return Err(Error::Protocol("a reply to AUTH XOAUTH2 without a token other than 334"));
+            }
+            self.write_all(format!("{response}\r\n").as_bytes())?;
+        } else {
+            self.write_all(whole.as_bytes())?;
+        }
+        self.read_auth_reply()
+    }
+
+    /// `read_reply`, with room in a line for a challenge: a `334` with the reason of a refusal can be longer than other
+    /// replies.
+    fn read_auth_reply(&mut self) -> Result<u16, Error> {
+        self.read_reply_lines(MOST_AUTH_LINE, |_| {})
+    }
+
     /// Sends one command line and reads the reply that completes it. The line goes out in one write: if
     /// the server has closed, a second one could fail before what the server said last is read.
     fn command(&mut self, line: &str) -> Result<u16, Error> {
@@ -395,18 +486,19 @@ impl Client {
     /// with that code and the text of each line with such a code, up to
     /// `MOST_TEXT`. Otherwise the lines must have one code.
     fn read_reply(&mut self) -> Result<u16, Error> {
-        self.read_reply_lines(|_| {})
+        self.read_reply_lines(MOST_REPLY_LINE, |_| {})
     }
 
-    /// `read_reply`, with the text of each line given to `each` as it comes.
+    /// `read_reply`, with at most `most` bytes in a line and the text of each
+    /// line given to `each` as it comes.
     /// The number of lines has no limit but the deadline, so their text is
     /// kept only until it reaches `MOST_TEXT`.
-    fn read_reply_lines(&mut self, mut each: impl FnMut(&str)) -> Result<u16, Error> {
+    fn read_reply_lines(&mut self, most: usize, mut each: impl FnMut(&str)) -> Result<u16, Error> {
         let mut said = String::new();
         let mut reply_code = None;
         let mut changed = false;
         let code = loop {
-            let line = self.read_line()?;
+            let line = self.read_line(most)?;
             let bytes = line.as_bytes();
             if bytes.len() < 3 || !bytes[..3].iter().all(|b| b.is_ascii_digit()) {
                 return Err(Error::Protocol("a reply line without a three-digit code"));
@@ -441,11 +533,11 @@ impl Client {
         Ok(code)
     }
 
-    /// Reads one line, ending at CRLF, up to the deadline. One byte at a
-    /// time, so that nothing after the line is taken off the connection:
-    /// there is no buffer in which a reply from before the TLS handshake
-    /// could wait and be read after it.
-    fn read_line(&mut self) -> Result<String, Error> {
+    /// Reads one line of at most `most` bytes, ending at CRLF, up to the
+    /// deadline. One byte at a time, so that nothing after the line is taken
+    /// off the connection: there is no buffer in which a reply from before the
+    /// TLS handshake could wait and be read after it.
+    fn read_line(&mut self, most: usize) -> Result<String, Error> {
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         loop {
@@ -459,8 +551,8 @@ impl Client {
                 return Ok(String::from_utf8_lossy(&line).into_owned());
             }
             line.push(byte[0]);
-            if line.len() > 512 {
-                return Err(Error::Protocol("a reply line longer than 512 bytes"));
+            if line.len() > most {
+                return Err(Error::Protocol("a reply line that is too long"));
             }
         }
     }
@@ -487,7 +579,7 @@ fn completion(code: u16) -> Result<u16, Error> {
     Ok(code)
 }
 
-/// Whether `AUTH PLAIN` may be sent to `peer` on a connection without TLS:
+/// Whether a password, or with `false` a token, may be sent to `peer` on a connection without TLS:
 /// the peer must be loopback, or the caller must have set
 /// `allow_cleartext_auth` explicitly. Otherwise the password would cross
 /// the network in clear text (base64 does not encrypt).
@@ -497,6 +589,28 @@ pub(crate) fn cleartext_auth_allowed(peer: IpAddr, allow_cleartext: bool) -> boo
         IpAddr::V6(a) => a.is_loopback(),
     };
     loopback || allow_cleartext
+}
+
+/// What `AUTH XOAUTH2` sends: base64 of `user=NAME^Aauth=Bearer TOKEN^A^A`, where `^A` is the byte 0x01. Refuses a user
+/// name or a token that could not be sent as it is.
+pub(crate) fn xoauth2_response(user: &str, token: &str) -> Result<String, Error> {
+    // 0x01 ends each part of what is sent.
+    if [user, token].into_iter().any(|part| part.contains(['\r', '\n', '\0', '\x01'])) {
+        return Err(Error::BadRequest("a user name or token with a CR, LF, NUL or 0x01 byte"));
+    }
+    let parts = ["user=", user, "\x01auth=Bearer ", token, "\x01\x01"];
+    // base64 makes 4 bytes of 3, and a CRLF follows.
+    let length: usize = parts.iter().map(|part| part.len()).sum();
+    if length.div_ceil(3) * 4 + 2 > MOST_AUTH_LINE {
+        return Err(Error::BadRequest("the token is too long for a line of AUTH"));
+    }
+    Ok(base64(parts.concat().as_bytes()))
+}
+
+/// Whether a line of the answer to `EHLO` is an `AUTH` that lists `XOAUTH2`, in any letter case.
+fn lists_xoauth2(line: &str) -> bool {
+    let mut words = line.split(' ');
+    words.next().is_some_and(|word| word.eq_ignore_ascii_case("AUTH")) && words.any(|word| word.eq_ignore_ascii_case("XOAUTH2"))
 }
 
 /// Refuses an address with CR, LF, spaces or angle brackets: they could

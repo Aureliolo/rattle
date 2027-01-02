@@ -11,6 +11,7 @@ use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 mod secure;
+mod xoauth2;
 
 // ---------- encoding ----------
 
@@ -963,6 +964,10 @@ fn auth_plain_is_refused_to_a_non_loopback_peer() {
     assert!(crate::smtp::cleartext_auth_allowed(loopback4, false));
     assert!(crate::smtp::cleartext_auth_allowed(loopback6, false));
     assert!(!crate::smtp::cleartext_auth_allowed(remote, false));
+    // An IPv4 address written as IPv6 is not taken for loopback, whatever it is.
+    for mapped in ["::ffff:192.0.2.1", "::ffff:127.0.0.1"] {
+        assert!(!crate::smtp::cleartext_auth_allowed(mapped.parse().unwrap(), false), "{mapped}");
+    }
     assert!(crate::smtp::cleartext_auth_allowed(remote, true));
 }
 

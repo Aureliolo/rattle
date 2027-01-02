@@ -20,7 +20,7 @@ Sending e-mail in plain Rust: a message builder (RFC 5322, with MIME per RFC 204
 
 The mode has to fit the port: the client does not guess, and does not try the other one.
 
-- **The certificate is always checked.** Its chain must lead to one of the roots you give, it must be valid now, and it must be for the host given to `Client::connect`, or for `Tls::server_name` when that is set. There is no default set of roots (the system's store is not read) and no setting that skips a check. An empty `Roots` trusts nothing.
+- **The certificate is always checked.** Its chain must lead to one of the roots you give, it must be valid now, and it must be for the host you connect to, or for `Tls::server_name` when that is set. There is no default set of roots (the system's store is not read) and no setting that skips a check. An empty `Roots` trusts nothing.
 - **Never back to plain text.** A server that does not list `STARTTLS`, or refuses it, is `Error::NoTls`. A handshake that fails is `Error::Tls`. In each case only `EHLO` and `STARTTLS` have gone out in plain text: no password, no address, no message.
 - **What came before the handshake counts for nothing after it.** `EHLO` is sent again inside TLS. Of the first answer, only whether it lists `STARTTLS` is used, and replies are read one byte at a time, so no buffer can carry one over.
 - **Bytes after the `220` that answers `STARTTLS` are never read as SMTP.** Someone on the path could add replies there, to be read later as if the server had sent them encrypted (the class of CVE-2011-0411). Bytes that are there already when the `220` has been read are `Error::Protocol`, and no handshake starts. Bytes that come later are read as TLS, which they are not, so the handshake fails with `Error::Tls`.
@@ -29,7 +29,7 @@ The mode has to fit the port: the client does not guess, and does not try the ot
 
 **A refusal before `STARTTLS` is not final.** A 4xx or 5xx in place of the greeting or to the first `EHLO` comes before the server has proved who it is, so anybody on the path can have sent it. It is `Error::RefusedBeforeTls` with the code and without the text, and `Error::code()` gives `None` for it. Don't give up a message because of it, not even after a 5xx.
 
-## When a password is sent
+## When a password or a token is sent
 
 `AUTH PLAIN` sends the password itself (base64 does not encrypt). It goes out only when one of these holds, and otherwise connecting fails with `Error::AuthNotAllowed`:
 
@@ -38,6 +38,19 @@ The mode has to fit the port: the client does not guess, and does not try the ot
 - the caller sets `Options::allow_cleartext_auth = true`. Only do this on a network you trust.
 
 With `Options::tls` set, the last two change nothing: the password goes inside TLS or not at all.
+
+Providers that no longer take a password take an access token, by `AUTH XOAUTH2`. `Client::connect_with_token` takes the user name and the token in place of `Options::auth` (both together are `Error::BadRequest`):
+
+```rust
+let mut client = Client::connect_with_token("smtp.example.com", 587, "alice@example.com", &access_token, options)?;
+```
+
+- Getting the token, and a new one when it has expired, is the caller's job. The client does not keep it.
+- It goes out **inside TLS** or to **loopback** only. `allow_cleartext_auth` is for a password and does not change that.
+- It goes only to a server whose answer to `EHLO` lists `XOAUTH2`, inside TLS when there is TLS. Otherwise connecting fails with an `Error::Protocol` that says so.
+- A user name or token with CR, LF, NUL or the byte 0x01 is `Error::BadRequest`, before anything is connected. So is one that makes a line of more than 12288 bytes with its CRLF, the length that RFC 4954 section 4 calls sufficient.
+- A token that would make the command longer than 512 bytes goes on a line of its own, after the server's `334` (RFC 4954 section 4).
+- A refusal is `Error::Server` with the server's code (535 on the pages of Google and Microsoft) and our own text. What the server said, and the reason in its `334`, are left out: it can repeat the token.
 
 ## Injection prevention
 
@@ -50,8 +63,8 @@ With `Options::tls` set, the last two change nothing: the password goes inside T
 - Quoted-printable lines wrap at **76 characters** with a soft break.
 - Base64 attachment lines wrap at **76 characters** (RFC 2045 §6.8).
 - Encoded-words are at most **75 characters** (RFC 2047); longer text is split into several encoded-words, and a header that has one is folded at its spaces to lines of at most **76 characters**.
-- SMTP reply lines are at most **512 bytes**.
-- The text of an `Error::Server` is that of the lines of the refusal, joined by a space (after `AUTH PLAIN` it is our own). No further line is added once it has **4096 bytes**.
+- SMTP reply lines are at most **512 bytes** without their LF, and **12288 bytes** in the answer to the token, where a `334` can hold a long reason.
+- The text of an `Error::Server` is that of the lines of the refusal, joined by a space (after `AUTH` it is our own). No further line is added once it has **4096 bytes**.
 
 ## Example
 
@@ -100,10 +113,10 @@ After an `Error::Server` the transaction is reset and the client can send again.
 - **MIME boundary randomness**: boundaries are deterministic (`=_mail_alt_boundary_=`, `=_mail_mixed_boundary_=`) with underscores appended if they appear in the content. They are unique within the message but predictable across messages.
 - **Address parsing**: `From`, `To`, `Cc` are passed through as given (after injection checks and encoded-word encoding; in `Name <addr>` only the display name is encoded, a quoted one without its quotes and escapes, and a non-ASCII addr-spec is refused — RFC 2047 section 5 forbids an encoded-word in an addr-spec). Each value has to be one address: a second address (with brackets or without), any text but a comment after the brackets, an unquoted comma (except in a non-ASCII name without an `@`, where it goes into the encoded-word), or a quote, comment, group or bracket left open, is refused, because it would add or swallow a recipient (write `"Doe, Jane" <jane@example.com>`, and quote a name that is itself an address). An `@` in a name with a space beside it, as in `Jane @ Work`, is read as text. Beyond that the caller is responsible for valid address syntax.
 - **Attachment content types**: `content_type` is written as given (after the injection checks), even when it is not ASCII. The caller is responsible for valid syntax.
-- **SMTP extensions** beyond `STARTTLS` and `AUTH PLAIN`: no `8BITMIME`, `SIZE`, `PIPELINING`, etc. The client sends `EHLO` and looks for `STARTTLS` alone in the reply. `AUTH PLAIN` is sent whether or not the server lists it.
+- **SMTP extensions** beyond `STARTTLS`, `AUTH PLAIN` and `AUTH XOAUTH2`: no `OAUTHBEARER`, `8BITMIME`, `SIZE`, `PIPELINING`, etc. The client sends `EHLO` and looks for `STARTTLS` and `XOAUTH2` alone in the reply. `AUTH PLAIN` is sent whether or not the server lists it.
 
 ## Tests
 
-`stack/test.sh mail`. They check the RFC 4648 base64 test vectors, base64 and quoted-printable wrapping, encoded-word limits and escaping, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule).
+`stack/test.sh mail`. They check the RFC 4648 base64 test vectors, base64 and quoted-printable wrapping, encoded-word limits and escaping, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule). For `AUTH XOAUTH2` they check the example of Google's page, a token that is accepted, refused at once and refused after a `334`, servers that repeat it, that do not list it, that say `334` again or that leave, the two lengths above, and each rule on when it may be sent.
 
 For TLS the fake server speaks TLS 1.3 with `tls::ServerConnection` and certificates that the tests make. In both modes they check a whole message, a wrong name, an unknown root, no roots, a forged and an expired certificate, a server that answers the handshake in plain text, the clean end of `quit`, and when a password may be sent. For `STARTTLS` they check a server that does not list it, one that refuses it, a refusal before it, bytes after the `220`, that a refused `EHLO` inside TLS is not made good by the one from before, and a server that sends a byte now and then. `stack/controls.py mail` plants a bug in each of these guards and requires that its test fails.
