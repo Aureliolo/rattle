@@ -56,7 +56,8 @@ class Advice(ProveBase):
 
     def test_max_clamp_and_the_free_functions(self):
         for number, body in enumerate(("6.max(a)", "6.clamp(a, 9)", "core::cmp::min(6, a)", "core::cmp::max(a, 6)",
-                                       "std::cmp::min(6, a)", "cmp::min(6, a)", "min(6, a)")):
+                                       "std::cmp::min(6, a)", "cmp::min(6, a)", "min(6, a)",
+                                       "(0..6.min(a)).end", "(0..min(6, a)).end")):
             with self.subTest(body):
                 source = SHAPE % ("\u2264 6", body) + MAIN
                 found = cargo_rattle.literal_order_help(self.folder_with(number, source), SAYS)

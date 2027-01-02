@@ -222,6 +222,10 @@ class BesideAPackage(Case):
         (self.root / "lib" / "defs.bzl").write_text('def tests(): rattle_test(name = "t", crate = ":c")\n')
         self.assertFalse(self.took_the_package(self.root))
 
+    def test_a_rattle_test_after_a_hash_in_a_string_counts(self):
+        (self.root / "lib" / "BUILD").write_text('load("@other//:a#b.bzl", check = "rattle_test")\ncheck(name = "t")\n')
+        self.assertFalse(self.took_the_package(self.root))
+
     def test_a_rattle_test_that_bazel_leaves_out_does_not_count(self):
         for name in ("other", "ignored", "target"):
             (self.root / name).mkdir()
