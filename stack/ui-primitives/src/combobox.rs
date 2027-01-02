@@ -8,6 +8,9 @@
 //! label back. Leaving the box does the same, so it never shows a text that
 //! is no option; emptied and left, nothing is chosen. Focus stays on the
 //! box; the active option is announced through `aria-activedescendant`.
+//! The list and the button are marked `data-ui-keep-focus`: `ui-web` leaves
+//! the focus where it is when the mouse goes down on them, so leaving the box
+//! does not close the list under the pointer.
 
 use crate::part::{self, bool_text, open_text, Part};
 use crate::roving::{first, last, step, Orientation};
@@ -230,6 +233,7 @@ impl Combobox {
                 Part::new("button", "button")
                     .attr("type", "button")
                     .attr("tabindex", "-1")
+                    .attr("data-ui-keep-focus", "")
                     .attr("aria-label", label)
                     .attr("aria-expanded", bool_text(open))
                     .attr("aria-controls", &list_id)
@@ -238,6 +242,7 @@ impl Combobox {
             .child(
                 Part::new("ul", "list")
                     .attr("role", "listbox")
+                    .attr("data-ui-keep-focus", "")
                     .attr("id", &list_id)
                     .attr("aria-label", label)
                     .attr_if(!open, "hidden", "")

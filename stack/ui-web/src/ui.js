@@ -453,6 +453,15 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         for (const type of PHASES.slice(1)) page[change](type, follow, true);
     }
 
+    // A part marked `data-ui-keep-focus`, such as a list under a text box, leaves the
+    // focus where it is: else it moves as the mouse goes down, an app that closes on
+    // leaving does so, and the click finds nothing.
+    function keepFocus(event) {
+        for (let node = event.target; node && node !== host; node = parentOf(node)) {
+            if (isElement(node) && call(node, "hasAttribute", "data-ui-keep-focus")) return event.preventDefault();
+        }
+    }
+
     // True if the app was asked: an element on the way up listens.
     function deliver(type, target, event, pending, draft) {
         const names = type === CONTACT ? GESTURES : [type];
@@ -579,6 +588,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         active.delete(host);
         active.delete(app);
         for (const type of events) host.removeEventListener(type, handle);
+        host.removeEventListener("mousedown", keepFocus);
         for (const type of listening) {
             host.removeEventListener(type, handle, true);
             host.removeEventListener(type, handle);
@@ -612,6 +622,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         active.set(host, unmount);
         if (root) host.replaceChildren(root);
         for (const type of events) host.addEventListener(type, handle);
+        host.addEventListener("mousedown", keepFocus);
         if (app.ui_languages) view?.addEventListener("languagechange", languagesChanged);
         drain();
         if (first) listen(customNames(first, new Set()));

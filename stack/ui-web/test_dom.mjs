@@ -136,6 +136,16 @@ const cases = {
         assert.equal(Page.prototype.getAttribute.call(shown, "class"), "on");
         stop();
     },
+    // The mouse goes down in the form: with no part that keeps the focus, and with the form as one.
+    async press() {
+        for (const [attributes, kept] of [[{}, 0], [{"data-ui-keep-focus": ""}, 1]]) {
+            const {host, stop, last} = await mounted(form(attributes));
+            let prevented = 0;
+            host.heard.get("mousedown")({type: "mousedown", target: last, preventDefault: () => prevented++});
+            assert.equal(prevented, kept);
+            stop();
+        }
+    },
     // The app is mounted inside a page's own form.
     async inside() {
         const around = new Page("form");

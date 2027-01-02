@@ -32,7 +32,7 @@ Moving focus belongs to the renderer. What a `key` method returns depends on the
 | [`src/key.rs`](src/key.rs) | `Key`, read from the platform's key names |
 | `src/tests.rs` and [`src/tests/`](src/tests/) | Keyboard and accessibility-tree tests, one file per component |
 
-Pass a combobox the text of its box after each edit (`type_text`), and call `leave` when focus goes out. A key it does not take is the text box's own: leave its default alone.
+Pass a combobox the text of its box after each edit (`type_text`), and call `leave` when focus goes out. In `ui-web` a click on an option or on the button does not take the focus from the box, so `leave` does not come before the click; [the example](examples/combobox.rs) wires every part, and `python3 -B stack/ui-primitives/test_combobox.py` uses it with the mouse. Another renderer has to keep the focus on what is marked `data-ui-keep-focus`. A key it does not take is the text box's own: leave its default alone.
 
 ## Example
 
