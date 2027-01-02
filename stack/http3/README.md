@@ -34,6 +34,8 @@ The caller gives each call the time, sets one timer to `timer()`, and asks `cong
 
 Left to the caller: what to send again, sending the probes, pacing (`pace` tells the time between two packets), and whether the ECN counts are believable. The packet and time thresholds don't adapt to a path that reorders much.
 
+Each space remembers at most the last 64 packets that hold only an ACK, because nobody has to acknowledge them. So an acknowledgment gives no round-trip time if its largest number is a forgotten one: for example, one packet that asks for an ACK goes out, then 65 with only an ACK, and the peer acknowledges the first two. An Initial exchange hardly gets there. A server that receives an upload does, so this has to be solved before 1-RTT packets use `recovery`.
+
 ## Current scope: HTTP/3 on streams
 
 | Module | What it does |

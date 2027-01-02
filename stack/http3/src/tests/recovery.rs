@@ -272,6 +272,71 @@ fn a_packet_of_acks_only_is_not_in_flight() {
 }
 
 #[test]
+fn only_the_last_64_free_packets_of_each_space_wait() {
+    let mut it = confirmed();
+    it.on_sent(Space::Initial, 50, Content::Padded, 0);
+    send(&mut it, Space::Initial, 0);
+    for _ in 0..200 {
+        it.on_sent(Space::Initial, 40, Content::Free, 0);
+        it.on_sent(Space::Handshake, 40, Content::Free, 0);
+    }
+    assert_eq!(it.congestion.in_flight(), SIZE + 50);
+    for high in [202, 203, (1 << 62) - 1] {
+        assert!(it.on_ack(Space::Initial, &[(0, high)], 0, None, MS).is_err());
+    }
+    let outcome = ack(&mut it, Space::Initial, &[(0, 201)], MS);
+    assert_eq!(numbers(&outcome.acked), (0..2).chain(138..202).collect::<Vec<_>>());
+    assert_eq!(it.congestion.in_flight(), 0);
+    assert_eq!(it.rtt().latest, MS);
+    assert_eq!(numbers(&ack(&mut it, Space::Handshake, &[(0, 199)], MS).acked), (136..200).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_ack_of_a_forgotten_packet_still_finds_losses() {
+    // Number 0 needs an ACK. Of the 67 packets after it 1, 2 and 3 are forgotten.
+    let start = || {
+        let mut it = recovery(Side::Server);
+        send(&mut it, Space::Initial, 0);
+        for _ in 0..67 {
+            it.on_sent(Space::Initial, 40, Content::Free, 0);
+        }
+        it
+    };
+    // Three numbers later: lost at once.
+    let mut it = start();
+    let outcome = ack(&mut it, Space::Initial, &[(3, 3)], MS);
+    assert_eq!((numbers(&outcome.acked), numbers(&outcome.lost)), (vec![], vec![0]));
+    assert_eq!((it.congestion.in_flight(), it.rtt().latest, it.timer()), (0, 0, None));
+    assert_eq!(ack(&mut it, Space::Initial, &[(1, 3)], MS), Outcome::default());
+    // One number later: lost 9/8 of 333 ms after it was sent.
+    let mut it = start();
+    assert_eq!(ack(&mut it, Space::Initial, &[(1, 1)], MS), Outcome::default());
+    assert_eq!(it.timer(), Some(374_625));
+    // The first such ACK ends the back-off, as any other does. A repeat does not.
+    let mut it = start();
+    assert_eq!(it.on_timeout(999 * MS), Timeout::Probe(Space::Initial));
+    assert_eq!(send(&mut it, Space::Initial, 999 * MS), 68);
+    assert_eq!(it.timer(), Some((999 + 2 * 999) * MS));
+    assert_eq!(numbers(&ack(&mut it, Space::Initial, &[(1, 1)], 1_000 * MS).lost), [0]);
+    assert_eq!(it.timer(), Some(2 * 999 * MS));
+    assert_eq!(it.on_timeout(2 * 999 * MS), Timeout::Probe(Space::Initial));
+    assert_eq!(ack(&mut it, Space::Initial, &[(1, 1)], 2 * 999 * MS), Outcome::default());
+    assert_eq!(it.timer(), Some(3 * 999 * MS));
+}
+
+#[test]
+fn discard_empties_the_queue_of_free_packets() {
+    // After discard even the queue must be the same as if the packet had padding.
+    let discarded = |content| {
+        let mut it = confirmed();
+        it.on_sent(Space::Initial, 40, content, 0);
+        it.discard(Space::Initial, 1);
+        format!("{it:?}")
+    };
+    assert_eq!(discarded(Content::Free), discarded(Content::Padded));
+}
+
+#[test]
 fn discarded_keys_take_their_packets_with_them() {
     let mut it = recovery(Side::Server);
     it.on_sent(Space::Initial, 40, Content::Free, 0);
