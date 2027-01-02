@@ -189,8 +189,8 @@ class PyextValidation(unittest.TestCase):
                 '#[unsafe(no_mangle)]\n'
                 'pub extern "C" fn direct(x: u64) -> u64 { x }\n'
             )
-            (src_dir / "lib.rt").write_text(src_text, encoding="utf-8")
             raw = src_text.encode("utf-8")
+            (src_dir / "lib.rt").write_bytes(raw)  # the places below count these bytes
 
             # Span for renamed starts at #[unsafe(export_name...)]
             s1 = raw.index(b'#[unsafe(export_name = "real_sym")]')
@@ -294,8 +294,8 @@ class PyextValidation(unittest.TestCase):
                 '#[unsafe(export_name = "\\x73ym")]\n'
                 'pub extern "C" fn f_escaped(x: u64) -> u64 { x }\n'
             )
-            (src_dir / "lib.rt").write_text(src_text, encoding="utf-8")
             raw = src_text.encode("utf-8")
+            (src_dir / "lib.rt").write_bytes(raw)  # the places below count these bytes
 
             def row_for(marker, name):
                 s = raw.index(marker)

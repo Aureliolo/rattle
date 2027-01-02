@@ -147,7 +147,8 @@ class Unread(test_prove.ProveBase):
         self.assertEqual(self.told(pkg), [])
         told = self.told(pkg, "-p", "dep")
         self.assertEqual(len(told), 1)
-        self.assertRegex(told[0], r'dep/crates/dep/spec/" \(did you mean specs/\?\)$')
+        # Windows has `\\`, which the quoted name shows twice.
+        self.assertRegex(told[0].replace("\\\\", "/"), r'dep/crates/dep/spec/" \(did you mean specs/\?\)$')
 
     def test_at_most_five_names_then_and_n_more(self):
         told = self.told(self.at_root({"f%d/Lib.antt" % i: "x" for i in range(8)}))
