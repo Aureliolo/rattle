@@ -1,6 +1,8 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """lanes.py: a lane runs when something changed, and a red lane has exactly one issue."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -11,6 +13,7 @@ import tempfile
 import textwrap
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,6 +68,18 @@ class Changed(unittest.TestCase):
         L.changed("o/r", "p.yml", SHA, f)
         self.assertIn("branch=main", f.calls[0][1])
         self.assertIn("status=success", f.calls[0][1])
+
+
+class Since(unittest.TestCase):
+    def test_only_a_green_push_run_on_main_counts_and_the_command_prints_its_commit(self):
+        for green, said in ((OTHER, OTHER + "\n"), ("", "\n")):
+            f = Fake(green=green)
+            out = io.StringIO()
+            with mock.patch.object(L.gh, "__defaults__", (f,)), mock.patch.object(L.last_green_sha, "__defaults__", (f, "")), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(L.main(["since", "--repo", "o/r", "--workflow", "ci.yml"]), 0)
+            self.assertEqual(out.getvalue(), said)
+            self.assertIn("branch=main&status=success&event=push&", f.calls[0][1])
 
 
 class Report(unittest.TestCase):

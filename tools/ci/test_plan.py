@@ -392,6 +392,34 @@ class Workflow(unittest.TestCase):
         block = self.text[self.text.index("\n  ci-ok:\n"):]
         self.assertIn("\n    if: ${{ always() }}\n", block)
 
+    def test_main_is_tested_after_a_merge_one_run_at_a_time_and_since_the_last_green_one(self):
+        self.assertIn("\n  push:\n    branches: [main]\n", self.text)
+        group = re.search(r"^  group: (.*)$", self.text, re.M)[1]
+        self.assertIn("github.event_name == 'push' && 'main-after-merge'", group)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.text)
+        plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
+        self.assertIn('lanes.py" since --repo "$REPO" --workflow ci.yml', plan_job)
+        self.assertIn('merge-base --is-ancestor "$green" HEAD', plan_job)
+        self.assertIn('if [ "$EVENT" = push ]; then args+=(--base "$SINCE" --head HEAD); fi', plan_job)
+        self.assertIn('case "$EVENT" in pull_request) base=$(git rev-parse HEAD^1) ;; push) base=$SINCE ;; esac', self.text)
+        self.assertIn('base="${MG_BASE:-${SINCE:-$(git rev-parse HEAD^1)}}"', self.text)
+        # what already fails is excused only if it failed at the last green run, not merely one merge ago
+        self.assertIn('git archive "${SINCE:-HEAD^1}" stack rattle/examples', self.text)
+        self.assertIn("fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}\n", self.text)
+
+    def test_a_push_with_a_base_selects_what_changed_since_and_without_one_everything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "plan.json")
+            with mock.patch.object(P, "load_graph", return_value={}), mock.patch.object(P, "changed_files", return_value=["docs/ci.md"]), \
+                    mock.patch.object(P, "controls_before", return_value=None):
+                self.assertEqual(P.main(["--event", "push", "--base", "HEAD", "--out", str(out)]), 0)
+                since = json.loads(out.read_text(encoding="utf-8"))
+                self.assertEqual(P.main(["--event", "push", "--out", str(out)]), 0)
+                whole = json.loads(out.read_text(encoding="utf-8"))
+        self.assertFalse(since["full"], since["reasons"])
+        self.assertEqual(since["event"], "push")
+        self.assertIn("the changed paths could not be read", whole["reasons"])
+
     def test_the_planner_and_the_gate_come_from_the_base_of_the_change(self):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
         self.assertIn("github.event.pull_request.base.ref", plan_job)

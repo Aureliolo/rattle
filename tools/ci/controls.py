@@ -522,7 +522,7 @@ CONTROLS = [
     (".github/actions/bazel/action.yml", "    default: .\n  artifact:", "    default: subject\n  artifact:",
      "test_workflow_rules", "test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise"),
     # A run started by hand has no base and still passes one.
-    (".github/workflows/ci.yml", 'if [ "$EVENT" = pull_request ]; then range=(--base "$(git rev-parse HEAD^1)" --head HEAD); else range=(--all); fi', 'range=(--base "$(git rev-parse HEAD^1)" --head HEAD)',
+    (".github/workflows/ci.yml", 'if [ -n "$base" ]; then range=(--base "$base" --head HEAD); else range=(--all); fi', 'range=(--base "$base" --head HEAD)',
      "test_workflow_rules", "test_a_run_of_ci_started_by_hand_selects_everything_because_it_has_no_base"),
     # A build that proves nothing.
     (CI + "bazel_select.py", 'BUILD_FLAGS = ["--define", "checked=off", "--keep_going"]', 'BUILD_FLAGS = ["--define", "checked=off", "--keep_going", "--nobuild"]',
@@ -1018,7 +1018,7 @@ CONTROLS = [
     (CI + "plan.py", '    if plan["lean"] and event != "merge_group":', '    if False:',
      "test_plan", "test_a_model_change_requires_the_lean_job"),
     # --- gate.py: what did not fit is not green
-    (CI + "gate.py", '        elif int(left) > 0:', '        elif False:',
+    (CI + "gate.py", '        elif int(left) > 0 and not after_merge(needs):', '        elif False:',
      "test_gate", "test_targets_that_did_not_fit_the_shards_make_it_red"),
     # --- gate.py: ci-ok says what was not checked
     (CI + "gate.py", "    for text in not_run(needs):", "    for text in []:",
@@ -3066,6 +3066,19 @@ for rel, old, new, module, test in (
          "test_compat_night", "test_the_report_waits_for_it"),
         (".github/workflows/nightly.yml", 'result "known faults" "CHANGED"; wrong=1', 'result "known faults" "CHANGED"',
          "test_compat_night", "test_an_old_program_or_a_known_fault_that_changed_is_red_and_the_rest_still_runs")):
+    CONTROLS.append((rel, old, new, module, test))
+# --- the run of ci.yml on main after a merge
+for rel, old, new, module, test in (
+        (CI + "lanes.py", 'only = f"&event={event}" if event else ""', 'only = ""',
+         "test_lanes", "test_only_a_green_push_run_on_main_counts_and_the_command_prints_its_commit"),
+        (CI + "plan.py", ' and not (args.event == "push" and args.base)', "",
+         "test_plan", "test_a_push_with_a_base_selects_what_changed_since_and_without_one_everything"),
+        (".github/workflows/ci.yml", "github.event_name == 'push' && 'main-after-merge' || ", "",
+         "test_plan", "test_main_is_tested_after_a_merge_one_run_at_a_time_and_since_the_last_green_one"),
+        (".github/workflows/ci.yml", 'git archive "${SINCE:-HEAD^1}"', "git archive HEAD^1",
+         "test_plan", "test_main_is_tested_after_a_merge_one_run_at_a_time_and_since_the_last_green_one"),
+        (CI + "gate.py", "int(left) > 0 and not after_merge(needs)", "int(left) > 0",
+         "test_gate", "test_after_a_merge_targets_that_did_not_fit_are_said_and_not_red")):
     CONTROLS.append((rel, old, new, module, test))
 CONTROLS.append((CI + "compat_night.py", "if program == name and key in record:", "if key in record:",
                  "test_compat_night", "test_the_one_wrong_record_of_the_release_is_read_as_the_release_behaves_and_no_other"))
