@@ -80,10 +80,10 @@ CONTROLS = [
     (CI + "proof_reuse.py", "2 * option(\"optimize_too\")", "option(\"optimize_too\")",
      "test_proof_reuse", "test_bazel_variants_and_globs"),
     # --- plan.py: the mounts' source must select the AnTT proofs job
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.spec_checks or self.rechecked or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.win_antt or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.spec_checks or self.rechecked or self.win_antt or self.full),',
      "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
     # --- plan.py: the everyday spec-checks project must select it too, and the job must check it with no axiom
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.rechecked or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.win_antt or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.rechecked or self.win_antt or self.full),',
      "test_plan", ("test_the_everyday_spec_checks_select_the_library_check_and_no_antt_test",
                    "test_the_everyday_spec_checks_rule_and_the_unread_rule_meet_without_taking_from_each_other",
                    "test_a_green_ci_ok_needs_the_everyday_spec_checks_checked_never_a_silent_skip")),
@@ -92,7 +92,7 @@ CONTROLS = [
     (WF, '          if got != ("accepted", [], []):\n', '          if False:\n',
      "test_plan", "test_the_antt_job_checks_the_everyday_spec_checks_with_the_checker_it_built"),
     # --- plan.py: the PostgreSQL crate must select it too, for the framing proof, and the job must check that proof
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.spec_checks or self.rechecked or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.win_antt or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.spec_checks or self.rechecked or self.win_antt or self.full),',
      "test_plan", ("test_the_postgres_crate_selects_the_library_check_and_no_antt_test",
                    "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip",
                    "test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other")),
@@ -259,7 +259,9 @@ CONTROLS = [
      "test_plan", "test_the_deepest_crate_folder_wins"),
     # A draft is held to the heavy stage as well.
     (CI + "plan.py", "if not (draft and j in HEAVY)]", "if not (False and j in HEAVY)]",
-     "test_plan", ("test_a_draft_does_not_require_the_heavy_stage", "test_a_draft_does_not_require_them")),
+     "test_plan", ("test_a_draft_does_not_require_the_heavy_stage", "test_a_draft_does_not_require_them",
+                   "test_a_change_to_a_stack_crate_requires_it_to_be_built_with_rattle",
+                   "test_a_change_to_mathlib_or_to_what_it_reads_requires_its_proofs_to_be_checked")),
     # The merge queue stops requiring the landing gate.
     (CI + "plan.py", '            jobs += ["landing", "macos"]', '            jobs += ["macos"]',
      "test_plan", "test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests"),
@@ -529,10 +531,6 @@ CONTROLS = [
     (".github/workflows/nightly.yml", "    needs: select\n    if: ${{ !cancelled() && needs.select.result == 'success' }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
      "    needs: select\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
      "test_lanes", "test_the_shards_of_the_night_run_whenever_their_targets_were_selected"),
-    # Only files under the top-level proofs/ of a stack workspace are left out.
-    (CI + "plan.py", 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto|x509)/)")', 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/[^/]+/proofs/)")',
-     "test_plan", ("test_every_file_of_a_stack_workspace_that_reach_py_says_reaches_a_proof_is_named_as_left_out",
-                   "test_a_change_that_reaches_every_proof_but_selects_no_job_says_so")),
     # The night takes every slot of the plan.
     (".github/workflows/nightly.yml", "      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.proofs) }}", "      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.proofs) }}",
      "test_lanes", "test_the_night_looks_for_a_pull_request_first_and_runs_at_most_eight_tests_and_proofs_at_once"),
@@ -3112,6 +3110,50 @@ CONTROLS += [
     # A bracket inside the parameter list ends it.
     (_CARGO_RATTLE, '            if not depth:\n                break', '            if c == ")":\n                break',
      "test_advice_after_call.Advice", "test_an_argument_after_a_type_in_brackets_is_found"),
+]
+
+# The checks that ran only by hand before (extra_proofs.py, stack_rattle.py, antt-mathlib): rows in a block of their own.
+CONTROLS += [
+    # The proofs of the stack workspaces are no longer selected on a pull request.
+    (CI + "plan.py", '                self.bazel_pkgs.add(path.rpartition("/")[0])', '                pass',
+     "test_plan", "test_every_proof_input_of_a_stack_workspace_selects_the_bazel_jobs_and_reach_py_finds_its_proofs"),
+    # The AnTT files of win-model select the Lean job alone.
+    (CI + "plan.py", '            self.win_antt = True', '            pass',
+     "test_plan", "test_the_antt_files_of_the_windows_models_select_the_job_that_checks_them"),
+    # The disk model's planted errors are no longer run.
+    (".github/workflows/ci.yml", '        run: python3 -B tools/ci/extra_proofs.py disk antt/target/release/antt\n', '        run: true\n',
+     "test_extra_proofs", "test_the_job_of_the_release_build_runs_both"),
+    # A group of planted errors that fails is forgotten.
+    (CI + "extra_proofs.py", '        if run(command, cwd=root):', '        if run(command, cwd=root) and False:',
+     "test_extra_proofs", ("test_every_group_runs_also_after_one_has_failed", "test_every_library_is_checked_and_a_refused_one_is_a_failure")),
+    # Nothing found to check is a pass.
+    (CI + "extra_proofs.py", '    if not todo:', '    if False:',
+     "test_extra_proofs", ("test_no_group_is_a_failure", "test_no_library_is_a_failure")),
+    # The crates of stack/ are no longer built with Rattle.
+    (CI + "plan.py", '        jobs += ["stack-rattle"]', '        jobs += []', "test_plan",
+     ("test_a_change_to_a_stack_crate_requires_it_to_be_built_with_rattle", "test_a_change_to_what_stack_is_built_with_runs_every_crate_under_rattle")),
+    # A stale compiler of main is not built anew for a change to stack/ alone.
+    (".github/workflows/ci.yml", "((fromJSON(needs.plan.outputs.plan).bazel.run || fromJSON(needs.plan.outputs.plan).stack.rattle) && needs", "(fromJSON(needs.plan.outputs.plan).bazel.run && (needs",
+     "test_plan", "test_a_compiler_that_main_lacks_is_built_for_a_change_to_stack_alone"),
+    # A crate that does not build under Rattle passes as long as its tests are not asked for.
+    (CI + "stack_rattle.py", '        return None if base is None else "`cargo', '        return None if True else "`cargo',
+     "test_stack_rattle", ("test_a_crate_that_built_in_the_base_and_does_not_now_is_red", "test_a_new_crate_has_to_pass")),
+    # What failed in the base is not looked at, so every failure there hides every failure here.
+    (CI + "stack_rattle.py", 'new = head - allowed - (base or set())', 'new = head - allowed - (base or head)',
+     "test_stack_rattle", ("test_a_test_that_fails_now_is_red_and_one_that_failed_before_is_not", "test_a_new_crate_has_to_pass")),
+    # rattle.sh's answer is dropped.
+    (CI + "stack_rattle.py", 'return 1 if problems or script else 0', 'return 1 if problems else 0',
+     "test_stack_rattle", "test_rattle_sh_alone_makes_it_red"),
+    # A change to cargo-rattle alone runs no crate under Rattle.
+    (CI + "plan.py", "            self.rattle_tools = True\n", "            pass\n", "test_plan", "test_a_change_to_what_stack_is_built_with_runs_every_crate_under_rattle"),
+    # The formatter's tests may be skipped.
+    (CI + "stack_rattle.py", 'if "skipped" in said or not', 'if False and not', "test_stack_rattle", "test_tests_of_the_formatter_that_are_skipped_are_red"),
+    # A formatter that does not build, or fails, is dropped from the problems.
+    (CI + "stack_rattle.py", '[f"rattle_format: {why}"] if why else []', '[]', "test_stack_rattle",
+     ("test_a_formatter_that_does_not_build_or_fails_its_tests_is_red", "test_tests_of_the_formatter_that_are_skipped_are_red")),
+    # The proofs of mathlib are checked by no job again.
+    (CI + "plan.py", '        jobs += ["antt-mathlib"]', '        jobs += []', "test_plan", "test_a_change_to_mathlib_or_to_what_it_reads_requires_its_proofs_to_be_checked"),
+    (".github/workflows/ci.yml", 'run.sh library - "$RUNNER_TEMP/mathlib"', 'run.sh library - "$RUNNER_TEMP/mathlib" || true', "test_plan", "test_a_change_to_mathlib_or_to_what_it_reads_requires_its_proofs_to_be_checked"),
 ]
 
 # Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
