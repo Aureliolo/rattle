@@ -11,6 +11,8 @@ rules:
   drop-when-upstream-takes-it: When upstream takes one of these changes, the entry goes away.
   check: python3 -B .github/scripts/fork_changes.py refs/upstream/main
 files:
+  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/editing.rt", "change": "edited", "why": "State the index bound after VecDeque::insert (#1754)"}
+  - {"path": "rattle/library/std/tests/collections/elements/src/checked.rt", "change": "edited", "why": "Check that successful insertions give their bounds to callers (#1754)"}
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
@@ -1468,7 +1470,7 @@ files:
   - {"path": "rattle/compiler/driver/files/tests/BUILD.bazel", "change": "edited", "why": "Adds `record_test`: a step keeps the bytes of its inputs and computes no digest of them"}
   - {"path": "rattle/compiler/driver/files/tests/src/lib.rt", "change": "edited", "why": "Tests that a read which failed with another error than not found is an edit if the path reads otherwise later"}
   - {"path": "rattle/library/core/specs/Numbers/Decimal.antt", "change": "edited", "why": "`RejectsNatural`, which kind of error an unsigned type gives; `RejectsInteger`, the same for signed types, both as exact functions of the text"}
-  - {"path": "rattle/library/std/tests/text/src/lib.rt", "change": "edited", "why": "Uses the clause about the kind of `parse`'s error"}
+  - {"path": "rattle/library/std/tests/text/src/lib.rt", "change": "edited", "why": "Uses the clause about the kind of `parse`'s error and checks String insertion boundaries (#1754)"}
   - {"path": "rattle/library/core/proofs/Values/Radix/Answers.antt", "change": "edited", "why": "`from_str` of `u128` and `i128` also answers the clause about errors"}
   - {"path": "rattle/library/core/proofs/Values/Parse.antt", "change": "edited", "why": "Which error a signed type gives, from its two readers"}
   - {"path": "rattle/compiler/driver/tests/proofs/Invariants/ForTests.antt", "change": "edited", "why": "Import the loop invariants as `edits-checked` (#721); the loops of build are in build_from, so their proofs take that name"}

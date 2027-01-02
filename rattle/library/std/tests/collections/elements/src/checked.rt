@@ -1,9 +1,12 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2027.
 // SPDX-License-Identifier: Apache-2.0
 
 //! These check their bounds as they run, so a caller learns that they held.
 
 #![dialect(Rust)]
+
+use std::collections::VecDeque;
 
 #[partial]
 fn after<T>(items: &[T], start: usize) -> &[T]
@@ -27,4 +30,32 @@ fn clear_after(items: &mut [u8], middle: usize)
 {
     let (_front, rest) = items.split_at_mut(middle);
     rest[0] = 0;
+}
+
+#[partial]
+fn vec_insert(items: &mut Vec<u8>, index: usize)
+    ensures { index ≤ length items.old }
+{
+    items.insert(index, 0);
+}
+
+#[partial]
+fn vec_insert_mut(items: &mut Vec<u8>, index: usize)
+    ensures { index ≤ length items.old }
+{
+    *items.insert_mut(index, 0) = 1;
+}
+
+#[partial]
+fn deque_insert(items: &mut VecDeque<u8>, index: usize)
+    ensures { index ≤ length items.old }
+{
+    items.insert(index, 0);
+}
+
+#[partial]
+fn deque_insert_mut(items: &mut VecDeque<u8>, index: usize)
+    ensures { index ≤ length items.old }
+{
+    *items.insert_mut(index, 0) = 1;
 }
