@@ -10,6 +10,8 @@ Run: python3 -m unittest test_prove_unread -v
 import json
 import os
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import test_prove
 from test_build import write
@@ -83,6 +85,23 @@ class Unread(test_prove.ProveBase):
     def test_a_file_beside_the_manifest_is_named_on_its_own(self):
         self.assertEqual(self.told(self.at_root({"Loose.antt": "x"})), ['"Loose.antt"'])
 
+    def test_a_folder_named_specs_further_in_is_not_read_either(self):
+        self.assertEqual(self.told(self.at_root({"docs/specs/Lib.antt": "x"})), ['"docs/"'])
+
+    def test_a_folder_that_can_not_be_read_is_passed_by(self):
+        pkg = self.at_root({"shut/Lib.antt": "x", "spec/Lib.antt": "x"})
+        real = os.scandir
+
+        def scandir(path="."):
+            if Path(path) == pkg / "shut":
+                raise PermissionError(13, "shut")
+            return real(path)
+        with mock.patch.object(os, "scandir", scandir):
+            self.assertEqual(cargo_rattle.unread_proofs(pkg, {pkg}), ["spec/"])
+
+    def test_a_path_of_80_characters_is_whole(self):
+        self.assertEqual(self.told(self.at_root({"y" * 79 + "/Lib.antt": "x"})), ['"%s/"' % ("y" * 79)])
+
     def test_long_paths_keep_the_folder_names(self):
         low = "crates/" + "x" * 90
         pkg = self.at_root({low + "/spec/Lib.antt": "x", low + "/proof/Lib.antt": "x"}, low=low)
@@ -103,7 +122,7 @@ class Unread(test_prove.ProveBase):
             write(here / "Lib.antt", "x")
             self.assertEqual(self.told(pkg), ['"vendor/"'])
         finally:
-            if (here / "Lib.antt").is_file():
+            if os.path.isfile(here / "Lib.antt"):  # `Path.is_file` raises for a path that is too long, up to Python 3.13
                 (here / "Lib.antt").unlink()
             while here != pkg:
                 here.rmdir()
